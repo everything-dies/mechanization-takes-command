@@ -1,6 +1,7 @@
 package jwtauth_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/jwtauth"
 	"github.com/golang-jwt/jwt/v5"
@@ -34,13 +36,18 @@ func TestVerifyJWT(test *testing.T) {
 	}
 	encoded := base64.RawURLEncoding.EncodeToString
 	var currentKey atomic.Value
-	currentKey.Store(map[string]string{
-		"kid": "first", "kty": "RSA", "alg": "RS256",
+	signingKey := map[string]string{
+		"kid": "first", "kty": "RSA", "alg": "RS256", "use": "sig",
 		"n": encoded(rsaKey.N.Bytes()), "e": encoded(big.NewInt(int64(rsaKey.E)).Bytes()),
-	})
+	}
+	currentKey.Store(signingKey)
+	encryptionKey, unspecifiedKey := maps.Clone(signingKey), maps.Clone(signingKey)
+	encryptionKey["kid"], encryptionKey["use"] = "encryption", "enc"
+	unspecifiedKey["kid"] = "unspecified"
+	delete(unspecifiedKey, "use")
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
-		if encodeError := json.NewEncoder(writer).Encode(map[string]any{"keys": []any{currentKey.Load()}}); encodeError != nil {
+		if encodeError := json.NewEncoder(writer).Encode(map[string]any{"keys": []any{currentKey.Load(), encryptionKey, unspecifiedKey}}); encodeError != nil {
 			test.Error(encodeError)
 		}
 	}))
@@ -78,6 +85,9 @@ func TestVerifyJWT(test *testing.T) {
 	}{
 		{"expired", "exp", now.Add(-time.Hour).Unix()},
 		{"missing expiry", "exp", nil},
+		{"missing subject", "sub", nil},
+		{"empty subject", "sub", ""},
+		{"blank subject", "sub", " "},
 		{"wrong issuer", "iss", "https://another.example"},
 		{"wrong audience", "aud", "another-service"},
 		{"not valid yet", "nbf", now.Add(time.Hour).Unix()},
@@ -101,6 +111,11 @@ func TestVerifyJWT(test *testing.T) {
 	test.Run("malformed", func(test *testing.T) {
 		checkRejection(test, tokens, "not-a-token")
 	})
+	for _, keyID := range []string{"encryption", "unspecified"} {
+		test.Run(keyID, func(test *testing.T) {
+			checkRejection(test, tokens, sign(test, jwt.SigningMethodRS256, rsaKey, keyID, valid))
+		})
+	}
 	test.Run("rotated ES256", func(test *testing.T) {
 		publicKey, err := curveKey.PublicKey.ECDH()
 		if err != nil {
@@ -108,11 +123,53 @@ func TestVerifyJWT(test *testing.T) {
 		}
 		point := publicKey.Bytes()
 		currentKey.Store(map[string]string{
-			"kid": "second", "kty": "EC", "alg": "ES256", "crv": "P-256",
+			"kid": "second", "kty": "EC", "alg": "ES256", "crv": "P-256", "use": "sig",
 			"x": encoded(point[1:33]), "y": encoded(point[33:]),
 		})
 		checkIdentity(test, sign(test, jwt.SigningMethodES256, curveKey, "second", valid))
 	})
+}
+
+// TestUnavailableJWKS gives a JWKS outage and request cancellation the same error.
+func TestUnavailableJWKS(test *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		test.Fatal(err)
+	}
+	var unavailable atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		if unavailable.Load() {
+			writer.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if _, writeError := writer.Write([]byte(`{"keys":[]}`)); writeError != nil {
+			test.Error(writeError)
+		}
+	}))
+	defer server.Close()
+	tokens, err := jwtauth.New(test.Context(), server.URL, "issuer", "parking")
+	if err != nil {
+		test.Fatal(err)
+	}
+	token := sign(test, jwt.SigningMethodES256, key, "new", jwt.MapClaims{
+		"iss": "issuer", "aud": "parking", "sub": "ana", "exp": time.Now().Add(time.Hour).Unix(),
+	})
+	ctx, cancel := context.WithCancel(test.Context())
+	cancel()
+	if _, verifyError := tokens.Verify(ctx, token); !errors.Is(verifyError, platform.ErrUnavailable) {
+		test.Errorf("cancelled verification returned %v", verifyError)
+	}
+	unavailable.Store(true)
+	request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	runtime := factory.New(platform.Dependencies{Tokens: tokens})
+	_, err = runtime.Identify(request)
+	if status, _ := factory.Answer(err); !errors.Is(err, platform.ErrUnavailable) || status != http.StatusServiceUnavailable {
+		test.Errorf("failed refresh returned %v, status %d", err, status)
+	}
+	if _, initialError := jwtauth.New(test.Context(), server.URL, "issuer", "parking"); !errors.Is(initialError, platform.ErrUnavailable) {
+		test.Errorf("failed initial fetch returned %v", initialError)
+	}
 }
 
 func sign(test *testing.T, method jwt.SigningMethod, key any, keyID string, claims jwt.MapClaims) string {

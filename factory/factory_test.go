@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,37 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 )
+
+func TestIdentifyRequiresTheBearerSchemeAndAVerifier(test *testing.T) {
+	runtime := New(platform.Dependencies{Tokens: fake.Tokens{"valid": {UserID: "ana"}}})
+	for _, scenario := range []struct {
+		header string
+		status int
+	}{
+		{"Bearer valid", http.StatusOK},
+		{"bearer valid", http.StatusOK},
+		{"valid", http.StatusUnauthorized},
+		{"Basic valid", http.StatusUnauthorized},
+		{"Bearer ", http.StatusUnauthorized},
+	} {
+		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/", nil)
+		request.Header.Set("Authorization", scenario.header)
+		identity, err := runtime.Identify(request)
+		if status, _ := Answer(err); status != scenario.status || (status == http.StatusOK && identity.UserID != "ana") {
+			test.Errorf("%q: identity %+v, status %d, error %v", scenario.header, identity, status, err)
+		}
+	}
+	request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/", nil)
+	request.Header.Set("Authorization", "Bearer valid")
+	if _, err := New(platform.Dependencies{}).Identify(request); !errors.Is(err, platform.ErrUnavailable) {
+		test.Errorf("missing verifier returned %v", err)
+	}
+	ctx, cancel := context.WithCancel(test.Context())
+	cancel()
+	if _, err := runtime.Identify(request.WithContext(ctx)); !errors.Is(err, platform.ErrUnavailable) {
+		test.Errorf("cancelled request returned %v", err)
+	}
+}
 
 func TestOnceRunsTheWorkOnceUnderConcurrency(test *testing.T) {
 	runtime := New(platform.Dependencies{Store: newPostgresStore(test)})

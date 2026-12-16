@@ -67,8 +67,11 @@ func StepPlanCapacity(_ context.Context, _ factory.Services, _ string, state *St
 	return nil
 }
 
-// UndoPlanCapacity acknowledges discarding the staged capacity, which only exists in saga state.
-func UndoPlanCapacity(_ context.Context, _ factory.Services, _ string, _ State) error { return nil }
+// UndoPlanCapacity records the release of the staged capacity for the pilot.
+func UndoPlanCapacity(ctx context.Context, services factory.Services, key string, state State) error {
+	services.Logger.Log(ctx, "promotion.capacity-released", map[string]any{"stepKey": key, "pilot": state.PilotID, "spaces": state.Capacity})
+	return nil
+}
 
 // StepPlanFunding calculates the city's total contribution.
 func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *State) error {
@@ -76,8 +79,11 @@ func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *Sta
 	return nil
 }
 
-// UndoPlanFunding acknowledges discarding the staged funding, which only exists in saga state.
-func UndoPlanFunding(_ context.Context, _ factory.Services, _ string, _ State) error { return nil }
+// UndoPlanFunding records the release of the staged funding for the pilot.
+func UndoPlanFunding(ctx context.Context, services factory.Services, key string, state State) error {
+	services.Logger.Log(ctx, "promotion.funding-released", map[string]any{"stepKey": key, "pilot": state.PilotID, "contribution": state.Contribution})
+	return nil
+}
 
 // StepCheckConsent refuses activation when the garage has declined.
 func StepCheckConsent(_ context.Context, _ factory.Services, _ string, state *State) error {

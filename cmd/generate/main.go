@@ -77,7 +77,7 @@ func main() {
 // Feature is one feature.json.
 type Feature struct {
 	Kind             string            `json:"kind"`  // http (the default), saga, consumer, projection
-	Route            string            `json:"route"` // "POST /payments/{id}/capture"
+	Route            string            `json:"route"` // "POST /tariff-approvals/{id}"
 	Roles            []string          `json:"roles"`
 	Status           int               `json:"status"`
 	Resource         *Resource         `json:"resource"`
@@ -218,7 +218,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	case "http", "saga":
 		match := routePattern.FindStringSubmatch(feature.Route)
 		if match == nil {
-			add(`route must be a method and a path, like "POST /payments/{id}/capture"`)
+			add(`route must be a method and a path, like "POST /tariff-approvals/{id}"`)
 		} else {
 			for _, each := range paramPattern.FindAllStringSubmatch(match[2], -1) {
 				params[each[1]] = true
@@ -242,6 +242,10 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	}
 	for _, problem := range feature.tenantProblems(params) {
 		add("%s", problem)
+	}
+	if feature.Permission == "read" && (feature.Kind == "saga" ||
+		feature.Kind == "http" && (feature.Work != "steps" || !feature.readOnly() || feature.Idempotent)) {
+		add("a writing route cannot require only read permission")
 	}
 	flags := map[string]bool{}
 	for _, name := range feature.Flags {
@@ -340,6 +344,13 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	return problems
 }
 
+func (feature *Feature) readOnly() bool {
+	if feature.ReadOnly != nil {
+		return *feature.ReadOnly
+	}
+	return strings.HasPrefix(feature.Route, "GET ")
+}
+
 func (feature *Feature) tenantProblems(params map[string]bool) []string {
 	var problems []string
 	switch feature.Permission {
@@ -419,6 +430,13 @@ func parse(dir string, sharedTables []string, feature *Feature, registry flagReg
 		}
 		if err := checkSharedWrites(files, file, sharedTables, feature.Shared); err != nil {
 			return nil, err
+		}
+		if feature.Permission == "read" {
+			for node := range ast.Preorder(file) {
+				if selector, ok := node.(*ast.SelectorExpr); ok && slices.Contains([]string{"Put", "Delete", "DeleteWhere", "Publish"}, selector.Sel.Name) {
+					return nil, fmt.Errorf("%s: %s requires write permission", files.Position(selector.Pos()), selector.Sel.Name)
+				}
+			}
 		}
 		if err := registry.checkReads(files, file, feature.Flags); err != nil {
 			return nil, err
@@ -862,11 +880,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if capacity := feature.Capacity; capacity != nil {
 			text += fmt.Sprintf("Capacity: &factory.Capacity{Waiting: %d, Workers: %d},\n", capacity.Waiting, capacity.Workers)
 		}
-		readOnly := strings.HasPrefix(feature.Route, "GET ")
-		if feature.ReadOnly != nil {
-			readOnly = *feature.ReadOnly
-		}
-		if readOnly {
+		if feature.readOnly() {
 			text += "ReadOnly: true,\n"
 		}
 		if feature.Scan > 0 {

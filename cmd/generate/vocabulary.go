@@ -127,7 +127,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 			{name: "Authorize", params: []param{callerParam, inputParam}, results: []string{"error"}, required: true,
 				doc: "Authorize returns factory.Forbidden when the caller may not do this. The build answers 403.", stub: "return nil"},
 			{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
-				doc: "Same returns what makes two requests the same operation. A repeat with the same Idempotency-Key gets the first answer; a different request with that key gets 422.", stub: "return input"},
+				doc: "Same identifies equivalent requests from the same principal. An equivalent repeat returns the stored answer. A different request gets 422, and a different principal gets 409.", stub: "return input"},
 			{name: "Begin", params: []param{callerParam, inputParam}, results: []string{"State"}, required: true,
 				doc: "Begin returns the saga's first state.", stub: "return State{}"},
 		}
@@ -169,7 +169,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	list = append(list, authorize)
 	if feature.Idempotent {
 		list = append(list, contract{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
-			doc: "Same returns what makes two requests the same operation. A repeat with the same Idempotency-Key gets the first answer; a different request with that key gets 422.", stub: "return input"})
+			doc: "Same identifies equivalent requests from the same principal. An equivalent repeat returns the stored answer. A different request gets 422, and a different principal gets 409.", stub: "return input"})
 	}
 	withResource := func(params ...param) []param {
 		if feature.Resource == nil {

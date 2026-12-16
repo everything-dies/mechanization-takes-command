@@ -122,6 +122,17 @@ func TestThePipelineOrder(test *testing.T) {
 		request.Header.Set(platform.TraceHeader, "trace-pipeline")
 		reply := pipelineReply{httptest.NewRecorder(), record, sync.OnceFunc(func() { record("trace header") })}
 		instance.HTTP.ServeHTTP(reply, request)
+		ownershipStage := slices.Index(stages, "idempotency ownership")
+		expectedOwnershipStage := -1
+		if slices.Contains(want, "Same") {
+			expectedOwnershipStage = slices.Index(want, "decode")
+		}
+		if ownershipStage != expectedOwnershipStage {
+			test.Errorf("%s (%s): ownership checked at stage %d, want %d", path, token, ownershipStage, expectedOwnershipStage)
+		}
+		if ownershipStage >= 0 {
+			stages = slices.Delete(stages, ownershipStage, ownershipStage+1)
+		}
 		if reply.Code != status || reply.ResponseRecorder.Header().Get(platform.TraceHeader) != "trace-pipeline" || !slices.Equal(stages, want) {
 			test.Errorf("%s (%s) returned %d %s\norder: %v\n want: %v", path, token, reply.Code, reply.Body, stages, want)
 		}
@@ -218,6 +229,10 @@ func (clock pipelineClock) Now() time.Time {
 type pipelineStore struct{ platform.Store }
 
 func (store pipelineStore) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	if options.ReadOnly {
+		pipelineStage(ctx, "idempotency ownership")
+		return store.Store.Transaction(ctx, options, work)
+	}
 	pipelineStage(ctx, "transaction")
 	err := store.Store.Transaction(ctx, options, func(tx platform.Tx) error {
 		return work(pipelineTransaction{tx, ctx})

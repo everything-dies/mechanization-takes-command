@@ -70,6 +70,9 @@ func TestTheSameKeyApprovesATariffOnce(test *testing.T) {
 	if first.status != http.StatusCreated || first.trace != trace[1] {
 		test.Fatalf("first response: %+v", first)
 	}
+	if response := check.Request(ctx, service, http.MethodPost, path, "colleague", body, key); response.Code != http.StatusConflict {
+		test.Fatalf("another officer's replay: %d %s", response.Code, response.Body)
+	}
 	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
 		var proposal approvetariff.Resource
 		version, err := tx.Get("tariff_approvals", "central", &proposal)

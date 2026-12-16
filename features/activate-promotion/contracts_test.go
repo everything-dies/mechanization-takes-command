@@ -72,12 +72,32 @@ func TestAPromotionActivatesOnceAndReachesPilotHistory(test *testing.T) {
 func TestDeclinedPromotionCompensatesFundingAndCapacity(test *testing.T) {
 	pool := storetest.New(test)
 	deps := check.Dependencies(pool)
+	log := &fake.Logger{}
+	deps.Logger = log
 	service := check.Start(test, deps, activatepromotion.NewService)
 	ctx := test.Context()
 	const declined = `{"sequence":1,"spaces":2,"contributionPerSpace":1999,"garageConsented":false}`
 	response := check.Request(ctx, service, http.MethodPost, activationPath, "officer", declined, [2]string{"Idempotency-Key", "declined"})
 	if response.Code != http.StatusUnprocessableEntity {
 		test.Fatalf("declined promotion: %d %s", response.Code, response.Body)
+	}
+	var compensations []string
+	for _, line := range log.Lines {
+		switch line.Event {
+		case "promotion.funding-released":
+			compensations = append(compensations, line.Event)
+			if line.Fields["pilot"] != "off-peak" || line.Fields["contribution"] != int64(3998) {
+				test.Errorf("funding compensation: %+v", line.Fields)
+			}
+		case "promotion.capacity-released":
+			compensations = append(compensations, line.Event)
+			if line.Fields["pilot"] != "off-peak" || line.Fields["spaces"] != int64(2) {
+				test.Errorf("capacity compensation: %+v", line.Fields)
+			}
+		}
+	}
+	if !slices.Equal(compensations, []string{"promotion.funding-released", "promotion.capacity-released"}) {
+		test.Fatalf("compensation callbacks, in order: %v", compensations)
 	}
 	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
 		var run struct {

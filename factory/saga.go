@@ -65,6 +65,7 @@ type sagaRecord struct {
 	Key           string                     `json:"key"`
 	Tenant        string                     `json:"tenant"`
 	TraceID       string                     `json:"traceId"`
+	Principal     string                     `json:"principal,omitempty"`
 	Fingerprint   string                     `json:"fingerprint"`
 	Status        string                     `json:"status"`
 	Deadline      time.Time                  `json:"deadline"`
@@ -217,24 +218,32 @@ func (runtime *Runtime) lock(key string) *sync.Mutex {
 // stopped by a crash continues. The same key with a different fingerprint gives ErrDifferentRequest (422). A failed
 // saga answers its failure, the first time and every time after.
 func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fingerprint string, state S) (int, json.RawMessage, error) {
+	return runner.run(ctx, tenant, key, fingerprint, func() S { return state })
+}
+
+func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fingerprint string, begin func() S) (int, json.RawMessage, error) {
 	if (runner.scope.regional && tenant != "") || (!runner.scope.regional && !validTenant(tenant)) {
 		return 0, nil, errReservedTenant
 	}
-	tenant = runner.scope.storageTenant(tenant)
+	storageTenant := runner.scope.storageTenant(tenant)
 	if key == "" {
 		return 0, nil, platform.FieldError{Field: "Idempotency-Key", Message: "is required"}
 	}
 	name := runner.saga.Name + "/" + key
-	lock := runner.runtime.lock(tenant + "|" + sagaTable + "|" + name)
+	lock := runner.runtime.lock(storageTenant + "|" + sagaTable + "|" + name)
 	lock.Lock()
 	defer lock.Unlock()
 	var record sagaRecord
-	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {
+	err := runner.runtime.transaction(runner.scope.context(ctx), tenant, func(transaction *traced) error {
+		tx := transaction.raw
 		if err := tx.Lock(sagaTable, name); err != nil {
 			return err
 		}
-		err := loadSagaRecord(tx, tenant, name, &record)
+		err := loadSagaRecord(tx, storageTenant, name, &record)
 		if err == nil {
+			if ownerError := checkReplayPrincipal(ctx, record.Principal); ownerError != nil {
+				return ownerError
+			}
 			if record.Fingerprint != fingerprint {
 				return ErrDifferentRequest
 			}
@@ -243,12 +252,14 @@ func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fin
 		if !errors.Is(err, platform.ErrNotFound) {
 			return err
 		}
-		initial, err := encodeState(state)
+		initial, err := encodeState(begin())
 		if err != nil {
 			return err
 		}
+		principal, _ := ctx.Value(replayPrincipalKey{}).(string)
 		record = sagaRecord{
-			ID: NewID(), Saga: runner.saga.Name, Key: key, Tenant: tenant, TraceID: platform.TraceID(ctx),
+			ID: NewID(), Saga: runner.saga.Name, Key: key, Tenant: storageTenant, TraceID: platform.TraceID(ctx),
+			Principal:   principal,
 			Fingerprint: fingerprint, Status: sagaRunning, Deadline: runner.runtime.Deps.Clock.Now().Add(runner.saga.Deadline),
 			State: initial, Done: []string{}, Undone: []string{},
 		}

@@ -38,7 +38,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 			dependencies := platform.Dependencies{
 				Store: publishFailureStore{store, map[string]error{"first": firstFailure, "second": secondFailure}},
 				Clock: fake.NewClock(), Logger: &fake.Logger{},
-				Tokens: fake.Tokens{"member": {Tenant: "acme"}},
+				Tokens: fake.Tokens{"member": {UserID: "member", Tenant: "acme"}},
 				Queue:  &fake.Queue{Topics: map[string]bool{"consume": true}},
 			}
 			work := func(env Env) error {

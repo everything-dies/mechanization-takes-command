@@ -103,6 +103,42 @@ func TestPathTenantAndPermissionBeforeStore(test *testing.T) {
 	}
 }
 
+func TestReadPermissionCannotWriteEvenWithAWriteGrant(test *testing.T) {
+	database := newPostgresStore(test)
+	dependencies := platform.Dependencies{Store: database, Logger: &fake.Logger{}, Tokens: fake.Tokens{
+		"reader": {Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read"}}},
+		"writer": {Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"write"}}},
+	}}
+	writeAttempts := 0
+	endpoint := Endpoint[struct{}, struct{}, struct{}]{
+		Name: "read-tariff", Route: "GET /tariff", Permission: "read",
+		Validate:  func(struct{}) error { return nil },
+		Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+		Steps: func(_ context.Context, env Env, _, _ struct{}) (struct{}, error) {
+			writeAttempts++
+			_, err := env.Tx.Put("tariffs", "central", true, platform.Absent)
+			return struct{}{}, err
+		},
+	}
+	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
+		return Serve(runtime, service, endpoint)
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	for _, caller := range []string{"reader", "writer"} {
+		response := tenantRequest(test, service, http.MethodGet, "/tariff", caller)
+		if response.Code < http.StatusBadRequest {
+			test.Fatalf("%s wrote through a read route: %d %s", caller, response.Code, response.Body)
+		}
+	}
+	var persisted bool
+	if writeAttempts != 2 || readDocument(test, database, "lisbon", "tariffs", "central", &persisted) {
+		test.Fatalf("write attempts %d, persisted tariff %t", writeAttempts, persisted)
+	}
+}
+
 // A registered partner's city and grants come from the partner registry.
 type tenantPartnerRegistry struct{ platform.Partners }
 
@@ -137,7 +173,7 @@ func TestRegionalTenantRequiresRoleAndDeclaredSharedWrites(test *testing.T) {
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON public.region_settings TO service_contracts_app"))
 	logger := &fake.Logger{}
 	dependencies := platform.Dependencies{Store: database, Clock: fake.NewClock(), Logger: logger, Tokens: fake.Tokens{
-		"administrator": {Roles: []string{"regional-admin"}},
+		"administrator": {UserID: "regional-admin", Roles: []string{"regional-admin"}},
 		"reader":        {},
 	}}
 	endpoint := Endpoint[struct{}, struct{}, struct{}]{
@@ -241,8 +277,8 @@ func TestSagaTenantChecksGrantsAndRecoversRegionalWork(test *testing.T) {
 	database := newPostgresStore(test)
 	clock := fake.NewClock()
 	dependencies := platform.Dependencies{Store: database, Clock: clock, Logger: &fake.Logger{}, Tokens: fake.Tokens{
-		"writer":        {Tenant: "porto", Grants: map[string][]string{"lisbon": {"write"}}},
-		"administrator": {Roles: []string{"regional-admin"}},
+		"writer":        {UserID: "ana", Tenant: "porto", Grants: map[string][]string{"lisbon": {"write"}}},
+		"administrator": {UserID: "regional-admin", Roles: []string{"regional-admin"}},
 	}}
 	path := SagaEndpoint[struct{}, struct{}, string]{
 		Name: "city-saga", Route: "POST /cities/{city}", Tenant: TenantSource{From: "path", Param: "city"},
@@ -281,7 +317,7 @@ func TestSagaTenantChecksGrantsAndRecoversRegionalWork(test *testing.T) {
 	}
 	stopped := sagaRecord{
 		ID: "stopped", Saga: regional.Name, Key: "request", Tenant: regionalTenant, Status: sagaRunning,
-		Fingerprint: Fingerprint(struct{}{}), Deadline: clock.Now().Add(time.Minute),
+		Principal: "user:regional-admin", Fingerprint: Fingerprint(struct{}{}), Deadline: clock.Now().Add(time.Minute),
 	}
 	if err := database.Transaction(test.Context(), platform.TxOptions{Tenant: regionalTenant}, func(tx platform.Tx) error {
 		_, err := tx.Put(sagaTable, regional.Name+"/request", stopped, platform.Absent)

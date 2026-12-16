@@ -86,6 +86,28 @@ func Handle(ctx context.Context, env factory.Env, event Event) error { return ni
 	test.Fatalf("missing required Tenant slot: %+v", manifest[0].Slots)
 }
 
+func TestReadPermissionRefusesWritingRoutes(test *testing.T) {
+	for _, fixture := range []struct{ name, declaration, contracts, problem string }{
+		{"apply", `{"route":"POST /tariffs/{id}","permission":"read","work":"apply","resource":{"table":"tariffs","param":"id"}}`, "", "cannot require only read permission"},
+		{"claim", `{"route":"POST /tariffs/{id}","permission":"read","work":"claim","resource":{"table":"tariffs","param":"id"}}`, "", "cannot require only read permission"},
+		{"steps", `{"route":"POST /tariffs","permission":"read","work":"steps"}`, "", "cannot require only read permission"},
+		{"writable-get", `{"route":"GET /tariffs","permission":"read","readonly":false}`, "", "cannot require only read permission"},
+		{"process", `{"route":"POST /tariffs","permission":"read","work":"process","capacity":{"waiting":1,"workers":1}}`, "", "cannot require only read permission"},
+		{"saga", `{"kind":"saga","route":"POST /tariffs","permission":"read","deadline":"1s","steps":[{"name":"prepare"}]}`, "", "cannot require only read permission"},
+		{"idempotent", `{"route":"GET /tariffs","permission":"read","idempotent":true}`, "", "cannot require only read permission"},
+		{"publish", `{"route":"GET /tariffs/{id}","permission":"read","resource":{"table":"tariffs","param":"id"}}`,
+			strings.Replace(good, "return Output{}, nil", `return Output{}, env.Publish("tariff.checked", true)`, 1), "Publish requires write permission"},
+		{"put", `{"route":"GET /tariffs/{id}","permission":"read","resource":{"table":"tariffs","param":"id"}}`,
+			strings.Replace(good, "return Output{}, nil", `_, err := env.Tx.Put("tariffs", "one", true, platform.Absent); return Output{}, err`, 1), "Put requires write permission"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, fixture.name, fixture.declaration, fixture.contracts)
+			expect(test, run(test, root), fixture.problem)
+		})
+	}
+}
+
 func TestSharedWritesUseTheStoreRegistry(test *testing.T) {
 	contracts := strings.Replace(good, "import (", `import (
 	registry "github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"`, 1)

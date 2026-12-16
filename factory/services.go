@@ -17,7 +17,8 @@ import (
 
 // Services contains the clock and the outside service handles supplied by generation.
 type Services struct {
-	Clock platform.Clock
+	Clock  platform.Clock
+	Logger platform.Logger
 }
 
 // Env gives a contract the current transaction, caller and scoped capabilities.

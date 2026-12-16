@@ -207,7 +207,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `tenant` | declares the tenant source, for example `"tenant": {"from": "path", "param": "city"}`. |
 | `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route uses the registered authenticated partner's city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
 | `tenant.param` | the route path parameter that carries the city when `tenant.from` is `path`. |
-| `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. The runtime refuses missing grants before opening a transaction. |
+| `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. A route declared with `read` runs in a read-only transaction. Writing routes require `write` when they declare a permission. |
 | `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
 | `environments` | limits HTTP features and sagas to a nonempty list drawn from `local`, `test`, `staging` and `prod`, for example `"environments": ["local", "test"]`. Omit to allow every environment. An empty deployment environment means `prod`. |
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
@@ -245,17 +245,17 @@ A facility import declares a per-caller rate and a bounded worker queue.
 For each request, the build does these steps in this order:
 
 1. It reads the trace id from `X-Trace-Id`, or makes a new one. It sends the trace id back.
-2. It checks the token (401).
+2. It verifies the bearer token (401 for an invalid token, 503 when verification is unavailable).
 3. It checks the roles (403).
 4. It resolves the tenant.
 5. It checks the required grant (403).
-6. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds).
+6. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds). For an idempotent request, a read-only lookup rejects a key owned by another principal with 409 before the feature contracts run.
 7. It decodes the body (400) and fills the path and query parameters.
 8. It calls **`Validate`** (400).
 9. It calls **`Restrict`** with the city's flag values, when declared (400).
 10. Without a resource, it calls **`Authorize`** (403). With `process`, it gives the item to a worker and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here for `process`.
-11. With `idempotent`, it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
-12. It opens one transaction, scoped to the resolved city or to regional work. With a resource, it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
+11. With `idempotent`, it uses the `Idempotency-Key` (400 when missing) and calls **`Same`**.
+12. It opens the work transaction, scoped to the resolved city or to regional work. Under the idempotency lock, a matching repeat by the same principal returns the stored answer, a changed request gets 422, and a principal mismatch gets 409. With a resource, it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
 13. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
 14. It stages the outbox entries in the work transaction. An enqueue failure forces a rollback.
 15. It commits the work and outbox entries together.
@@ -527,7 +527,7 @@ A saga coordinates steps and can compensate completed steps if a later step fail
 
 ### 3.2 What the build guarantees
 
-- A saga always takes an `Idempotency-Key` (400 when missing). The same key returns the first answer. The same key with a different `Same` gives 422.
+- A saga always takes an `Idempotency-Key` (400 when missing). A matching repeat by the same principal returns the first answer. A changed request gets 422, and a principal mismatch gets 409.
 - A step starts when the steps in its `after` finish. Independent steps run in parallel.
 - When a step fails, no new step starts. Every finished step is undone in the reverse order of finishing, once each. The caller gets the failure's answer.
 - The deadline covers the whole saga. Each call gets only the time that is left. After the deadline, no step starts, and the build undoes the finished steps. The undos run even after the deadline.

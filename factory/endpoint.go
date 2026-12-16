@@ -69,7 +69,7 @@ type Capacity struct {
 // Claim and Process is set.
 type Endpoint[I, R, O any] struct {
 	Name         string
-	Route        string // "POST /payments/{id}/capture"
+	Route        string // "POST /tariff-approvals/{id}"
 	Roles        []string
 	Status       int
 	Allowance    *Allowance
@@ -115,7 +115,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := Services{Clock: runtime.Deps.Clock}
+	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil {
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
@@ -152,6 +152,8 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("exactly one of Steps, Apply, Claim and Process is needed")
 	case endpoint.Validate == nil || endpoint.Authorize == nil:
 		return errors.New("the Validate and Authorize contracts are needed")
+	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || endpoint.Process != nil || endpoint.Idempotent):
+		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
 		return errors.New("to change a resource with Apply or Claim, feature.json needs a document or row resource")
 	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent):
@@ -173,12 +175,22 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
+	scope := featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
+		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan}
+	ctx = scope.context(ctx)
 	identity := *caller
 	var err error
 	if limiter != nil {
 		if allowanceError := limiter.Allow(identity); allowanceError != nil {
 			return Fail(writer, allowanceError)
+		}
+	}
+	var replayKey string
+	if endpoint.Idempotent {
+		replayKey = strings.TrimSpace(request.Header.Get("Idempotency-Key"))
+		ctx, err = runtime.prepareReplay(ctx, identity, scope, idempotencyTable, endpoint.Name, replayKey)
+		if err != nil {
+			return Fail(writer, err)
 		}
 	}
 	var input I
@@ -281,12 +293,11 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var status int
 	var body json.RawMessage
 	if endpoint.Idempotent {
-		key := strings.TrimSpace(request.Header.Get("Idempotency-Key"))
 		same := any(input)
 		if endpoint.Same != nil {
 			same = endpoint.Same(input)
 		}
-		status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, key, Fingerprint(same), work)
+		status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, replayKey, Fingerprint(same), work)
 		if err != nil {
 			return Fail(writer, endpoint.stale(err))
 		}
@@ -419,7 +430,7 @@ type SagaEndpoint[I, S, O any] struct {
 func SagaStep[S any](runtime *Runtime, name string, after []string, dependency string, policies map[string]Policy, transient Transient,
 	do func(ctx context.Context, services Services, key string, state *S) error,
 	undo func(ctx context.Context, services Services, key string, state S) error) Step[S] {
-	services := Services{Clock: runtime.Deps.Clock}
+	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
 	step := Step[S]{Name: name, After: after, Policy: policyOf(policies, dependency), Transient: transient,
 		Do: func(ctx context.Context, state *S) error { return do(ctx, services, StepKey(ctx), state) }}
 	if undo != nil {
@@ -433,13 +444,16 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Begin == nil || endpoint.Finish == nil {
 		return fmt.Errorf("%s: Validate, Authorize, Begin and Finish are needed", endpoint.Name)
 	}
+	if endpoint.Permission == "read" {
+		return fmt.Errorf("%s: a saga cannot require only read permission", endpoint.Name)
+	}
 	if err := endpoint.Tenant.check(endpoint.Roles, endpoint.Permission); err != nil {
 		return fmt.Errorf("%s: %w", endpoint.Name, err)
 	}
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusCreated
 	}
-	services := Services{Clock: runtime.Deps.Clock}
+	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
 			tenant, _ := ctx.Value(tenantContext{}).(string)
@@ -487,6 +501,11 @@ func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtim
 			return Fail(writer, allowanceError)
 		}
 	}
+	key := strings.TrimSpace(request.Header.Get("Idempotency-Key"))
+	ctx, err := runtime.prepareReplay(ctx, identity, runner.scope, sagaTable, endpoint.Name, key)
+	if err != nil {
+		return Fail(writer, err)
+	}
 	var input I
 	if _, decodeError := Decode(request, &input); decodeError != nil {
 		return Fail(writer, decodeError)
@@ -506,9 +525,10 @@ func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtim
 	if endpoint.Same != nil {
 		same = endpoint.Same(input)
 	}
-	key := strings.TrimSpace(request.Header.Get("Idempotency-Key"))
 	ctx = context.WithValue(ctx, requestContext{}, true)
-	status, body, err := runner.Run(ctx, identity.Tenant, key, Fingerprint(same), endpoint.Begin(identity, input))
+	status, body, err := runner.run(ctx, identity.Tenant, key, Fingerprint(same), func() S {
+		return endpoint.Begin(identity, input)
+	})
 	if err != nil {
 		return Fail(writer, err)
 	}
@@ -554,7 +574,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	if subscriber.Identify == nil || subscriber.Handle == nil {
 		return fmt.Errorf("%s: Identify and Handle are needed", subscriber.Name)
 	}
-	services := Services{Clock: runtime.Deps.Clock}
+	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
 	handler := runtime.Handler(Consumer{
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,

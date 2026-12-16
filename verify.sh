@@ -63,7 +63,10 @@ fi
 awk -F ' *[|] *' '
     /^## / { replaced = ($0 == "## Replaced, not ported") }
     replaced && /^\|/ && !/^\| Test \|/ && !/^\|[-:|[:space:]]+$/ {
-        if (NF == 7 && $6 == "M3, P3-T-16") { next }
+        if (NF == 7 && $6 == "M3, P3-T-16" &&
+            ($2 == "`TestAProviderOutageIsRetriedAndAFailureLeavesNoTrace`" ||
+             $2 == "`TestRecommendationsAreOptionalAndThePriceIsNot`" ||
+             $2 == "`TestTheBreakerOpensAndFailsFast`")) { next }
         if (NF != 7 || $6 !~ /^`Test[[:alnum:]_]+`$/) {
             print "Invalid replacement coverage: " $0 > "/dev/stderr"
             invalid = 1

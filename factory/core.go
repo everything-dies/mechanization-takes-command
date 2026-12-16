@@ -137,11 +137,23 @@ func Trace(ctx context.Context, request *http.Request) context.Context {
 
 // Identify reads the caller from the bearer token (rule 1).
 func (runtime *Runtime) Identify(request *http.Request) (platform.Identity, error) {
-	token := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
-	if token == "" {
+	ctx := request.Context()
+	if ctx.Err() != nil {
+		return platform.Identity{}, platform.ErrUnavailable
+	}
+	scheme, token, found := strings.Cut(request.Header.Get("Authorization"), " ")
+	token = strings.TrimSpace(token)
+	if !found || !strings.EqualFold(scheme, "Bearer") || token == "" {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
 	}
-	identity, err := runtime.Deps.Tokens.Verify(request.Context(), token)
+	if runtime.Deps.Tokens == nil {
+		return platform.Identity{}, platform.ErrUnavailable
+	}
+	identity, err := runtime.Deps.Tokens.Verify(ctx, token)
+	if ctx.Err() != nil || errors.Is(err, platform.ErrUnavailable) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return platform.Identity{}, platform.ErrUnavailable
+	}
 	if err != nil {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
 	}
@@ -232,6 +244,7 @@ func Fingerprint(value any) string {
 }
 
 type stored struct {
+	Principal   string          `json:"principal,omitempty"`
 	Fingerprint string          `json:"fingerprint"`
 	Status      int             `json:"status"`
 	Body        json.RawMessage `json:"body,omitempty"` // answers stored before BodyJSON
@@ -243,9 +256,50 @@ const idempotencyTable = documents.Idempotency
 // ErrDifferentRequest means the same key was used with a different request (422).
 var ErrDifferentRequest = Status{http.StatusUnprocessableEntity, "this Idempotency-Key was used for a different request"}
 
+type replayPrincipalKey struct{}
+
+func checkReplayPrincipal(ctx context.Context, storedPrincipal string) error {
+	principal, _ := ctx.Value(replayPrincipalKey{}).(string)
+	if storedPrincipal != principal {
+		return Conflict("this Idempotency-Key cannot be reused by this principal")
+	}
+	return nil
+}
+
+// Check ownership before calling feature contracts. Once and Run check again under the write lock.
+func (runtime *Runtime) prepareReplay(ctx context.Context, caller platform.Identity, scope featureScope, table, operation, key string) (context.Context, error) {
+	var principal string
+	switch {
+	case caller.Partner != "":
+		principal = "partner:" + caller.Partner
+	case caller.UserID != "":
+		principal = "user:" + caller.UserID
+	default:
+		return ctx, Status{http.StatusUnauthorized, "missing principal"}
+	}
+	ctx = context.WithValue(ctx, replayPrincipalKey{}, principal)
+	if key == "" {
+		return ctx, nil
+	}
+	scope.readOnly = true
+	err := runtime.transaction(scope.context(ctx), caller.Tenant, func(tx *traced) error {
+		var record struct {
+			Principal string `json:"principal"`
+		}
+		_, err := tx.raw.Get(table, operation+"/"+key, &record)
+		if errors.Is(err, platform.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return checkReplayPrincipal(ctx, record.Principal)
+	})
+	return ctx, err
+}
+
 // Once runs work at most once per (tenant, operation, key). The first answer is stored in the same transaction as
-// the work, so a crash cannot store one without the other. A repeat returns the stored answer. Requests with the
-// same key at the same moment wait on the key's lock, so the work runs once.
+// the work. A repeat by the same principal returns the stored answer. Concurrent requests wait on the key's lock.
 func (runtime *Runtime) Once(ctx context.Context, tenant string, operation string, key string, fingerprint string,
 	work func(tx platform.Tx) (int, any, error)) (int, json.RawMessage, error) {
 	if key == "" {
@@ -260,6 +314,9 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 		}
 		var previous stored
 		if _, err := tx.raw.Get(idempotencyTable, name, &previous); err == nil {
+			if ownerError := checkReplayPrincipal(ctx, previous.Principal); ownerError != nil {
+				return ownerError
+			}
 			if previous.Fingerprint != fingerprint {
 				return ErrDifferentRequest
 			}
@@ -280,7 +337,8 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 			return err
 		}
 		status, body = code, encoded
-		_, err = tx.raw.Put(idempotencyTable, name, stored{Fingerprint: fingerprint, Status: code, BodyJSON: string(encoded)}, platform.Absent)
+		principal, _ := ctx.Value(replayPrincipalKey{}).(string)
+		_, err = tx.raw.Put(idempotencyTable, name, stored{Principal: principal, Fingerprint: fingerprint, Status: code, BodyJSON: string(encoded)}, platform.Absent)
 		return err
 	})
 	return status, body, err

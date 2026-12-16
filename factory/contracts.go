@@ -39,6 +39,20 @@ type Download struct {
 	Data        []byte
 }
 
+// Request describes a bounded JSON, multipart or raw request body.
+type Request struct {
+	Format    string
+	FileField string
+	MaxBytes  int64
+	Accept    []string
+}
+
+// Response describes a JSON or bounded file response.
+type Response struct {
+	Format   string
+	MaxBytes int64
+}
+
 // Change describes the subject and details of an audited write.
 type Change struct {
 	Subject string

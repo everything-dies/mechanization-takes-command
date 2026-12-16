@@ -2,9 +2,13 @@
 package factory
 
 import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -217,9 +221,24 @@ func Fail(writer http.ResponseWriter, err error) int {
 
 // Decode reads a JSON body into value. A wrong type names the field (rule from Validate's 400).
 func Decode(request *http.Request, value any) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	return DecodeLimit(request, value, 1<<20)
+}
+
+// DecodeLimit reads one bounded JSON value and rejects a body with any excess bytes.
+func DecodeLimit(request *http.Request, value any, limit int64) ([]byte, error) {
+	if limit <= 0 {
+		return nil, Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
+	}
+	raw, err := io.ReadAll(io.LimitReader(request.Body, limit+1))
 	if err != nil {
+		var maxError *http.MaxBytesError
+		if errors.As(err, &maxError) {
+			return nil, Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
+		}
 		return nil, Status{http.StatusBadRequest, "the body cannot be read"}
+	}
+	if int64(len(raw)) > limit {
+		return nil, Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
 	}
 	if len(raw) == 0 {
 		raw = []byte("{}")
@@ -236,6 +255,58 @@ func Decode(request *http.Request, value any) ([]byte, error) {
 		return nil, Status{http.StatusBadRequest, "the body is not valid JSON"}
 	}
 	return raw, nil
+}
+
+// DecodeTable reads bounded CSV rows from plain or gzip-compressed input.
+func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, error) {
+	if maxBytes <= 0 || maxRows <= 0 {
+		return nil, platform.FieldError{Field: "file", Message: "has invalid limits"}
+	}
+	buffered := bufio.NewReader(reader)
+	var source io.Reader = buffered
+	magic, _ := buffered.Peek(2)
+	if bytes.Equal(magic, []byte{0x1f, 0x8b}) {
+		compressed, err := gzip.NewReader(buffered)
+		if err != nil {
+			return nil, platform.FieldError{Field: "file", Message: "is not valid gzip"}
+		}
+		defer func() { _ = compressed.Close() }()
+		source = compressed
+	}
+	limited := &limitCounter{reader: io.LimitReader(source, maxBytes+1)}
+	decoder := csv.NewReader(limited)
+	decoder.FieldsPerRecord = -1
+	rows := make([][]string, 0)
+	for {
+		row, err := decoder.Read()
+		if errors.Is(err, io.EOF) {
+			if limited.count > maxBytes {
+				return nil, Status{http.StatusRequestEntityTooLarge, "the file exceeds its decompressed size limit"}
+			}
+			return rows, nil
+		}
+		if err != nil {
+			if limited.count > maxBytes {
+				return nil, Status{http.StatusRequestEntityTooLarge, "the file exceeds its decompressed size limit"}
+			}
+			return nil, platform.FieldError{Field: "file", Message: "is not valid CSV"}
+		}
+		rows = append(rows, row)
+		if len(rows) > maxRows {
+			return nil, platform.FieldError{Field: "file", Message: "has too many rows"}
+		}
+	}
+}
+
+type limitCounter struct {
+	reader io.Reader
+	count  int64
+}
+
+func (reader *limitCounter) Read(buffer []byte) (int, error) {
+	count, err := reader.reader.Read(buffer)
+	reader.count += int64(count)
+	return count, err
 }
 
 // IfMatch reads the version the caller expects (rule 7). A missing header gives 428.

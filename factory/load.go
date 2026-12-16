@@ -34,7 +34,12 @@ type callerKey struct{ tenant, apiKey, user, partner string }
 
 type limiterClock struct{ platform.Clock }
 
-func (clock limiterClock) NowNano() int64 { return clock.Now().UnixNano() }
+func (clock limiterClock) NowNano() int64 {
+	if clock.Clock == nil {
+		return 0
+	}
+	return clock.Now().UnixNano()
+}
 
 // Entries expire when the cache is used, so no wall-clock ticker is needed.
 func (limiterClock) Tick(time.Duration) <-chan time.Time { return nil }
@@ -64,6 +69,9 @@ func (runtime *Runtime) Limiter(feature string, requestsPerSecond float64, burst
 
 // Allow takes one token from the caller's bucket, or returns RetryAfter.
 func (limiter *Limiter) Allow(identity platform.Identity) error {
+	if limiter.clock == nil {
+		return platform.ErrUnavailable
+	}
 	key := callerKey{tenant: identity.Tenant, apiKey: identity.APIKey}
 	if identity.APIKey == "" {
 		key.user, key.partner = identity.UserID, identity.Partner

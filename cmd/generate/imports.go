@@ -21,6 +21,8 @@ var allowedStandardImports = []string{
 	"regexp", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8",
 }
 
+var allowedTaskImports = []string{"crypto/sha256", "encoding/binary", "encoding/csv", "encoding/json"}
+
 var allowedModuleImports = []string{"platform", "factory", "store", "store/tables", "flags", "services/...", "lib/..."}
 
 func checkHelperImports(root string, sharedTables []string, registry flagRegistry) error {
@@ -57,6 +59,9 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err := checkContractImports(filename, file.Imports); err != nil {
 				return err
 			}
+			if err := checkRuntimeClock(positions, file); err != nil {
+				return err
+			}
 			if err := registry.checkReads(positions, file, nil); err != nil {
 				return err
 			}
@@ -77,7 +82,7 @@ func checkContractImports(filename string, imports []*ast.ImportSpec) error {
 		}
 		if !allowsContractImport(importPath) {
 			return fmt.Errorf("%s: import %q is not allowed. Allowed imports: standard library (%s); under %s (%s)",
-				filename, importPath, strings.Join(allowedStandardImports, ", "), serviceContractsModule,
+				filename, importPath, strings.Join(allowedStandardImports, ", ")+"; additionally "+strings.Join(allowedTaskImports, ", "), serviceContractsModule,
 				strings.Join(allowedModuleImports, ", "))
 		}
 	}
@@ -86,6 +91,9 @@ func checkContractImports(filename string, imports []*ast.ImportSpec) error {
 
 func allowsContractImport(importPath string) bool {
 	if slices.Contains(allowedStandardImports, importPath) {
+		return true
+	}
+	if slices.Contains(allowedTaskImports, importPath) {
 		return true
 	}
 	local, ok := strings.CutPrefix(importPath, serviceContractsModule+"/")

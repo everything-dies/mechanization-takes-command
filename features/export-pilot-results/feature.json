@@ -1,0 +1,6 @@
+{
+  "route": "GET /cities/{city}/pilot-results/export",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "read",
+  "response": {"format": "file", "maxBytes": 1048576}
+}

@@ -1,0 +1,6 @@
+{
+  "imports": {"scope": "tenant"},
+  "datasets": {"scope": "region"},
+  "flags": {"scope": "region"},
+  "results": {"scope": "tenant"}
+}

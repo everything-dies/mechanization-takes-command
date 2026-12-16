@@ -179,6 +179,14 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 			doc: "Restrict returns a platform.FieldError for an argument disallowed by the city's flags. The build answers 400.", stub: "return nil"})
 	}
 	list = append(list, authorize)
+	if feature.Request != nil && feature.Request.Format != "json" {
+		list = append(list, contract{name: "Parse", params: []param{p("file", "factory.File"), p("input", "*Input")}, results: []string{"error"}, required: true,
+			doc: "Parse turns the bounded upload into input fields before Validate and outside the transaction.", stub: "return nil"})
+	}
+	if feature.Response != nil && feature.Response.Format == "file" {
+		list = append(list, contract{name: "Format", params: []param{p("output", "Output")}, results: []string{"factory.Download", "error"}, required: true,
+			doc: "Format turns Output into a bounded downloadable file after the transaction commits.", stub: "return factory.Download{}, nil"})
+	}
 	if feature.Idempotent {
 		list = append(list, contract{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
 			doc: "Same identifies equivalent requests from the same principal. An equivalent repeat returns the stored answer. A different request gets 422, and a different principal gets 409.", stub: "return input"})
@@ -223,7 +231,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},

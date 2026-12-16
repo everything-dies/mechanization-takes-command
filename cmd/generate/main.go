@@ -105,6 +105,8 @@ type Feature struct {
 	Environments     []string          `json:"environments"`     // environments where the route can run
 	RegionSwitch     bool              `json:"regionSwitch"`     // requires a regional feature switch
 	SkipMissingQueue bool              `json:"skipMissingQueue"` // makes the topic optional at start-up
+	Request          *RequestSettings  `json:"request"`
+	Response         *ResponseSettings `json:"response"`
 
 	name string // the folder
 }
@@ -123,6 +125,18 @@ type Allowance struct {
 type Capacity struct {
 	Waiting int `json:"waiting"`
 	Workers int `json:"workers"`
+}
+
+type RequestSettings struct {
+	Format    string   `json:"format"`
+	FileField string   `json:"fileField"`
+	MaxBytes  int64    `json:"maxBytes"`
+	Accept    []string `json:"accept"`
+}
+
+type ResponseSettings struct {
+	Format   string `json:"format"`
+	MaxBytes int64  `json:"maxBytes"`
 }
 
 type Policy struct {
@@ -271,6 +285,40 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		flags[name] = true
 	}
 	if feature.Kind == "http" {
+		if feature.Request != nil {
+			if feature.Request.Format == "" {
+				feature.Request.Format = "json"
+			}
+			switch feature.Request.Format {
+			case "json":
+				if feature.Request.MaxBytes < 0 {
+					add("request.maxBytes must be positive")
+				}
+			case "multipart", "raw":
+				if feature.Request.MaxBytes <= 0 {
+					add("request.maxBytes must be positive for non-JSON requests")
+				}
+			default:
+				add("request.format must be json, multipart or raw")
+			}
+			if feature.Request.FileField != "" && feature.Request.Format != "multipart" {
+				add("request.fileField only applies to multipart requests")
+			}
+		}
+		if feature.Response != nil {
+			if feature.Response.Format == "" {
+				feature.Response.Format = "json"
+			}
+			if feature.Response.Format != "json" && feature.Response.Format != "file" {
+				add("response.format must be json or file")
+			}
+			if feature.Response.Format == "file" && feature.Response.MaxBytes <= 0 {
+				add("response.maxBytes must be positive for file responses")
+			}
+			if feature.Response.Format == "file" && (feature.Optional || feature.Work == "process") {
+				add("a file response cannot be optional or process work")
+			}
+		}
 		if slices.Contains(fields, "scan") && (feature.Scan < 1 || feature.Scan == math.MaxInt) {
 			add("scan must be a positive row limit")
 		}
@@ -544,10 +592,11 @@ type bound struct {
 	field  string
 	path   string
 	query  string
+	form   string
 	number string // "", "int" or "int64"
 }
 
-func binds(spec *ast.TypeSpec, params map[string]bool) ([]bound, []string) {
+func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool) ([]bound, []string) {
 	var list []bound
 	var problems []string
 	structure, ok := spec.Type.(*ast.StructType)
@@ -559,17 +608,21 @@ func binds(spec *ast.TypeSpec, params map[string]bool) ([]bound, []string) {
 			continue
 		}
 		tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`"))
-		path, query := tag.Get("path"), tag.Get("query")
-		if path == "" && query == "" {
+		path, query, form := tag.Get("path"), tag.Get("query"), tag.Get("form")
+		if path == "" && query == "" && form == "" {
 			continue
 		}
-		each := bound{field: field.Names[0].Name, path: path, query: query}
+		if form != "" && !formEnabled {
+			problems = append(problems, fmt.Sprintf("Input.%s: form tags require a multipart or raw request", field.Names[0].Name))
+			continue
+		}
+		each := bound{field: field.Names[0].Name, path: path, query: query, form: form}
 		switch types.ExprString(field.Type) {
 		case "string":
 		case "int", "int64":
 			each.number = types.ExprString(field.Type)
 		default:
-			problems = append(problems, fmt.Sprintf("Input.%s: a path or query parameter must be a string, an int or an int64", each.field))
+			problems = append(problems, fmt.Sprintf("Input.%s: a path, query or form parameter must be a string, an int or an int64", each.field))
 			continue
 		}
 		if path != "" && !params[path] {
@@ -723,7 +776,7 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 			params[each[1]] = true
 		}
 		var more []string
-		bounds, more = binds(input, params)
+		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart")
 		problems = append(problems, more...)
 	}
 	if len(problems) > 0 {
@@ -817,7 +870,15 @@ func bind(bounds []bound) string {
 	text := []byte("Bind: func(input *Input, request *http.Request) error {\n")
 	for _, each := range bounds {
 		if each.number == "" {
-			text = fmt.Appendf(text, "input.%s = factory.Text(request, %q, %q)\n", each.field, each.path, each.query)
+			if each.form != "" {
+				text = fmt.Appendf(text, "input.%s = factory.FormText(request, %q)\n", each.field, each.form)
+			} else {
+				text = fmt.Appendf(text, "input.%s = factory.Text(request, %q, %q)\n", each.field, each.path, each.query)
+			}
+			continue
+		}
+		if each.form != "" {
+			text = fmt.Appendf(text, "if number, err := factory.FormNumber(request, %q); err != nil {\nreturn err\n} else {\ninput.%s = %s(number)\n}\n", each.form, each.field, each.number)
 			continue
 		}
 		text = fmt.Appendf(text, "if number, err := factory.Number(request, %q, %q); err != nil {\nreturn err\n} else {\ninput.%s = %s(number)\n}\n",
@@ -842,6 +903,13 @@ func common(feature *Feature) string {
 	}
 	if feature.Permission != "" {
 		text += fmt.Sprintf("Permission: %q,\n", feature.Permission)
+	}
+	if request := feature.Request; request != nil {
+		text += fmt.Sprintf("Request: factory.Request{Format: %q, FileField: %q, MaxBytes: %d, Accept: %s},\n",
+			request.Format, request.FileField, request.MaxBytes, stringList(request.Accept, "string"))
+	}
+	if response := feature.Response; response != nil {
+		text += fmt.Sprintf("Response: factory.Response{Format: %q, MaxBytes: %d},\n", response.Format, response.MaxBytes)
 	}
 	return text
 }
@@ -936,7 +1004,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			}
 			text += fmt.Sprintf("Isolation: platform.Serializable,\nRetries: %d,\n", retries)
 		}
-		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict")
+		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\nAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds))
 			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", body)

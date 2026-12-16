@@ -19,7 +19,6 @@ import (
 type Env struct {
 	Tx     platform.Tx
 	Caller platform.Identity
-	Files  platform.Files
 	Flags  Flags
 	Services
 }

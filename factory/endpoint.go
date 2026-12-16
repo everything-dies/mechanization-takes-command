@@ -5,7 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -88,9 +93,13 @@ type Endpoint[I, R, O any] struct {
 	Capacity     *Capacity
 	Environments []platform.Environment // nil allows every environment
 	RegionSwitch bool                   // requires the deployment switch for Name
+	Request      Request
+	Response     Response
 
 	Bind      func(input *I, request *http.Request) error // path and query parameters
 	Validate  func(input I) error
+	Parse     func(file File, input *I) error
+	Format    func(output O) (Download, error)
 	Restrict  func(flags Flags, input I) error
 	Authorize func(caller platform.Identity, resource R, input I) error
 	Same      func(input I) any
@@ -176,6 +185,20 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("scan must be positive")
 	case endpoint.Resource != nil && endpoint.Resource.Param == "":
 		return errors.New("the resource needs the path parameter that holds its key")
+	case endpoint.Request.Format != "" && endpoint.Request.Format != "json" && endpoint.Request.Format != "multipart" && endpoint.Request.Format != "raw":
+		return errors.New("request format must be json, multipart or raw")
+	case (endpoint.Request.Format == "multipart" || endpoint.Request.Format == "raw") && (endpoint.Request.MaxBytes <= 0 || endpoint.Parse == nil):
+		return errors.New("a non-JSON request needs a positive limit and Parse contract")
+	case endpoint.Request.Format == "json" && endpoint.Parse != nil:
+		return errors.New("parse requires a multipart or raw request")
+	case endpoint.Response.Format != "" && endpoint.Response.Format != "json" && endpoint.Response.Format != "file":
+		return errors.New("response format must be json or file")
+	case endpoint.Response.Format == "file" && (endpoint.Format == nil || endpoint.Response.MaxBytes <= 0):
+		return errors.New("a file response needs a positive limit and Format contract")
+	case endpoint.Response.Format != "file" && endpoint.Format != nil:
+		return errors.New("format requires a file response")
+	case endpoint.Response.Format == "file" && (endpoint.Optional != nil || endpoint.Process != nil):
+		return errors.New("a file response cannot be optional or process work")
 	}
 	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
 }
@@ -205,14 +228,39 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		}
 	}
 	var input I
+	var uploaded *File
 	if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch {
-		if _, decodeError := Decode(request, &input); decodeError != nil {
+		format := endpoint.Request.Format
+		if format == "" {
+			format = "json"
+		}
+		limit := endpoint.Request.MaxBytes
+		if limit <= 0 {
+			limit = 1 << 20
+		}
+		var decodeError error
+		if format == "json" {
+			request.Body = http.MaxBytesReader(writer, request.Body, limit)
+			_, decodeError = DecodeLimit(request, &input, limit)
+		} else {
+			var file File
+			file, decodeError = upload(writer, request, endpoint.Request)
+			if decodeError == nil {
+				uploaded = &file
+			}
+		}
+		if decodeError != nil {
 			return Fail(writer, decodeError)
 		}
 	}
 	if endpoint.Bind != nil {
 		if bindError := endpoint.Bind(&input, request); bindError != nil {
 			return Fail(writer, bindError)
+		}
+	}
+	if uploaded != nil {
+		if parseError := endpoint.Parse(*uploaded, &input); parseError != nil {
+			return Fail(writer, parseError)
 		}
 	}
 	if validationError := endpoint.Validate(input); validationError != nil {
@@ -323,6 +371,11 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		if err != nil {
 			return Fail(writer, endpoint.stale(err))
 		}
+		if endpoint.Response.Format == "file" {
+			if decodeError := json.Unmarshal(body, &output); decodeError != nil {
+				return Fail(writer, decodeError)
+			}
+		}
 	} else {
 		err = runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
 			var answer any
@@ -352,8 +405,149 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if endpoint.Resource != nil && (endpoint.Resource.Table != "" || endpoint.Row != nil) && version > 0 {
 		writer.Header().Set("ETag", strconv.Quote(strconv.FormatInt(version, 10)))
 	}
+	if endpoint.Response.Format == "file" {
+		download, formatError := endpoint.Format(output)
+		if formatError != nil {
+			return Fail(writer, formatError)
+		}
+		if int64(len(download.Data)) > endpoint.Response.MaxBytes {
+			return Fail(writer, Status{http.StatusRequestEntityTooLarge, "the download exceeds its size limit"})
+		}
+		contentType, _, contentTypeError := mime.ParseMediaType(download.ContentType)
+		if contentTypeError != nil || contentType == "" {
+			return Fail(writer, Status{http.StatusInternalServerError, "internal error"})
+		}
+		filename := filepath.Base(strings.ReplaceAll(download.Filename, `\`, "/"))
+		if filename == "." || filename == "" {
+			return Fail(writer, Status{http.StatusInternalServerError, "internal error"})
+		}
+		disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+		if disposition == "" {
+			return Fail(writer, Status{http.StatusInternalServerError, "internal error"})
+		}
+		writer.Header().Set("Content-Disposition", disposition)
+		writer.Header().Set("Content-Type", download.ContentType)
+		writer.Header().Set("X-Content-Type-Options", "nosniff")
+		writer.Header().Set("Content-Length", strconv.Itoa(len(download.Data)))
+		writer.WriteHeader(status)
+		_, _ = writer.Write(download.Data)
+		return status
+	}
 	Reply(writer, status, body)
 	return status
+}
+
+func upload(writer http.ResponseWriter, request *http.Request, settings Request) (File, error) {
+	limit := settings.MaxBytes
+	if limit <= 0 {
+		limit = 1 << 20
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, limit)
+	format := settings.Format
+	var name, mediaType string
+	var data []byte
+	var err error
+	if format == "multipart" {
+		field := settings.FileField
+		if field == "" {
+			field = "file"
+		}
+		requestType, parameters, parseError := mime.ParseMediaType(request.Header.Get("Content-Type"))
+		if parseError != nil || requestType != "multipart/form-data" || parameters["boundary"] == "" {
+			return File{}, Status{http.StatusBadRequest, "the multipart body is invalid"}
+		}
+		multipartReader := multipart.NewReader(request.Body, parameters["boundary"])
+		fields := url.Values{}
+		seen := map[string]bool{}
+		fileFound := false
+		for {
+			part, nextError := multipartReader.NextPart()
+			if errors.Is(nextError, io.EOF) {
+				break
+			}
+			if nextError != nil {
+				var maxError *http.MaxBytesError
+				if errors.As(nextError, &maxError) {
+					return File{}, Status{http.StatusRequestEntityTooLarge, "the upload exceeds its size limit"}
+				}
+				return File{}, Status{http.StatusBadRequest, "the multipart body is invalid"}
+			}
+			partName := part.FormName()
+			if partName == "" || seen[partName] {
+				if closeError := part.Close(); closeError != nil {
+					return File{}, Status{http.StatusBadRequest, "the multipart body is invalid"}
+				}
+				return File{}, platform.FieldError{Field: "file", Message: "contains a duplicate or unnamed field"}
+			}
+			seen[partName] = true
+			if part.FileName() != "" {
+				if partName != field {
+					if closeError := part.Close(); closeError != nil {
+						return File{}, Status{http.StatusBadRequest, "the multipart body is invalid"}
+					}
+					return File{}, platform.FieldError{Field: partName, Message: "is not an accepted file field"}
+				}
+				name, mediaType = part.FileName(), part.Header.Get("Content-Type")
+				data, err = io.ReadAll(io.LimitReader(part, limit+1))
+				fileFound = true
+			} else {
+				var value []byte
+				value, err = io.ReadAll(io.LimitReader(part, limit+1))
+				fields.Add(partName, string(value))
+			}
+			closeError := part.Close()
+			if err != nil || closeError != nil {
+				var maxError *http.MaxBytesError
+				if errors.As(err, &maxError) {
+					return File{}, Status{http.StatusRequestEntityTooLarge, "the upload exceeds its size limit"}
+				}
+				return File{}, Status{http.StatusBadRequest, "the multipart body is invalid"}
+			}
+			if partName == field && !fileFound {
+				return File{}, platform.FieldError{Field: field, Message: "must be a file"}
+			}
+		}
+		request.Form, request.PostForm = fields, fields
+		if !seen[field] || !fileFound {
+			return File{}, platform.FieldError{Field: field, Message: "must contain exactly one file"}
+		}
+	} else {
+		name = request.Header.Get("X-File-Name")
+		mediaType = request.Header.Get("Content-Type")
+		data, err = io.ReadAll(io.LimitReader(request.Body, limit+1))
+		if err != nil {
+			var maxError *http.MaxBytesError
+			if errors.As(err, &maxError) {
+				return File{}, Status{http.StatusRequestEntityTooLarge, "the upload exceeds its size limit"}
+			}
+			return File{}, Status{http.StatusBadRequest, "the upload cannot be read"}
+		}
+	}
+	if int64(len(data)) > limit {
+		return File{}, Status{http.StatusRequestEntityTooLarge, "the upload exceeds its size limit"}
+	}
+	if mediaType == "" {
+		mediaType = http.DetectContentType(data)
+	}
+	mediaType, _, err = mime.ParseMediaType(mediaType)
+	if err != nil {
+		return File{}, Status{http.StatusBadRequest, "the upload media type is invalid"}
+	}
+	accepted := false
+	for _, candidate := range settings.Accept {
+		acceptedType, _, parseError := mime.ParseMediaType(candidate)
+		if parseError == nil && strings.EqualFold(acceptedType, mediaType) {
+			accepted = true
+		}
+	}
+	if len(settings.Accept) != 0 && !accepted {
+		return File{}, Status{http.StatusUnsupportedMediaType, "the upload media type is not accepted"}
+	}
+	name = filepath.Base(strings.ReplaceAll(name, `\`, "/"))
+	if name == "." || name == "" {
+		name = "upload"
+	}
+	return File{Name: name, ContentType: mediaType, Size: int64(len(data)), Data: data}, nil
 }
 
 // stale maps a conflict at commit to 412 for a versioned change: another request changed the resource first.
@@ -416,6 +610,22 @@ func Number(request *http.Request, path string, query string) (int64, error) {
 	number, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
 		return 0, platform.FieldError{Field: path + query, Message: "must be a whole number"}
+	}
+	return number, nil
+}
+
+// FormText reads a multipart form value.
+func FormText(request *http.Request, field string) string { return request.FormValue(field) }
+
+// FormNumber reads a whole-number multipart form value.
+func FormNumber(request *http.Request, field string) (int64, error) {
+	text := request.FormValue(field)
+	if text == "" {
+		return 0, nil
+	}
+	number, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return 0, platform.FieldError{Field: field, Message: "must be a whole number"}
 	}
 	return number, nil
 }

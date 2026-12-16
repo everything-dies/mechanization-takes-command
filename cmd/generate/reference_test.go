@@ -54,6 +54,8 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "process"},
 	{Kind: "http", Work: "ask"},
 	{Kind: "http", Work: "list", List: &List{Row: "facilities"}},
+	{Kind: "http", Work: "steps", Request: &RequestSettings{Format: "multipart", MaxBytes: 1024}},
+	{Kind: "http", Work: "steps", Response: &ResponseSettings{Format: "file", MaxBytes: 1024}},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},

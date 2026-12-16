@@ -211,6 +211,23 @@ func TestFeatureFilesUseTheRuntimeClock(test *testing.T) {
 	}
 }
 
+func TestLibraryFilesUseTheRuntimeClock(test *testing.T) {
+	for _, directory := range []string{"lib/allocation", "services/parking"} {
+		test.Run(directory, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "show-tariff", spec, good)
+			filename := filepath.Join(root, directory, "clock.go")
+			if err := os.MkdirAll(filepath.Dir(filename), 0o750); err != nil {
+				test.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Clean(filename), []byte("package helper; import \"time\"; func Assign() { _ = time.Now() }"), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			expect(test, run(test, root), filepath.Base(directory), "clock.go", "runtime clock", "time.Now")
+		})
+	}
+}
+
 func TestReservedDocumentsCannotBeDeclaredAsResourcesOrProjections(test *testing.T) {
 	for _, declaration := range []string{
 		`{"route":"GET /tariffs/{id}","resource":{"table":"idempotency","param":"id"}}`,

@@ -1,0 +1,12 @@
+{
+  "route": "POST /cities/{city}/zones/import",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "status": 201,
+  "request": {
+    "format": "multipart",
+    "fileField": "file",
+    "maxBytes": 10485760,
+    "accept": ["application/geo+json", "application/json"]
+  }
+}

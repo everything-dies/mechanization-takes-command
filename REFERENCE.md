@@ -78,7 +78,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
-**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -110,6 +110,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `env.Tx` | the transaction, scoped to the tenant. See below. |
 | `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
 | `env.Flags` | the flag values for this unit of work. |
+| `factory.Files` | a bucket-scoped handle made with `factory.NewFiles` for preparation outside a write transaction. It enforces each declared bucket mode and size limit. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.NewID()` | a new id |
 | `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. An encoding or enqueue error forces a rollback even when the contract ignores the error. |
@@ -156,6 +157,8 @@ Declare the types that the build names, with these exact names. Their fields are
 |---|---|---|
 | `Input` | HTTP, saga | the request: the JSON body, and the path and query parameters |
 | `Output` | HTTP (not `process`), saga | the answer, as JSON |
+| `File` | HTTP upload | the sanitized filename, media type and bounded upload bytes |
+| `Download` | HTTP file response | the filename, media type and bounded response bytes |
 | `Row` | HTTP `list` | an alias for the model selected by `list.row` |
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
 | `State` | saga | what the steps know and remember |
@@ -252,6 +255,14 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `calls.<service>.timeout` | the timeout for a call attempt. |
 | `calls.<service>.failures` | the consecutive failures that open the circuit breaker. |
 | `calls.<service>.cooldown` | how long the breaker stays open before it attempts a test call. |
+| `request` | configures JSON, multipart or raw request decoding. |
+| `request.format` | `json` (default), `multipart` or `raw`; non-JSON formats require `Parse`. |
+| `request.fileField` | the multipart file field; defaults to `file`. |
+| `request.maxBytes` | maximum request bytes; defaults to 1 MiB for JSON and is required for multipart or raw uploads. |
+| `request.accept` | optional list of accepted media types for uploads. |
+| `response` | configures JSON (default) or file output. |
+| `response.format` | `json` (default) or `file`; file output requires `Format`. |
+| `response.maxBytes` | maximum buffered bytes for a file response. |
 
 ### 2.2 The order of the pipeline
 
@@ -532,6 +543,21 @@ The query accepts `sort`, `size` and `after`. Pass the opaque `next` value as `a
 ### 2.13 Serializable writes
 
 Each retry reruns the transactional work in a fresh transaction. Failed attempts roll back their writes and staged events. An exhausted serialization failure returns 409. The `store_retries_total` counter increases for each retry. Keep external effects out of the transactional work.
+
+### 2.14 Uploads and downloads
+
+```go
+func Parse(file factory.File, input *Input) error
+func Format(output Output) (factory.Download, error)
+```
+
+`Parse` runs before validation and before any transaction. Multipart requests need exactly one file under `request.fileField`; raw requests use their body as the file. The runtime enforces `request.maxBytes`, checks `request.accept`, strips directory components from the filename and returns 400 for a missing or invalid file and 415 for an unaccepted media type. JSON decoding reads the configured bound plus one byte, so a valid prefix followed by excess bytes returns 413.
+
+`Format` runs after the transaction commits. The runtime checks the media type and `response.maxBytes`, then writes `Content-Disposition` with RFC 6266 formatting, `Content-Type`, `Content-Length` and `X-Content-Type-Options: nosniff`. A formatting error returns the normal safe JSON 500 before any response headers are sent. Optional and process work cannot return a file.
+
+`factory.DecodeTable(reader, maxBytes, maxRows)` is the shared CSV decoder for upload and file-backed imports. It recognizes gzip input and bounds both the decompressed bytes and row count.
+
+`platform.Files` is backed by `gocloud.dev/blob`. `buckets.json` declares whether each bucket is tenant or region scoped. Tenant objects are stored below their city name. Saves verify the SHA-256 of stored bytes, write atomically, and may use `platform.SaveOptions{IfAbsent: true}`. Names ending in `.gz` are compressed on save and decompressed on open. The transactional `factory.Env` has no file handle; prepare file reads and immutable writes before opening the write transaction.
 
 ## Part 3. Sagas (`"kind": "saga"`)
 

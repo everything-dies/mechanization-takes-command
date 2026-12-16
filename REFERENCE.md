@@ -68,15 +68,15 @@ Look at the examples in `features/`. There is one for each kind of work:
 
 | Example | It shows |
 |---|---|
-| `capture-payment` | `Same` (idempotency), a resource, a call to the payment provider, `Transient` |
-| `change-address` | `Apply` (a version check) |
-| `hold-seats` | `Claim` (a lock on a shared resource) |
-| `show-product` | `Optional` (degradation), the circuit breaker |
-| `import-catalogue` | `Process` (background work), the rate limit |
-| `payment-events` | a consumer: `Identify`, `Handle`, dead letters |
-| `customer-orders` | a projection: `Order`, `Project` |
-| `list-customer-orders` | a route that reads a projection's view |
-| `place-order` | a saga: `Begin`, steps, undos, `Finish` |
+| `show-tariff` | `Steps` reads a relational tariff within one city. |
+| `approve-tariff` | `Same` makes approval idempotent and `Steps` stages one event. |
+| `change-daily-cap` | `Apply` changes the cap with a version check. |
+| `claim-pilot-capacity` | `Claim` enrolls facilities without overbooking a price pilot. |
+| `import-facilities` | `Process` imports the city's facilities with a per-key rate limit and bounded queue. |
+| `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
+| `pilot-history` | `Order` and `Project` maintain a sequenced promotion history. |
+| `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
+| `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
 **Imports in feature folders.** The generator checks the imports of each `.go` file in the feature folder and skips `_test.go` files and `zz_generated.go`. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
@@ -111,11 +111,10 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
 | `env.Flags` | the flag values for this unit of work. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
-| `env.Provider`, `env.Carrier`, `env.Catalogue`, `env.Fraud`, `env.Inventory` | the other services. Every call already has its timeout, its retries and its circuit breaker. |
 | `env.NewID()` | a new id |
 | `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. An encoding or enqueue error forces a rollback even when the contract ignores the error. |
 
-**`factory.Services`** holds the clock and the five services, without the transaction. `Optional` and the saga's steps get it.
+**`factory.Services`** gives `Optional` and saga steps the runtime clock. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
 
 **`platform.Tx`** (the type of `env.Tx`):
 
@@ -161,9 +160,9 @@ Declare the types that the build names, with these exact names. Their fields are
 
 ```go
 type Input struct {
-	PaymentID string `json:"-" path:"id"`
-	Page      int    `json:"-" query:"page"`
-	Amount    int64  `json:"amount"`
+	ID     string `json:"-" path:"id"`
+	Page   int    `json:"-" query:"page"`
+	Hourly int64  `json:"hourly"`
 }
 ```
 
@@ -177,16 +176,26 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 ```json
 {
-  "route": "POST /payments/{id}/capture",
-  "roles": ["customer", "support"],
-  "status": 201,
-  "resource": {"table": "payments", "param": "id"},
-  "work": "steps",
+  "route": "POST /tariff-approvals/{id}",
+  "roles": ["pricing-officer"],
+  "permission": "write",
+  "resource": {"table": "tariff_approvals", "param": "id"},
   "idempotent": true,
-  "optional": false,
+  "status": 201
+}
+```
+
+A facility import declares a per-caller rate and a bounded worker queue.
+
+```json
+{
+  "route": "POST /facility-imports",
+  "roles": ["registry-importer"],
+  "permission": "write",
+  "work": "process",
   "allowance": {"rate": 1, "burst": 5},
-  "capacity": {"waiting": 100, "workers": 2},
-  "calls": {"provider": {"attempts": 3, "base": "100ms", "max": "1s", "timeout": "2s", "failures": 5, "cooldown": "30s"}}
+  "capacity": {"waiting": 8, "workers": 1},
+  "calls": {}
 }
 ```
 
@@ -248,10 +257,11 @@ For each request, the build does these steps in this order:
 11. With `idempotent`, it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
 12. It opens one transaction, scoped to the resolved city or to regional work. With a resource, it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
 13. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
-14. It commits. Then it sends the published events.
-15. With `optional`, it calls **`Optional`**.
-16. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
-17. It writes one log line.
+14. It stages the outbox entries in the work transaction. An enqueue failure forces a rollback.
+15. It commits the work and outbox entries together.
+16. With `optional`, it calls **`Optional`**.
+17. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
+18. It writes one log line.
 
 ### 2.3 `Validate`
 
@@ -310,11 +320,11 @@ func Authorize(caller platform.Identity, resource Resource, input Input) error  
 **The build:** has already checked the token and the roles in `feature.json`. A resource of another tenant is never found: the caller gets 404 before `Authorize` runs.
 
 ```go
-func Authorize(caller platform.Identity, resource Resource, input Input) error {
-	if caller.Has("support") || resource.Owner == caller.UserID {
-		return nil
+func Authorize(caller platform.Identity, proposal Resource, _ Input) error {
+	if caller.UserID != proposal.Officer {
+		return factory.Forbidden("this approval is assigned to another pricing officer")
 	}
-	return factory.Forbidden("only the payment's owner or support may capture it")
+	return nil
 }
 ```
 
@@ -335,7 +345,7 @@ func Same(input Input) any
 
 ```go
 func Same(input Input) any {
-	return input // the same payment and amount is the same capture
+	return Output(input)
 }
 ```
 
@@ -355,22 +365,8 @@ func Steps(ctx context.Context, env factory.Env, resource Resource, input Input)
 **The build:** runs it in one transaction. Everything that it writes commits together, or nothing does. The events that it publishes go out only after the commit.
 
 ```go
-func Steps(ctx context.Context, env factory.Env, resource Resource, input Input) (Output, error) {
-	if resource.Status != "authorized" {
-		return Output{}, factory.Conflict("the payment is not waiting for a capture")
-	}
-	receipt, err := env.Provider.Capture(ctx, resource.ID, platform.Money{Amount: input.Amount, Currency: input.Currency})
-	if err != nil {
-		return Output{}, err
-	}
-	resource.Status = "captured"
-	if _, err := env.Tx.Put("payments", resource.ID, resource, platform.Any); err != nil {
-		return Output{}, err
-	}
-	if err := env.Publish("payment.captured", Output{resource.ID, receipt.ID, "captured"}); err != nil {
-		return Output{}, err
-	}
-	return Output{PaymentID: resource.ID, Receipt: receipt.ID, Status: "captured"}, nil
+func Steps(_ context.Context, _ factory.Env, tariff Resource, _ Input) (Output, error) {
+	return Output{ID: tariff.ID, Name: tariff.Name}, nil
 }
 ```
 
@@ -390,12 +386,10 @@ func Apply(ctx context.Context, env factory.Env, resource Resource, input Input)
 **The build:** reads `If-Match` (428 when missing). It answers 412 when the version is not the current one, also when another request changes the resource at the same moment. It writes the resource that you return, with the version check. It sends the new version in `ETag`.
 
 ```go
-func Apply(ctx context.Context, env factory.Env, resource Resource, input Input) (Resource, Output, error) {
-	if resource.Status == "shipped" {
-		return resource, Output{}, factory.Conflict("the order has shipped")
-	}
-	resource.Address = input.Address
-	return resource, Output{OrderID: resource.ID, Address: resource.Address}, nil
+func Apply(_ context.Context, env factory.Env, tariff Resource, input Input) (Resource, Output, error) {
+	tariff.DailyCap.Int64, tariff.DailyCap.Valid = input.DailyCap, true
+	tariff.UpdatedAt.Time = env.Clock.Now()
+	return tariff, Output{ID: tariff.ID, DailyCap: input.DailyCap}, nil
 }
 ```
 
@@ -409,22 +403,17 @@ func Apply(ctx context.Context, env factory.Env, resource Resource, input Input)
 func Claim(ctx context.Context, env factory.Env, resource Resource, input Input) (Resource, Output, error)
 ```
 
-**Decide:** what one request takes from a shared, limited resource (seats, stock).
+**Decide:** whether a facility can take a place in a price pilot.
 
-**The build:** locks the resource's row before it reads it. Two requests never see the same free seats. It writes the resource that you return.
+**The build:** locks the resource's row before it reads it. Two requests cannot claim the last place in the same pilot. It writes the resource that you return.
 
 ```go
-func Claim(ctx context.Context, env factory.Env, resource Resource, input Input) (Resource, Output, error) {
-	held := 0
-	for _, hold := range resource.Holds {
-		held += hold.Quantity
+func Claim(_ context.Context, _ factory.Env, pilot Resource, input Input) (Resource, Output, error) {
+	if len(pilot.Facilities) >= pilot.Capacity || slices.Contains(pilot.Facilities, input.FacilityID) {
+		return pilot, Output{}, factory.Conflict("this facility cannot claim a place in the pilot")
 	}
-	if resource.Seats-held < input.Quantity {
-		return resource, Output{}, factory.Conflict("not enough seats are free")
-	}
-	hold := Hold{ID: env.NewID(), Customer: env.Caller.UserID, Quantity: input.Quantity}
-	resource.Holds = append(resource.Holds, hold)
-	return resource, Output{HoldID: hold.ID, Quantity: hold.Quantity}, nil
+	pilot.Facilities = append(pilot.Facilities, input.FacilityID)
+	return pilot, Output(input), nil
 }
 ```
 
@@ -444,12 +433,10 @@ func Process(ctx context.Context, env factory.Env, input Input) error
 
 ```go
 func Process(ctx context.Context, env factory.Env, input Input) error {
-	for _, item := range input.Items {
-		if _, err := env.Tx.Put("partner-products", env.Caller.APIKey+"/"+item.SKU, item, platform.Any); err != nil {
-			return err
-		}
-	}
-	return nil
+	facility := tables.Facility{ID: input.ID, ZoneID: input.Zone, Name: input.Name, Kind: input.Kind}
+	facility.UpdatedAt.Time, facility.UpdatedAt.Valid = env.Clock.Now(), true
+	_, err := tables.Facilities.Put(ctx, env.Tx, facility, platform.Any)
+	return err
 }
 ```
 
@@ -469,12 +456,14 @@ func Optional(ctx context.Context, services factory.Services, resource Resource,
 **The build:** calls it after the commit. When it returns an error, the build answers without those parts, with `"degraded": true` in the JSON. A failure in `Steps` still fails the request: the feature needs what `Steps` gets.
 
 ```go
-func Optional(ctx context.Context, services factory.Services, input Input, output *Output) error {
-	suggested, err := services.Catalogue.Recommendations(ctx, input.ProductID)
-	if err != nil {
-		return err
+func Optional(_ context.Context, _ factory.Services, history Resource, _ Input, output *Output) error {
+	active := 0
+	for _, promotion := range history.Promotions {
+		if promotion.Status == "active" {
+			active++
+		}
 	}
-	output.Recommendations = suggested
+	output.ActiveCount = &active
 	return nil
 }
 ```
@@ -508,25 +497,22 @@ func Transient(err error) bool {
 
 ## Part 3. Sagas (`"kind": "saga"`)
 
-A saga is a change across services: reserve the stock, authorise the payment, create the shipment. Each step that succeeds has an undo.
+A saga coordinates steps and can compensate completed steps if a later step fails. The promotion example plans capacity and funding, then checks the garage’s consent before activating the offer.
 
 ### 3.1 `feature.json`
 
 ```json
 {
   "kind": "saga",
-  "route": "POST /orders",
-  "roles": ["customer"],
-  "status": 201,
+  "route": "POST /price-pilots/{id}/promotions",
+  "permission": "write",
   "deadline": "10s",
+  "status": 201,
   "steps": [
-    {"name": "price", "calls": "catalogue"},
-    {"name": "fraud", "calls": "fraud"},
-    {"name": "reserve", "calls": "inventory", "undo": true},
-    {"name": "authorize", "after": ["price", "fraud", "reserve"], "calls": "provider", "undo": true},
-    {"name": "ship", "after": ["authorize"], "calls": "carrier", "undo": true}
-  ],
-  "calls": {"provider": {"attempts": 3, "base": "100ms", "max": "1s", "timeout": "2s", "failures": 5, "cooldown": "30s"}}
+    {"name": "plan-capacity", "undo": true},
+    {"name": "plan-funding", "after": ["plan-capacity"], "undo": true},
+    {"name": "check-consent", "after": ["plan-funding"]}
+  ]
 }
 ```
 
@@ -569,37 +555,33 @@ func Transient(err error) bool // optional
 **`Step<Name>`.** Decide what the step does. Call one service, with `key`. Write what later steps need into `state`.
 
 ```go
-func StepAuthorize(ctx context.Context, services factory.Services, key string, state *State) error {
-	receipt, err := services.Provider.Authorize(ctx, key, state.Price)
-	state.Authorization = receipt.ID
-	return err
+func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *State) error {
+	state.Contribution = state.Capacity * state.Request.ContributionPerSpace
+	return nil
 }
 ```
 
-**`Undo<Name>`.** Decide how to undo the step. It gets the state after the last step that succeeded.
+**`Undo<Name>`.** Decide how to undo the step. It gets the state after the last step that succeeded. The promotion example stages its funding in saga state, so the undo acknowledges discarding the plan.
 
 ```go
-func UndoAuthorize(ctx context.Context, services factory.Services, key string, state State) error {
-	return services.Provider.Void(ctx, state.Authorization)
-}
+func UndoPlanFunding(_ context.Context, _ factory.Services, _ string, _ State) error { return nil }
 ```
 
 **`Finish`.** Decide what the saga writes when every step succeeded, and what it answers. `id` is the saga's id: use it as the new resource's id. It runs in one transaction, like `Steps`. An error undoes every step.
 
 ```go
-func Finish(ctx context.Context, env factory.Env, id string, state State) (Output, error) {
-	if _, err := env.Tx.Put("orders", id, state, platform.Absent); err != nil {
+func Finish(_ context.Context, env factory.Env, id string, state State) (Output, error) {
+	promotion := Output{ID: id, Status: "active", Contribution: state.Contribution}
+	if _, err := env.Tx.Put("promotions", id, promotion, platform.Absent); err != nil {
 		return Output{}, err
 	}
-	if err := env.Publish("order.placed", map[string]string{"orderId": id}); err != nil {
-		return Output{}, err
-	}
-	return Output{OrderID: id, Total: state.Price}, nil
+	event := parking.HistoryEvent{PilotID: state.PilotID, Sequence: state.Request.Sequence, Officer: state.Officer, Promotion: promotion}
+	return promotion, env.Publish("pilot.promotion-history", event)
 }
 ```
 
 **Mistakes to avoid:**
-- Always give `key` to the service. A step without it can charge twice after a crash.
+- Always give `key` to the service. The receiving service uses the key to deduplicate a repeated operation after a crash.
 - Two steps that run at the same time must write **different fields** of `State`. When both write the same field, the saga fails with an error.
 - Do not retry in a step. Do not write a timeout. The build does both.
 - An undo must succeed when the thing is already undone, or was never done.
@@ -615,7 +597,11 @@ A consumer handles the messages of one topic. The queue delivers each message **
 ### 4.1 `feature.json`
 
 ```json
-{"kind": "consumer", "topic": "provider.events", "attempts": 3, "calls": {}}
+{
+  "kind": "consumer",
+  "topic": "promotion.events",
+  "attempts": 3
+}
 ```
 
 | Field | Meaning |
@@ -655,17 +641,26 @@ func Transient(err error) bool   // optional
 **`Handle`.** Decide what one message changes. `env.Caller` holds only the tenant.
 
 ```go
-func Handle(ctx context.Context, env factory.Env, event Event) error {
-	status := map[string]string{"payment.captured": "captured", "payment.refunded": "refunded"}[event.Type]
-	if status == "" {
-		return platform.FieldError{Field: "type", Message: "is not an event this service knows"}
+func Handle(_ context.Context, env factory.Env, event Event) error {
+	if event.ID == "" || event.PromotionID == "" {
+		return platform.FieldError{Field: "event", Message: "must identify the event and the promotion"}
 	}
-	var stored payment
-	if _, err := env.Tx.Get("payments", event.PaymentID, &stored); err != nil {
+	var status string
+	switch event.Type {
+	case "promotion.joined":
+		status = "joined"
+	case "promotion.withdrawn":
+		status = "withdrawn"
+	default:
+		return platform.FieldError{Field: "type", Message: "is not a participation event"}
+	}
+	var promotion parking.Promotion
+	version, err := env.Tx.Get("promotions", event.PromotionID, &promotion)
+	if err != nil {
 		return err
 	}
-	stored.Status = status
-	_, err := env.Tx.Put("payments", event.PaymentID, stored, platform.Any)
+	promotion.Status = status
+	_, err = env.Tx.Put("promotions", event.PromotionID, promotion, version)
 	return err
 }
 ```
@@ -686,7 +681,12 @@ A projection keeps a read model (a **view**) from the events of one topic. A rou
 ### 5.1 `feature.json`
 
 ```json
-{"kind": "projection", "topic": "order.events", "view": "customer-orders", "attempts": 3}
+{
+  "kind": "projection",
+  "topic": "pilot.promotion-history",
+  "view": "pilot_history",
+  "attempts": 3
+}
 ```
 
 | Field | Meaning |
@@ -713,14 +713,15 @@ func Poison(err error) bool // optional
 
 ```go
 func Project(view View, event Event) (View, error) {
-	view.Customer = event.Customer
-	for index := range view.Orders {
-		if view.Orders[index].OrderID == event.OrderID {
-			view.Orders[index].Status = event.Status
-			return view, nil
-		}
+	view.Officer = event.Officer
+	index := slices.IndexFunc(view.Promotions, func(promotion parking.Promotion) bool {
+		return promotion.ID == event.Promotion.ID
+	})
+	if index < 0 {
+		view.Promotions = append(view.Promotions, event.Promotion)
+	} else {
+		view.Promotions[index] = event.Promotion
 	}
-	view.Orders = append(view.Orders, Line{OrderID: event.OrderID, Status: event.Status, Total: event.Total})
 	return view, nil
 }
 ```
@@ -729,7 +730,7 @@ func Project(view View, event Event) (View, error) {
 - `Project` reads nothing and calls nothing. It uses only the view and the event. Otherwise a replay can give a different view.
 - Do not use the clock in `Project`. Put the time in the event.
 
-**The route that reads the view.** The route's `Resource` type has the fields of the `View`. Its `Steps` answers from the resource. See `list-customer-orders`.
+**The route that reads the view.** The route's `Resource` type has the fields of the `View`. Its `Steps` answers from the resource. See `show-pilot-history`.
 
 ---
 

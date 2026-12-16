@@ -182,3 +182,24 @@ func TestServiceStartsAndDrainsWorkers(test *testing.T) {
 		test.Fatal(err)
 	}
 }
+
+func TestOnceReplaysAnAnswerStoredBeforeBodyJSON(test *testing.T) {
+	database := newPostgresStore(test)
+	ctx := test.Context()
+	if err := database.Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
+		_, err := tx.Put(idempotencyTable, "approve/key", map[string]any{
+			"fingerprint": "same", "status": http.StatusCreated, "body": "approved",
+		}, platform.Absent)
+		return err
+	}); err != nil {
+		test.Fatal(err)
+	}
+	runtime := New(platform.Dependencies{Store: database})
+	status, body, err := runtime.Once(ctx, "lisbon", "approve", "key", "same", func(platform.Tx) (int, any, error) {
+		test.Error("replay ran the work")
+		return 0, nil, nil
+	})
+	if err != nil || status != http.StatusCreated || string(body) != `"approved"` {
+		test.Fatalf("legacy answer returned %d %s, %v", status, body, err)
+	}
+}

@@ -1,5 +1,4 @@
-// Package factory is way B's runtime: the tested policies that the generated code calls. The agent never calls it
-// directly: the build writes the calls. Every policy follows checkout/TEAM-RULES.md.
+// Package factory runs the policies that wire feature contracts to platform capabilities.
 package factory
 
 import (
@@ -16,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 	"go.opentelemetry.io/otel"
@@ -234,10 +234,11 @@ func Fingerprint(value any) string {
 type stored struct {
 	Fingerprint string          `json:"fingerprint"`
 	Status      int             `json:"status"`
-	Body        json.RawMessage `json:"body"`
+	Body        json.RawMessage `json:"body,omitempty"` // answers stored before BodyJSON
+	BodyJSON    string          `json:"bodyJSON,omitempty"`
 }
 
-const idempotencyTable = "idempotency"
+const idempotencyTable = documents.Idempotency
 
 // ErrDifferentRequest means the same key was used with a different request (422).
 var ErrDifferentRequest = Status{http.StatusUnprocessableEntity, "this Idempotency-Key was used for a different request"}
@@ -263,6 +264,9 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 				return ErrDifferentRequest
 			}
 			status, body = previous.Status, previous.Body
+			if previous.BodyJSON != "" {
+				body = json.RawMessage(previous.BodyJSON)
+			}
 			return nil
 		} else if !errors.Is(err, platform.ErrNotFound) {
 			return err
@@ -276,7 +280,7 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 			return err
 		}
 		status, body = code, encoded
-		_, err = tx.raw.Put(idempotencyTable, name, stored{fingerprint, code, encoded}, platform.Absent)
+		_, err = tx.raw.Put(idempotencyTable, name, stored{Fingerprint: fingerprint, Status: code, BodyJSON: string(encoded)}, platform.Absent)
 		return err
 	})
 	return status, body, err

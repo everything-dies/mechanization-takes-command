@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 )
@@ -77,8 +78,7 @@ func (tx *traced) checkDocumentName(table string) error {
 	if tx.tenant == "" {
 		return fmt.Errorf("%w: documents require a city tenant", platform.ErrRejected)
 	}
-	switch table {
-	case sagaTable, handledTable, idempotencyTable:
+	if documents.Reserved(table) {
 		return fmt.Errorf("%w: document name %q is reserved for the runtime", platform.ErrRejected, table)
 	}
 	return nil

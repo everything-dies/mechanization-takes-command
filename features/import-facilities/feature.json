@@ -1,0 +1,8 @@
+{
+  "route": "POST /facility-imports",
+  "roles": ["registry-importer"],
+  "permission": "write",
+  "work": "process",
+  "allowance": {"rate": 1, "burst": 5},
+  "capacity": {"waiting": 8, "workers": 1}
+}

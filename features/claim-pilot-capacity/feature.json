@@ -1,0 +1,7 @@
+{
+  "route": "POST /price-pilots/{id}/claims",
+  "permission": "write",
+  "resource": {"table": "price_pilots", "param": "id"},
+  "work": "claim",
+  "status": 201
+}

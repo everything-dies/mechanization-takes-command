@@ -5,15 +5,33 @@ package service
 
 import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
+	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
+	changedailycap "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-daily-cap"
 	changetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-tariff"
+	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
 	createtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/create-tariff"
+	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
+	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
+	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
+	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // NewService returns the service with every feature.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
 	return factory.Build(deps,
+		activatepromotion.Mount,
+		approvetariff.Mount,
+		changedailycap.Mount,
 		changetariff.Mount,
+		claimpilotcapacity.Mount,
 		createtariff.Mount,
+		importfacilities.Mount,
+		pilothistory.Mount,
+		promotionevents.Mount,
+		showpilothistory.Mount,
+		showtariff.Mount,
 	)
 }

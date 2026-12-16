@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
@@ -25,7 +26,7 @@ type Consumer struct {
 // ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a city tenant.
 var ErrNoTenant = errors.New("the message has no tenant")
 
-const handledTable = "handled"
+const handledTable = documents.Handled
 
 // Handler returns the platform handler that the build registers for the topic. For each delivery:
 // the trace id comes from the message (or a new one); a message already handled is acknowledged and skipped;

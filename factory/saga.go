@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
@@ -56,7 +57,7 @@ const (
 	sagaCompensated  = "compensated"
 )
 
-const sagaTable = "sagas"
+const sagaTable = documents.Sagas
 
 type sagaRecord struct {
 	ID            string                     `json:"id"`

@@ -1,0 +1,8 @@
+{
+  "route": "POST /tariff-approvals/{id}",
+  "roles": ["pricing-officer"],
+  "permission": "write",
+  "resource": {"table": "tariff_approvals", "param": "id"},
+  "idempotent": true,
+  "status": 201
+}

@@ -1,0 +1,12 @@
+{
+  "kind": "saga",
+  "route": "POST /price-pilots/{id}/promotions",
+  "permission": "write",
+  "deadline": "10s",
+  "status": 201,
+  "steps": [
+    {"name": "plan-capacity", "undo": true},
+    {"name": "plan-funding", "after": ["plan-capacity"], "undo": true},
+    {"name": "check-consent", "after": ["plan-funding"]}
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "kind": "projection",
+  "topic": "pilot.promotion-history",
+  "view": "pilot_history",
+  "attempts": 3
+}

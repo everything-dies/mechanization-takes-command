@@ -1,4 +1,4 @@
-// Command generate is way B's build. For every features/<name>/feature.json it checks the feature's contracts
+// Command generate checks each feature's contracts
 // against the vocabulary and writes the feature's zz_generated.go; for a feature without contracts it writes a
 // contracts.go to fill in. Then it writes service/zz_generated.go, the service with every feature.
 //
@@ -27,6 +27,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 )
 
 func main() {
@@ -229,6 +231,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		if feature.Kind == "projection" && feature.View == "" {
 			add("a projection needs a view: the table of its read model")
 		}
+		if documents.Reserved(feature.View) {
+			add("projection view %q is reserved for the runtime", feature.View)
+		}
 		if slices.Contains(sharedTables, feature.View) && !shared[feature.View] {
 			add("write to shared table %q requires a shared declaration", feature.View)
 		}
@@ -272,6 +277,11 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		sources = slices.DeleteFunc(sources, func(name string) bool { return name == "" })
 		if len(sources) != 1 {
 			add("resource needs exactly one of table, row or view")
+		}
+		for _, name := range []string{resource.Table, resource.View} {
+			if documents.Reserved(name) {
+				add("resource document %q is reserved for the runtime", name)
+			}
 		}
 		for _, table := range []string{resource.Table, resource.Row} {
 			if (feature.Work == "apply" || feature.Work == "claim") && slices.Contains(sharedTables, table) && !shared[table] {
@@ -402,6 +412,9 @@ func parse(dir string, sharedTables []string, feature *Feature, registry flagReg
 			return nil, err
 		}
 		if err := checkContractImports(filename, file.Imports); err != nil {
+			return nil, err
+		}
+		if err := checkRuntimeClock(files, file); err != nil {
 			return nil, err
 		}
 		if err := checkSharedWrites(files, file, sharedTables, feature.Shared); err != nil {

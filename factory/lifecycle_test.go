@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
+	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
+	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
@@ -24,10 +28,8 @@ import (
 func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 	type (
 		Input       struct{ ID string }
-		Output      struct{ ID string }
-		Row         struct{ ID string }
 		Event       struct{ ID string }
-		View        struct{ Version int }
+		Row         struct{ ID string }
 		Item        = Row
 		Observation struct{ Active bool }
 		Dataset     []Row
@@ -36,41 +38,12 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 		Callback    struct{ Count int }
 	)
 
-	// HTTP: list, ask, restriction, audit, upload and download.
+	// Check the signature of one concrete implementation of each available kind.
 	var (
-		_ func(caller platform.Identity, input Input) store.Filter[struct{}]
-		_ func(row Row) Output
-		_ func(ctx context.Context, services factory.Services, input Input) (Output, error)
-		_ func(flags factory.Flags, input Input) error
-		_ func(input Input, output Output) factory.Change
-		_ func(file factory.File, input *Input) error
-		_ func(output Output) (factory.Download, error)
-	)
-
-	// Saga uses the existing begin, step, undo and finish contracts.
-	var (
-		_ func(input Input) error
-		_ func(caller platform.Identity, input Input) error
-		_ func(input Input) any
-		_ func(caller platform.Identity, input Input) State
-		_ func(ctx context.Context, services factory.Services, key string, state *State) error
-		_ func(ctx context.Context, services factory.Services, key string, state State) error
-		_ func(ctx context.Context, env factory.Env, id string, state State) (Output, error)
-	)
-
-	// Consumer: payload tenant, once and latest modes.
-	var (
-		_ func(event Event) (string, error)
-		_ func(event Event) string
-		_ func(ctx context.Context, env factory.Env, event Event) error
-		_ func(event Event) (string, time.Time)
-	)
-
-	// Projection: payload tenant and the existing order and project contracts.
-	var (
-		_ func(event Event) (string, error)
-		_ func(event Event) (string, int64)
-		_ func(view View, event Event) (View, error)
+		_ = factory.Endpoint[showtariff.Input, showtariff.Resource, showtariff.Output]{Steps: showtariff.Steps}
+		_ = factory.SagaEndpoint[activatepromotion.Input, activatepromotion.State, activatepromotion.Output]{Finish: activatepromotion.Finish}
+		_ = factory.Subscriber[promotionevents.Event]{Handle: promotionevents.Handle}
+		_ = factory.Projection[pilothistory.Event, pilothistory.View]{Project: pilothistory.Project}
 	)
 
 	// Schedule: run, ensure, sweep, poll, refresh and export.
@@ -389,14 +362,17 @@ func TestServiceLifecycle(test *testing.T) {
 				test.Error(err)
 			}
 		})
-		instance, err := service.NewService(platform.Dependencies{Flags: api.NewClient(), Jobs: lifecycleJobs{
-			start: func(context.Context) error { return nil },
-			stop: func() error {
-				stops.Add(1)
-				<-release.Done()
-				return nil
-			},
-		}})
+		instance, err := service.NewService(platform.Dependencies{
+			Clock: fake.NewClock(), Store: postgres.New(storetest.New(test)), Flags: api.NewClient(),
+			Queue: &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
+			Jobs: lifecycleJobs{
+				start: func(context.Context) error { return nil },
+				stop: func() error {
+					stops.Add(1)
+					<-release.Done()
+					return nil
+				},
+			}})
 		if err != nil {
 			test.Fatal(err)
 		}

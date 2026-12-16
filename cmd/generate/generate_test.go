@@ -192,3 +192,33 @@ func TestATypeNamedLikeAContractIsNamed(test *testing.T) {
 	feature(test, root, "show-payment", spec, good+"\ntype Steps struct{}\n")
 	expect(test, run(test, root), "type Steps has the name of the contract Steps")
 }
+
+func TestFeatureFilesUseTheRuntimeClock(test *testing.T) {
+	for _, scenario := range []struct{ name, code, function string }{
+		{"ordinary", "import \"time\"; func helper() { _ = time.Now() }", "Now"},
+		{"aliased", "import wall \"time\"; func helper() { wall.Sleep(0) }", "Sleep"},
+		{"dot import", "import . \"time\"; func helper() { _ = Now() }", "Now"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "show-tariff", spec, good)
+			filename := filepath.Join(root, "features", "show-tariff", "clock.go")
+			if err := os.WriteFile(filepath.Clean(filename), []byte("package pay; "+scenario.code), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			expect(test, run(test, root), "clock.go", "runtime clock", "time."+scenario.function)
+		})
+	}
+}
+
+func TestReservedDocumentsCannotBeDeclaredAsResourcesOrProjections(test *testing.T) {
+	for _, declaration := range []string{
+		`{"route":"GET /tariffs/{id}","resource":{"table":"idempotency","param":"id"}}`,
+		`{"route":"GET /pilots/{id}","resource":{"view":"handled","param":"id"}}`,
+		`{"kind":"projection","topic":"pilot.history","view":"sagas"}`,
+	} {
+		root := test.TempDir()
+		feature(test, root, "pilot-history", declaration, "")
+		expect(test, run(test, root), "feature.json", "reserved for the runtime")
+	}
+}

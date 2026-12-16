@@ -1,0 +1,7 @@
+{
+  "route": "GET /price-pilots/{id}/history",
+  "permission": "read",
+  "resource": {"view": "pilot_history", "param": "id"},
+  "optional": true,
+  "readonly": true
+}

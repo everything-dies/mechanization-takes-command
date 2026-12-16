@@ -55,7 +55,7 @@ func TestManifestIncludesOptionalSlotsWithoutReadingContracts(t *testing.T) {
 
 func TestManifestSagaGroupAndProjectionOrder(t *testing.T) {
 	root := t.TempDir()
-	feature(t, root, "a-route", `{"route":"GET /x/{id}","resource":{"view":"v","param":"id"},"idempotent":true}`, "")
+	feature(t, root, "a-route", `{"route":"POST /x/{id}","permission":"write","resource":{"view":"v","param":"id"},"idempotent":true}`, "")
 	feature(t, root, "z-view", `{"kind":"projection","topic":"events","view":"v"}`, "")
 	feature(t, root, "saga", `{"kind":"saga","route":"POST /o","deadline":"5s","steps":[{"name":"reserve","undo":true}]}`, "")
 	got, err := slotsManifest([]string{filepath.Join(root, "features")})

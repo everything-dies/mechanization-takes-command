@@ -19,14 +19,20 @@ func TestTenantDeclarationsAndWiring(test *testing.T) {
 		{"bad-permission", `{"route":"GET /cities","permission":"manage"}`, `unsupported permission "manage"`, nil},
 		{"payload-http", `{"route":"GET /cities","tenant":{"from":"payload"}}`, `unsupported tenant.from "payload"`, nil},
 		{"envelope-http", `{"route":"GET /cities","tenant":{"from":"envelope"}}`, `unsupported tenant.from "envelope"`, nil},
-		{"partner", `{"route":"GET /cities","tenant":{"from":"partner"}}`, "", []string{`From: "partner"`}},
+		{"partner", `{"route":"GET /cities","tenant":{"from":"partner"},"permission":"read"}`, "", []string{`From: "partner"`, `"read"`}},
+		{"token-city", `{"route":"GET /cities","tenant":{"from":"token"},"permission":"read"}`, "", []string{`From: "token"`, `"read"`}},
+		{"token-missing-permission", `{"route":"GET /cities","tenant":{"from":"token"}}`, `tenant.from token requires permission`, nil},
+		{"partner-missing-permission", `{"route":"GET /cities","tenant":{"from":"partner"}}`, `tenant.from partner requires permission`, nil},
+		{"default-token-missing-permission", `{"route":"GET /cities"}`, "a city route requires permission", nil},
 		{"regional", `{"route":"POST /cities","tenant":{"from":"none"},"roles":["city-admin"],"shared":["tenants"]}`, "",
 			[]string{`From: "none"`, `[]string{"tenants"}`}},
 		{"saga", `{"kind":"saga","route":"POST /cities/{city}","tenant":{"from":"path","param":"city"},"permission":"write","deadline":"1s","steps":[{"name":"reserve"}]}`, "",
 			[]string{`factory.ServeSaga(`, `From: "path", Param: "city"`, `"write"`}},
-		{"consumer", `{"kind":"consumer","topic":"events","tenant":{"from":"payload"}}`, "",
+		{"consumer-envelope", `{"kind":"consumer","topic":"events","tenant":{"from":"envelope"}}`, "",
+			[]string{`factory.Subscribe(`}},
+		{"consumer-payload", `{"kind":"consumer","topic":"events","tenant":{"from":"payload"}}`, "",
 			[]string{`factory.Subscribe(`, `Tenant:`}},
-		{"projection", `{"kind":"projection","topic":"events","tenant":{"from":"payload"},"view":"summary"}`, "",
+		{"projection-payload", `{"kind":"projection","topic":"events","tenant":{"from":"payload"},"view":"summary"}`, "",
 			[]string{`factory.Follow(`, `Tenant:`}},
 		{"fractional-burst", `{"route":"GET /cities","allowance":{"rate":2,"burst":1.5}}`, "cannot unmarshal number 1.5", nil},
 	} {
@@ -127,7 +133,7 @@ func TestSharedWritesUseTheStoreRegistry(test *testing.T) {
 			if err := os.WriteFile(filepath.Join(store, "shared.json"), []byte(`{"shared":["region_settings"]}`), 0o600); err != nil {
 				test.Fatal(err)
 			}
-			declaration := strings.TrimSuffix(spec, "}") + fixture.setting + "}"
+			declaration := strings.TrimSuffix(strings.Replace(spec, "GET /payments/{id}", "POST /payments/{id}", 1), "}") + fixture.setting + "}"
 			feature(test, root, "city", declaration, strings.Replace(contracts, "return Output{}, nil", fixture.statement, 1))
 			err := run(test, root)
 			if fixture.problem != "" {

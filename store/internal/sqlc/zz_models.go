@@ -68,6 +68,12 @@ type ReplaceGuard struct {
 	Scope []string `db:"scope"`
 }
 
+type ServiceSetting struct {
+	ID      string `db:"id"`
+	Version int64  `db:"version"`
+	Value   int32  `db:"value"`
+}
+
 type Tariff struct {
 	Tenant         string             `db:"tenant"`
 	ID             string             `db:"id"`

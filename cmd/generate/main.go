@@ -444,6 +444,9 @@ func (feature *Feature) tenantProblems(params map[string]bool) []string {
 		problems = append(problems, fmt.Sprintf("unsupported permission %q", feature.Permission))
 	}
 	if feature.Tenant == nil {
+		if (feature.Kind == "http" || feature.Kind == "saga") && feature.Permission == "" {
+			problems = append(problems, "a city route requires permission")
+		}
 		return problems
 	}
 	source := feature.Tenant
@@ -455,6 +458,9 @@ func (feature *Feature) tenantProblems(params map[string]bool) []string {
 	case "http", "saga":
 		switch source.From {
 		case "token", "partner":
+			if feature.Permission == "" {
+				problems = append(problems, fmt.Sprintf("tenant.from %s requires permission", source.From))
+			}
 		case "path":
 			if !params[source.Param] || !slices.Contains(strings.Split(feature.Route, "/"), "{"+source.Param+"}") {
 				problems = append(problems, fmt.Sprintf("tenant.param %q is not a parameter of the route", source.Param))

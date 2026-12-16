@@ -408,7 +408,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if endpoint.Response.Format == "file" {
 		download, formatError := endpoint.Format(output)
 		if formatError != nil {
-			return Fail(writer, formatError)
+			return Fail(writer, Status{http.StatusInternalServerError, "internal error"})
 		}
 		if int64(len(download.Data)) > endpoint.Response.MaxBytes {
 			return Fail(writer, Status{http.StatusRequestEntityTooLarge, "the download exceeds its size limit"})

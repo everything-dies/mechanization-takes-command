@@ -30,6 +30,9 @@ type RateBand = sqlc.RateBand
 // ReplaceGuard is the generated database row model.
 type ReplaceGuard = sqlc.ReplaceGuard
 
+// ServiceSetting is the generated database row model.
+type ServiceSetting = sqlc.ServiceSetting
+
 // Tariff is the generated database row model.
 type Tariff = sqlc.Tariff
 
@@ -143,6 +146,22 @@ var RateBands = store.NewTable[RateBand](relational.Key(), "rate_bands", true, r
 	StartsAt: store.NewColumn[pgtype.Time, RateBand](relational.Key(), "starts_at"),
 	EndsAt:   store.NewColumn[pgtype.Time, RateBand](relational.Key(), "ends_at"),
 	Hourly:   store.NewColumn[int64, RateBand](relational.Key(), "hourly"),
+})
+
+type serviceSettingsColumns struct {
+	// ID filters and sorts by id.
+	ID store.Text[ServiceSetting]
+	// Version filters and sorts by version.
+	Version store.Column[int64, ServiceSetting]
+	// Value filters and sorts by value.
+	Value store.Column[int32, ServiceSetting]
+}
+
+// ServiceSettings is the typed handle for the service_settings table.
+var ServiceSettings = store.NewTable[ServiceSetting](relational.Key(), "service_settings", false, serviceSettingsColumns{
+	ID:      store.Text[ServiceSetting]{Column: store.NewColumn[string, ServiceSetting](relational.Key(), "id")},
+	Version: store.NewColumn[int64, ServiceSetting](relational.Key(), "version"),
+	Value:   store.NewColumn[int32, ServiceSetting](relational.Key(), "value"),
 })
 
 type tariffsColumns struct {

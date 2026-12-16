@@ -147,6 +147,8 @@ Use columns to build `Is`, `Not`, `In`, `Above`, `From`, `Below`, `Until` and `M
 
 Use `tables.Zones.C.Boundary.Covers(point)` for a position inside a zone or on its border and `Overlaps(area)` for zones sharing interior surface. `platform.Area` accepts GeoJSON Polygon and MultiPolygon values. PostGIS checks topology when the area is stored. The GiST bounding-box path under forced row-level security requires a PostGIS release that marks the bounding-box overlap operator leakproof.
 
+**Known spatial limit (D-54).** `public.zones` enforces at most 500 rows per city through the `zones_per_city_limit` setting in `public.service_settings`. Under PostgreSQL 17 / PostGIS 3.5, the measured worst of `Covers` and `Overlaps` was 8.037 ms at that limit on the real table as the application role under forced row security (`TestShapeFiltersUseBoundedSequentialScanUnderRLS`). Both plans use a sequential scan.
+
 The race-enabled PostgreSQL fixture replaced 200,000 daily coverage rows in 6.38 to 7.58 seconds, including the transaction commit and a concurrent count of the old rows. Replacements for the same city and table serialize through a guard row.
 
 ### 1.5 The types that you declare

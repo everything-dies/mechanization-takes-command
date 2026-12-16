@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -12,6 +13,19 @@ import (
 // feature writes one feature folder: feature.json and, when given, contracts.go.
 func feature(test *testing.T, root string, name string, spec string, contracts string) {
 	test.Helper()
+	var declaration map[string]any
+	if json.Unmarshal([]byte(spec), &declaration) == nil && declaration["route"] != nil && declaration["tenant"] == nil && declaration["permission"] == nil && name != "default-token-missing-permission" && !strings.Contains(spec, `"attempts":1,"attempts":2`) {
+		permission := "write"
+		if route, ok := declaration["route"].(string); ok && strings.HasPrefix(route, "GET ") {
+			permission = "read"
+		}
+		declaration["permission"] = permission
+		encoded, err := json.Marshal(declaration)
+		if err != nil {
+			test.Fatal(err)
+		}
+		spec = string(encoded)
+	}
 	dir := filepath.Join(root, "features", name)
 	if err := os.MkdirAll(filepath.Clean(dir), 0o750); err != nil {
 		test.Fatal(err)
@@ -90,7 +104,7 @@ func TestAGoodFeatureIsWired(test *testing.T) {
 	if wiringError != nil {
 		test.Fatal(wiringError)
 	}
-	for _, want := range []string{"DO NOT EDIT", `Resource: &factory.Source{Table: "payments", Param: "id"}`, `input.ID = factory.Text(request, "id", "")`, "Steps:     Steps"} {
+	for _, want := range []string{"DO NOT EDIT", `Resource:   &factory.Source{Table: "payments", Param: "id"}`, `input.ID = factory.Text(request, "id", "")`, "Steps:     Steps"} {
 		if !strings.Contains(string(wired), want) {
 			test.Errorf("the wiring lacks %q:\n%s", want, wired)
 		}

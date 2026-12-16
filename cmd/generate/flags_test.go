@@ -53,7 +53,7 @@ func TestGenerateRowResourceWithScanAndReadOnly(test *testing.T) {
 	if !strings.Contains(string(stub), "type Resource = tables.Tariff") {
 		test.Fatal("stub lacks the generated model alias")
 	}
-	if err := os.WriteFile(filepath.Join(folder, "feature.json"), []byte(`{"route":"GET /tariffs/{id}","resource":{"row":"rate__bands","param":"id"}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "feature.json"), []byte(`{"route":"GET /tariffs/{id}","permission":"read","resource":{"row":"rate__bands","param":"id"}}`), 0o600); err != nil {
 		test.Fatal(err)
 	}
 	expect(test, run(test, root), `resource.row "rate__bands" does not name a table`)

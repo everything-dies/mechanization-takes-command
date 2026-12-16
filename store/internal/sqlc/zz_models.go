@@ -99,3 +99,9 @@ type Zone struct {
 	Name     string        `db:"name"`
 	Boundary platform.Area `db:"boundary" fieldopt:"noexpand"`
 }
+
+type ZoneCount struct {
+	ID        string `db:"id"`
+	Version   int64  `db:"version"`
+	ZoneCount int32  `db:"zone_count"`
+}

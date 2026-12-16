@@ -42,6 +42,9 @@ type Tenant = sqlc.Tenant
 // Zone is the generated database row model.
 type Zone = sqlc.Zone
 
+// ZoneCount is the generated database row model.
+type ZoneCount = sqlc.ZoneCount
+
 type assignmentRulesColumns struct {
 	// Tenant filters and sorts by tenant.
 	Tenant store.Text[AssignmentRule]
@@ -193,6 +196,22 @@ var Tariffs = store.NewTable[Tariff](relational.Key(), "tariffs", true, tariffsC
 	DailyCap:       store.NewColumn[pgtype.Int8, Tariff](relational.Key(), "daily_cap"),
 	UpdatedAt:      store.NewColumn[pgtype.Timestamptz, Tariff](relational.Key(), "updated_at"),
 	EventSurcharge: store.NewColumn[int64, Tariff](relational.Key(), "event_surcharge"),
+})
+
+type zoneCountsColumns struct {
+	// ID filters and sorts by id.
+	ID store.Text[ZoneCount]
+	// Version filters and sorts by version.
+	Version store.Column[int64, ZoneCount]
+	// ZoneCount filters and sorts by zone_count.
+	ZoneCount store.Column[int32, ZoneCount]
+}
+
+// ZoneCounts is the typed handle for the zone_counts table.
+var ZoneCounts = store.NewTable[ZoneCount](relational.Key(), "zone_counts", false, zoneCountsColumns{
+	ID:        store.Text[ZoneCount]{Column: store.NewColumn[string, ZoneCount](relational.Key(), "id")},
+	Version:   store.NewColumn[int64, ZoneCount](relational.Key(), "version"),
+	ZoneCount: store.NewColumn[int32, ZoneCount](relational.Key(), "zone_count"),
 })
 
 type zonesColumns struct {

@@ -49,7 +49,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
 	return service.declare(featureMount{
-		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch, hasFlags: len(endpoint.Flags) > 0,
 		mount: func(active *Service) error {
 			return active.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
 				ctx := Trace(request.Context(), request)

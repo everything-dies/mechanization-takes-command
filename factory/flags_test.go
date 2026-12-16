@@ -97,6 +97,29 @@ func TestFlagServiceRequiresAValidInitialDataset(test *testing.T) {
 	}
 }
 
+func TestAskOnlyFlagServiceWaitsForItsInitialDataset(test *testing.T) {
+	service, err := Build(platform.Dependencies{Files: flagFile{}}, func(runtime *Runtime, service *Service) error {
+		return Ask(runtime, service, AskEndpoint[struct{}, struct{}]{
+			Name: "preview-tariff", Route: "GET /tariffs", Flags: []string{flags.EventSurcharge.Name()},
+			Validate:  func(struct{}) error { return nil },
+			Restrict:  func(Flags, struct{}) error { return nil },
+			Authorize: func(platform.Identity, struct{}) error { return nil },
+			Ask:       func(context.Context, Services, struct{}) (struct{}, error) { return struct{}{}, nil },
+		})
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(test.Context()); err == nil || !strings.Contains(err.Error(), "load flag dataset") {
+		test.Fatalf("Start before first flag dataset = %v", err)
+	}
+	response := httptest.NewRecorder()
+	service.HTTP.ServeHTTP(response, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/tariffs", nil))
+	if response.Code != http.StatusNotFound {
+		test.Fatalf("ask route published before first dataset: %d", response.Code)
+	}
+}
+
 func flagClient(test *testing.T, provider *memprovider.InMemoryProvider) *openfeature.Client {
 	test.Helper()
 	api := isolated.NewAPI()

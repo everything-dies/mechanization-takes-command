@@ -1,0 +1,6 @@
+{
+  "protocol": "http",
+  "contract": "openapi.yaml",
+  "calls": {"attempts": 3, "base": "10ms", "max": "100ms", "timeout": "1s", "failures": 5, "cooldown": "30s"},
+  "repeatable": ["EstimateRates"]
+}

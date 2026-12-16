@@ -2,7 +2,7 @@
 package servicecontracts
 
 // 1. Schema with sqlc and typed tables (M1).
-// 2. Services with ogen and buf (M3).
+// 2. HTTP services with ogen (M3).
 // 3. Flags and features.
 
 //go:generate go tool sqlc generate -f store/sqlc.yaml

@@ -1,0 +1,105 @@
+openapi: 3.0.3
+info:
+  title: City parking rate optimizer
+  version: 1.0.0
+servers:
+  - url: http://localhost
+paths:
+  /rates:
+    put:
+      operationId: UpdateRates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateRequest'
+      responses:
+        '400':
+          description: Invalid input
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied
+        '404':
+          description: Facility not found
+        '204':
+          description: Rate plan updated
+        '409':
+          description: Conflicting rate plan
+        '422':
+          description: Invalid request
+        '408':
+          description: Optimizer timeout
+        '429':
+          description: Rate limit exceeded
+        '500':
+          description: Optimizer failure
+        '502':
+          description: Upstream failure
+        '503':
+          description: Temporarily unavailable
+        '504':
+          description: Optimizer timeout
+  /rates/estimate:
+    post:
+      operationId: EstimateRates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstimateRequest'
+      responses:
+        '400':
+          description: Invalid input
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied
+        '404':
+          description: Facility not found
+        '200':
+          description: Estimated rates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstimateResponse'
+        '409':
+          description: Conflicting rate plan
+        '422':
+          description: Invalid request
+        '408':
+          description: Optimizer timeout
+        '429':
+          description: Rate limit exceeded
+        '500':
+          description: Optimizer failure
+        '502':
+          description: Upstream failure
+        '503':
+          description: Temporarily unavailable
+        '504':
+          description: Optimizer timeout
+components:
+  schemas:
+    EstimateRequest:
+      type: object
+      required: [facilityId, days]
+      properties:
+        facilityId:
+          type: string
+        days:
+          type: integer
+          format: int32
+          minimum: 1
+    EstimateResponse:
+      type: object
+      required: [revenue, occupancy]
+      properties:
+        revenue:
+          type: number
+          format: double
+        occupancy:
+          type: number
+          format: double

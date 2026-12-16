@@ -78,7 +78,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
-**Imports in feature folders.** The generator checks the imports of each `.go` file in the feature folder and skips `_test.go` files and `zz_generated.go`. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 

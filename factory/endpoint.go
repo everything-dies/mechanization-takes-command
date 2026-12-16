@@ -118,7 +118,8 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
+	services := runtime.Services.WithPolicies(endpoint.Policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil {
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
@@ -448,7 +449,8 @@ type SagaEndpoint[I, S, O any] struct {
 func SagaStep[S any](runtime *Runtime, name string, after []string, dependency string, policies map[string]Policy, transient Transient,
 	do func(ctx context.Context, services Services, key string, state *S) error,
 	undo func(ctx context.Context, services Services, key string, state S) error) Step[S] {
-	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
+	services := runtime.Services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	step := Step[S]{Name: name, After: after, Policy: policyOf(policies, dependency), Transient: transient,
 		Do: func(ctx context.Context, state *S) error { return do(ctx, services, StepKey(ctx), state) }}
 	if undo != nil {
@@ -471,7 +473,8 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusCreated
 	}
-	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
+	services := runtime.Services
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
 			tenant, _ := ctx.Value(tenantContext{}).(string)
@@ -592,7 +595,8 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	if subscriber.Identify == nil || subscriber.Handle == nil {
 		return fmt.Errorf("%s: Identify and Handle are needed", subscriber.Name)
 	}
-	services := Services{Clock: runtime.Deps.Clock, Logger: runtime.Deps.Logger}
+	services := runtime.Services.WithPolicies(subscriber.Policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	handler := runtime.Handler(Consumer{
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,

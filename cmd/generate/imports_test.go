@@ -125,6 +125,20 @@ func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 	}
 }
 
+func TestGeneratedServiceClientImportsAreOutsideTheAuthorCheck(test *testing.T) {
+	root := test.TempDir()
+	client := filepath.Join(root, "services", "optimizer", "client")
+	if err := os.MkdirAll(client, 0o750); err != nil {
+		test.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(client, "transport.go"), []byte("package client\nimport \"net/http\"\n"), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	if err := checkHelperImports(root, nil, nil); err != nil {
+		test.Fatalf("reserved generated client imports were checked as author code: %v", err)
+	}
+}
+
 // TestIsolationHelperImports checks indirect contract imports in both allowed package trees.
 func TestIsolationHelperImports(test *testing.T) {
 	for _, directory := range []string{"lib", "services"} {

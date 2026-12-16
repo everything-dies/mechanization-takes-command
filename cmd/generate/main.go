@@ -170,7 +170,14 @@ func read(path string, sharedTables []string) (*Feature, error) {
 	if feature.Work == "" && (feature.Kind == "http") {
 		feature.Work = "steps"
 	}
-	if problems := feature.check(fields, sharedTables); len(problems) > 0 {
+	problems := feature.check(fields, sharedTables)
+	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	for dependency := range feature.Calls {
+		if !slices.Contains(serviceNames(root), dependency) {
+			problems = append(problems, fmt.Sprintf("calls names %q, which is not a dependency", dependency))
+		}
+	}
+	if len(problems) > 0 {
 		return nil, fmt.Errorf("%s:\n  - %s", path, strings.Join(problems, "\n  - "))
 	}
 	return feature, nil
@@ -348,7 +355,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		}
 	}
 	for dependency, policy := range feature.Calls {
-		add("calls names %q, which is not a dependency", dependency)
+		if policy.Attempts < 0 || policy.Failures < 0 {
+			add("calls.%s: attempts and failures must be nonnegative", dependency)
+		}
 		for _, each := range []string{policy.Base, policy.Max, policy.Timeout, policy.Cooldown} {
 			if each == "" {
 				continue
@@ -583,6 +592,9 @@ func generate(featuresDir string, serviceDir string) error {
 	registry, err := generateFlags(filepath.Join(root, "flags"))
 	if err != nil {
 		return err
+	}
+	if serviceError := generateServices(root); serviceError != nil {
+		return serviceError
 	}
 	if importError := checkHelperImports(root, sharedTables, registry); importError != nil {
 		return importError

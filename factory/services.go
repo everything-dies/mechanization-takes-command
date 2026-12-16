@@ -15,12 +15,6 @@ import (
 
 // ---- What a contract receives -----------------------------------------------------------------------------------
 
-// Services contains the clock and the outside service handles supplied by generation.
-type Services struct {
-	Clock  platform.Clock
-	Logger platform.Logger
-}
-
 // Env gives a contract the current transaction, caller and scoped capabilities.
 type Env struct {
 	Tx     platform.Tx
@@ -162,10 +156,5 @@ func DefaultPolicy(dependency string) Policy {
 }
 
 func policyOf(policies map[string]Policy, dependency string) Policy {
-	policy, found := policies[dependency]
-	if !found {
-		return DefaultPolicy(dependency)
-	}
-	policy.Dependency = dependency
-	return policy
+	return mergePolicy(DefaultPolicy(dependency), policies[dependency])
 }

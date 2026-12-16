@@ -25,6 +25,7 @@ import (
 // Runtime holds the state that lives as long as the service: breakers and rate limits are shared by all requests.
 type Runtime struct {
 	Deps              platform.Dependencies
+	Services          Services
 	mutex             sync.Mutex
 	breakers          map[string]*Breaker
 	limiters          map[string]*Limiter

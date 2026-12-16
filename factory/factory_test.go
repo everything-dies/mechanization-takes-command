@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -90,37 +91,48 @@ func TestOnceRefusesTheSameKeyForADifferentRequestAndIsolatesTenants(test *testi
 }
 
 func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *testing.T) {
-	clock := fake.NewClock()
-	runtime := New(platform.Dependencies{Clock: clock})
-	policy := Policy{Dependency: "carrier", Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second, Failures: 4, Cooldown: 30 * time.Second}
-	calls := 0
-	_, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { calls++; return "", platform.ErrUnavailable })
-	if !errors.Is(err, platform.ErrUnavailable) || calls != 4 {
-		test.Fatalf("calls %d, err %v", calls, err)
-	}
-	sleeps := clock.Sleeps
-	if len(sleeps) != 3 {
-		test.Fatalf("want 3 waits, got %v", sleeps)
-	}
-	for index := 1; index < len(sleeps); index++ {
-		if sleeps[index] <= sleeps[index-1]/2 || sleeps[index] < policy.Base<<uint(index) {
-			test.Fatalf("waits do not grow: %v", sleeps)
+	synctest.Test(test, func(test *testing.T) {
+		clock := fake.NewClock()
+		runtime := New(platform.Dependencies{Clock: clock})
+		policy := Policy{Dependency: "carrier", Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second, Failures: 4, Cooldown: 30 * time.Second}
+		calls := 0
+		var sleeps []time.Duration
+		var lastAttempt time.Time
+		_, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) {
+			now := time.Now()
+			if calls > 0 {
+				sleeps = append(sleeps, now.Sub(lastAttempt))
+			}
+			lastAttempt = now
+			calls++
+			return "", platform.ErrUnavailable
+		})
+		if !errors.Is(err, platform.ErrUnavailable) || calls != 4 {
+			test.Fatalf("calls %d, err %v", calls, err)
 		}
-	}
-	if !runtime.Breaker("carrier", 4, policy.Cooldown).Open() {
-		test.Fatal("the breaker should be open after 4 failures")
-	}
-	calls = 0
-	if _, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { calls++; return "ok", nil }); !errors.Is(err, ErrBreakerOpen) || calls != 0 {
-		test.Fatalf("an open breaker must fail at once: calls %d, err %v", calls, err)
-	}
-	clock.Advance(31 * time.Second)
-	if result, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { return "ok", nil }); err != nil || result != "ok" {
-		test.Fatalf("the trial after the cooldown must pass: %v", err)
-	}
-	if runtime.Breaker("carrier", 4, policy.Cooldown).Open() {
-		test.Fatal("a good trial must close the breaker")
-	}
+		if len(sleeps) != 3 {
+			test.Fatalf("want 3 waits, got %v", sleeps)
+		}
+		for index := 1; index < len(sleeps); index++ {
+			if sleeps[index] <= sleeps[index-1]/2 || sleeps[index] < policy.Base<<uint(index) {
+				test.Fatalf("waits do not grow: %v", sleeps)
+			}
+		}
+		if !runtime.Breaker("carrier", 4, policy.Cooldown).Open() {
+			test.Fatal("the breaker should be open after 4 failures")
+		}
+		calls = 0
+		if _, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { calls++; return "ok", nil }); !errors.Is(err, ErrBreakerOpen) || calls != 0 {
+			test.Fatalf("an open breaker must fail at once: calls %d, err %v", calls, err)
+		}
+		clock.Advance(31 * time.Second)
+		if result, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { return "ok", nil }); err != nil || result != "ok" {
+			test.Fatalf("the trial after the cooldown must pass: %v", err)
+		}
+		if runtime.Breaker("carrier", 4, policy.Cooldown).Open() {
+			test.Fatal("a good trial must close the breaker")
+		}
+	})
 }
 
 func TestCallNeverRetriesARejection(test *testing.T) {

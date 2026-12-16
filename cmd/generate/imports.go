@@ -33,6 +33,16 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err != nil {
 				return err
 			}
+			if name == "services" && entry.IsDir() && filename != directory {
+				relative, relError := filepath.Rel(directory, filename)
+				if relError != nil {
+					return relError
+				}
+				parts := strings.Split(filepath.ToSlash(relative), "/")
+				if len(parts) == 2 && parts[1] == "client" {
+					return filepath.SkipDir
+				}
+			}
 			if entry.Type()&fs.ModeSymlink != 0 {
 				return fmt.Errorf("%s: symbolic links are not allowed in contract packages", filename)
 			}

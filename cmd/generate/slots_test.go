@@ -100,6 +100,7 @@ func TestSlotsMatchGeneratedStubs(test *testing.T) {
 		{"apply", `{"route":"PUT /apply/{id}","work":"apply","idempotent":true` + resource + "}"},
 		{"claim", `{"route":"POST /claim/{id}","work":"claim"` + resource + "}"},
 		{"process", `{"route":"POST /process","work":"process","capacity":{"waiting":1,"workers":1}}`},
+		{"ask", `{"route":"POST /ask","work":"ask"}`},
 		{"consumer", `{"kind":"consumer","topic":"events"}`},
 		{"projection", `{"kind":"projection","topic":"orders","view":"orders"}`},
 		{"saga", `{"kind":"saga","route":"POST /orders","deadline":"1s","steps":[{"name":"reserve","undo":true}]}`},

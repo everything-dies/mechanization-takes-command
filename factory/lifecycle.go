@@ -40,7 +40,13 @@ type Mount func(runtime *Runtime, service *Service) error
 
 // Build validates feature declarations without doing I/O or publishing routes.
 func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
+	return BuildWithServices(deps, Services{}, mounts...)
+}
+
+// BuildWithServices builds a service with its configured outside-service handles.
+func BuildWithServices(deps platform.Dependencies, services Services, mounts ...Mount) (Service, error) {
 	runtime := New(deps)
+	runtime.Services = services
 	var published atomic.Pointer[http.ServeMux]
 	service := Service{
 		HTTP: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

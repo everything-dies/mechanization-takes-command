@@ -1,0 +1,8 @@
+{
+  "route": "POST /tariffs/{id}/estimate",
+  "permission": "read",
+  "work": "ask",
+  "calls": {
+    "optimizer": {"attempts": 1, "timeout": "1s", "failures": 5, "cooldown": "1m"}
+  }
+}

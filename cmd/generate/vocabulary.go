@@ -206,6 +206,9 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	case "process":
 		list = append(list, contract{name: "Process", params: []param{ctxParam, envParam, inputParam}, results: []string{"error"}, required: true,
 			doc: "Process does one accepted item of work, in the background, in one transaction. The build answers 202 when it accepts the item, and 503 when the buffer is full.", stub: undecided})
+	case "ask":
+		list = append(list, contract{name: "Ask", params: []param{ctxParam, servicesParam, inputParam}, results: []string{"Output", "error"}, required: true,
+			doc: "Ask forwards the request to an outside service without opening a transaction.", stub: "return Output{}, errors.New(\"not decided yet\")"})
 	default:
 		list = append(list, contract{name: "Steps", params: withResource(ctxParam, envParam, inputParam), results: []string{"Output", "error"}, required: true,
 			doc: "Steps does the work in one transaction, and returns the answer. Everything it writes commits together, or none of it.", stub: "return Output{}, errors.New(\"not decided yet\")"})

@@ -15,6 +15,7 @@ import (
 	"github.com/failsafe-go/failsafe-go/retrypolicy"
 	"github.com/failsafe-go/failsafe-go/timeout"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"golang.org/x/oauth2"
 )
 
 // ErrBreakerOpen means the breaker is open, so the call fails at once.
@@ -121,8 +122,60 @@ func (transport serviceTransport) RoundTrip(request *http.Request) (*http.Respon
 }
 
 // ServiceHTTPClient creates a transport that forwards trace ids and leaves retries to the handle.
-func ServiceHTTPClient() *http.Client {
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
+func ServiceHTTPClient(sources ...oauth2.TokenSource) *http.Client {
+	var transport http.RoundTripper = &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
+	if len(sources) != 0 && sources[0] != nil {
+		transport = &oauth2.Transport{Source: sources[0], Base: transport}
+	}
+	return &http.Client{Transport: serviceTransport{transport: transport}}
+}
+
+type serviceAuthTransport struct {
+	credentials platform.Credentials
+	audience    string
+	transport   http.RoundTripper
+	mutex       sync.Mutex
+	source      oauth2.TokenSource
+}
+
+func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	original := request
+	call := func() (*http.Response, error) {
+		transport.mutex.Lock()
+		source := transport.source
+		transport.mutex.Unlock()
+		token, err := source.Token()
+		if err != nil {
+			return nil, err
+		}
+		attempt := original.Clone(original.Context())
+		if original.Body != nil && original.GetBody != nil {
+			attempt.Body, err = original.GetBody()
+			if err != nil {
+				return nil, err
+			}
+		}
+		attempt.Header.Set("Authorization", "Bearer "+token.AccessToken)
+		return transport.transport.RoundTrip(attempt)
+	}
+	response, err := call()
+	if err != nil || response.StatusCode != http.StatusUnauthorized {
+		return response, err
+	}
+	if original.Body != nil && original.GetBody == nil {
+		return response, nil
+	}
+	_ = response.Body.Close()
+	transport.mutex.Lock()
+	transport.source = transport.credentials.For(transport.audience)
+	transport.mutex.Unlock()
+	return call()
+}
+
+// ServiceHTTPClientForCredentials attaches audience credentials and retries once after a 401.
+func ServiceHTTPClientForCredentials(credentials platform.Credentials, audience string) *http.Client {
+	base := &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
+	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: credentials.For(audience)}
 	return &http.Client{Transport: serviceTransport{transport: transport}}
 }
 

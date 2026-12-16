@@ -1,0 +1,78 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+)
+
+// AskEndpoint forwards a request to an outside service without a store transaction.
+type AskEndpoint[I, O any] struct {
+	Name         string
+	Route        string
+	Roles        []string
+	Status       int
+	Allowance    *Allowance
+	Tenant       TenantSource
+	Permission   string
+	Environments []platform.Environment
+	RegionSwitch bool
+	Policies     map[string]Policy
+	Bind         func(*I, *http.Request) error
+	Validate     func(I) error
+	Authorize    func(platform.Identity, I) error
+	Ask          func(context.Context, Services, I) (O, error)
+}
+
+// Ask registers a forwarding route that does not acquire a database connection.
+func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O]) error {
+	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Ask == nil || endpoint.Route == "" {
+		return errors.New("an ask endpoint needs a route, Validate, Authorize and Ask")
+	}
+	if endpoint.Status == 0 {
+		endpoint.Status = http.StatusOK
+	}
+	services := runtime.Services.WithPolicies(endpoint.Policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	return service.declare(featureMount{
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		mount: func(active *Service) error {
+			return active.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
+				ctx := Trace(request.Context(), request)
+				writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
+				var caller platform.Identity
+				status := func() int {
+					if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller); err != nil {
+						return Fail(writer, err)
+					}
+					var input I
+					if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch {
+						if _, err := Decode(request, &input); err != nil {
+							return Fail(writer, err)
+						}
+					}
+					if endpoint.Bind != nil {
+						if err := endpoint.Bind(&input, request); err != nil {
+							return Fail(writer, err)
+						}
+					}
+					if err := endpoint.Validate(input); err != nil {
+						return Fail(writer, err)
+					}
+					if err := endpoint.Authorize(caller, input); err != nil {
+						return Fail(writer, err)
+					}
+					output, err := endpoint.Ask(ctx, services, input)
+					if err != nil {
+						return Fail(writer, err)
+					}
+					Reply(writer, endpoint.Status, output)
+					return endpoint.Status
+				}()
+				runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
+			})
+		},
+	}, endpoint.Route)
+}

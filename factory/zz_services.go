@@ -4,6 +4,7 @@ package factory
 
 import (
 	"context"
+	"errors"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
 	"time"
@@ -35,8 +36,12 @@ type Optimizer struct {
 }
 
 // NewOptimizer creates the typed handle for Optimizer.
-func NewOptimizer(serverURL string) (*Optimizer, error) {
-	client, err := optimizer.NewClient(serverURL, optimizer.WithClient(ServiceHTTPClient()))
+func NewOptimizer(serverURL string, credentials ...platform.Credentials) (*Optimizer, error) {
+	if len(credentials) == 0 || credentials[0] == nil {
+		return nil, errors.New("optimizer requires credentials")
+	}
+	serviceHTTPClient := ServiceHTTPClientForCredentials(credentials[0], "rate-optimizer")
+	client, err := optimizer.NewClient(serverURL, optimizer.WithClient(serviceHTTPClient))
 	if err != nil {
 		return nil, err
 	}

@@ -85,7 +85,7 @@ type Feature struct {
 	Scan             int               `json:"scan"`
 	Flags            []string          `json:"flags"`
 	Restrict         bool              `json:"restrict"`
-	Work             string            `json:"work"` // steps (the default), apply, claim, process, list
+	Work             string            `json:"work"` // steps (the default), apply, claim, process, list, ask
 	List             *List             `json:"list"`
 	Isolation        string            `json:"isolation"`
 	Retries          *int              `json:"retries"`
@@ -260,7 +260,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		add("%s", problem)
 	}
 	if feature.Permission == "read" && (feature.Kind == "saga" ||
-		feature.Kind == "http" && (!feature.readOnly() || feature.Idempotent || (feature.Work != "steps" && feature.Work != "list"))) {
+		feature.Kind == "http" && (!feature.readOnly() || feature.Idempotent || (feature.Work != "steps" && feature.Work != "list" && feature.Work != "ask"))) {
 		add("a writing route cannot require only read permission")
 	}
 	flags := map[string]bool{}
@@ -275,9 +275,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("scan must be a positive row limit")
 		}
 		switch feature.Work {
-		case "steps", "apply", "claim", "process", "list":
+		case "steps", "apply", "claim", "process", "list", "ask":
 		default:
-			add("work must be steps, apply, claim, process or list, not %q", feature.Work)
+			add("work must be steps, apply, claim, process, list or ask, not %q", feature.Work)
 		}
 		if feature.Work == "list" {
 			if err := feature.List.check(); err != nil {
@@ -298,6 +298,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		}
 		if feature.Work == "process" && (feature.Resource != nil || feature.Idempotent || feature.Optional) {
 			add("work \"process\" takes no resource, idempotent or optional")
+		}
+		if feature.Work == "ask" && (feature.Resource != nil || feature.Idempotent || feature.Optional || feature.Isolation != "") {
+			add("work \"ask\" takes no resource, idempotent, optional or isolation")
 		}
 		if feature.Optional && feature.Idempotent {
 			add("an idempotent feature stores its answer, so it cannot be optional")
@@ -374,7 +377,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 }
 
 func (feature *Feature) readOnly() bool {
-	if feature.Work == "list" {
+	if feature.Work == "list" || feature.Work == "ask" {
 		return true
 	}
 	if feature.ReadOnly != nil {
@@ -934,6 +937,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			text += fmt.Sprintf("Isolation: platform.Serializable,\nRetries: %d,\n", retries)
 		}
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict")
+		if feature.Work == "ask" {
+			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\nAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds))
+			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", body)
+		}
 		if feature.Resource != nil {
 			text += "Authorize: Authorize,\n"
 		} else {

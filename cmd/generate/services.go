@@ -21,8 +21,11 @@ import (
 )
 
 type serviceConfig struct {
-	Protocol   string        `json:"protocol"`
-	Contract   string        `json:"contract"`
+	Protocol string `json:"protocol"`
+	Contract string `json:"contract"`
+	Auth     struct {
+		Audience string `json:"audience"`
+	} `json:"auth"`
 	Calls      servicePolicy `json:"calls"`
 	Repeatable []string      `json:"repeatable"`
 }
@@ -186,6 +189,9 @@ import (
 	"time"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 `)
+	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.config.Auth.Audience != "" }) {
+		source.WriteString("\t\"errors\"\n")
+	}
 	for index := range services {
 		service := &services[index]
 		fmt.Fprintf(&source, "\t%s %q\n", service.clientPkg.Name, "github.com/fernandocamargo/contracts-experiment/service-contracts/"+service.clientPath)
@@ -210,7 +216,12 @@ import (
 			return fmt.Errorf("%s: generated client has no Client type", service.name)
 		}
 		fmt.Fprintf(&source, "\n// %s calls the %s service with its generated client.\ntype %s struct { client *%s.Client; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, service.clientPkg.Name)
-		fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string) (*%s, error) {\n\tclient, err := %s.NewClient(serverURL, %s.WithClient(ServiceHTTPClient()))\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n", service.name, service.name, service.name, service.name, service.clientPkg.Name, service.clientPkg.Name, service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
+		parameters, authSetup := "", ""
+		if service.config.Auth.Audience != "" {
+			parameters = ", credentials ...platform.Credentials"
+			authSetup = fmt.Sprintf("if len(credentials) == 0 || credentials[0] == nil { return nil, errors.New(%q) }; serviceHTTPClient := ServiceHTTPClientForCredentials(credentials[0], %q);\n\t", service.key+" requires credentials", service.config.Auth.Audience)
+		}
+		fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n", service.name, service.name, service.name, parameters, service.name, authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience), service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
 		fmt.Fprintf(&source, "\n// With%sPolicy returns a handle that uses the feature's call policy.\nfunc (handle *%s) With%sPolicy(policy Policy) *%s {\n\tcopy := *handle\n\tpolicy.Dependency = %q\n\tcopy.policy = mergePolicy(handle.policy, policy)\n\treturn &copy\n}\n", service.name, service.name, service.name, service.name, service.key)
 		if err := writeServiceMethods(&source, service); err != nil {
 			return err
@@ -221,6 +232,13 @@ import (
 		return fmt.Errorf("format generated service handles: %w\n%s", err, source.String())
 	}
 	return os.WriteFile(filepath.Join(root, "factory", "zz_services.go"), data, 0o600)
+}
+
+func serviceHTTPClient(audience string) string {
+	if audience != "" {
+		return "serviceHTTPClient"
+	}
+	return "ServiceHTTPClient()"
 }
 
 func writeServiceMethods(source *strings.Builder, service *servicePackage) error {

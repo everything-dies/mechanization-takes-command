@@ -14,6 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
@@ -43,7 +45,7 @@ func TestOptimizerMapsEveryHTTPErrorClass(test *testing.T) {
 				writer.WriteHeader(testCase.status)
 			}))
 			defer server.Close()
-			handle, err := NewOptimizer(server.URL)
+			handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 			if err != nil {
 				test.Fatal(err)
 			}
@@ -59,7 +61,7 @@ func TestOptimizerMapsAConnectionFailure(test *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	url := server.URL
 	server.Close()
-	handle, err := NewOptimizer(url)
+	handle, err := NewOptimizer(url, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -69,8 +71,59 @@ func TestOptimizerMapsAConnectionFailure(test *testing.T) {
 	}
 }
 
+func TestOptimizerSendsItsAudienceToken(test *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if got := request.Header.Get("Authorization"); got != "Bearer fixture-token" {
+			test.Errorf("authorization header=%q", got)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := handle.EstimateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1}); err != nil {
+		test.Fatal(err)
+	}
+}
+
+type rotatingCredentials struct{ requests atomic.Int32 }
+
+func (credentials *rotatingCredentials) For(string) oauth2.TokenSource {
+	return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: fmt.Sprintf("credential-%d", credentials.requests.Add(1))})
+}
+
+func TestOptimizerRefreshesCredentialsOnceAfterUnauthorized(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if requests.Add(1) == 1 {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if request.Header.Get("Authorization") != "Bearer credential-2" {
+			test.Errorf("refreshed authorization header was not used")
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
+	}))
+	defer server.Close()
+	credentials := &rotatingCredentials{}
+	handle, err := NewOptimizer(server.URL, credentials)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, err := handle.EstimateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1}); err != nil {
+		test.Fatal(err)
+	}
+	if requests.Load() != 2 || credentials.requests.Load() != 2 {
+		test.Fatalf("service requests=%d, credential sources=%d", requests.Load(), credentials.requests.Load())
+	}
+}
+
 func TestFeatureCallsOverrideTheGeneratedServicePolicy(test *testing.T) {
-	handle, err := NewOptimizer("http://localhost")
+	handle, err := NewOptimizer("http://localhost", platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -100,7 +153,7 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL)
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -125,7 +178,7 @@ func TestSingleAttemptRateUpdateMakesOneTransportRequest(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL)
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -169,7 +222,7 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL)
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -191,7 +244,7 @@ func TestRateOptimizerBreakerOpensAndFailsFast(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL)
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}

@@ -52,6 +52,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "apply", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "process"},
+	{Kind: "http", Work: "ask"},
 	{Kind: "http", Work: "list", List: &List{Row: "facilities"}},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},

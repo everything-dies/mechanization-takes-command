@@ -11,6 +11,7 @@ import (
 	changetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-tariff"
 	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
 	createtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/create-tariff"
+	estimatetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/estimate-tariff"
 	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
 	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
 	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
@@ -31,6 +32,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		changetariff.Mount,
 		claimpilotcapacity.Mount,
 		createtariff.Mount,
+		estimatetariff.Mount,
 		importfacilities.Mount,
 		listfacilities.Mount,
 		orderassignmentrules.Mount,

@@ -219,7 +219,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
-| `work` | `steps` (the default), `apply`, `claim`, `process` or `list`. It selects the contracts that do the work. |
+| `work` | `steps` (the default), `apply`, `claim`, `process`, `list` or `ask`. It selects the contracts that do the work. |
 | `list` | selects the table, sort orders, page sizes and optional count for `work: list`. |
 | `list.row` | a relational table in `store/tables`. Declare its model as `Row`. |
 | `list.sorts` | named lists of columns. A leading `-` means descending. Each order uses one direction and non-null columns, with `id` last. The runtime appends `id` when omitted. |
@@ -458,6 +458,14 @@ func Process(ctx context.Context, env factory.Env, input Input) error {
 **Mistakes to avoid:**
 - The caller does not get the result. Check everything that you can in `Validate` and `Authorize`.
 - Do not start a goroutine. The workers are the build's.
+
+### `Ask` (`"work": "ask"`)
+
+```go
+func Ask(ctx context.Context, services factory.Services, input Input) (Output, error)
+```
+
+`Ask` forwards the validated and authorized request to an outside service. The route makes no store transaction and holds no database connection while waiting. Calls use the service policy and its circuit breaker; an unavailable service answers 503 and a refusal answers 422. `ask` takes no resource, idempotency, optional answer or isolation setting.
 
 ### 2.10 `Optional` (`"optional": true`)
 

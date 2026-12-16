@@ -373,6 +373,7 @@ func (runner *Runner[S]) forward(ctx context.Context, record *sagaRecord) error 
 
 // attempt runs one step with its policy. Each attempt starts from a fresh copy of the state.
 func (runner *Runner[S]) attempt(ctx context.Context, step Step[S], before map[string]json.RawMessage, results chan<- outcome) {
+	ctx = runner.runtime.serviceContext(ctx)
 	result := outcome{step: step.Name, before: before}
 	defer func() {
 		if crashed := recover(); crashed != nil {
@@ -380,7 +381,7 @@ func (runner *Runner[S]) attempt(ctx context.Context, step Step[S], before map[s
 		}
 		results <- result
 	}()
-	result.after, result.err = Call(ctx, runner.runtime, step.Policy, step.Transient, func(ctx context.Context) (map[string]json.RawMessage, error) {
+	result.after, result.err = RunService(ctx, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (map[string]json.RawMessage, error) {
 		state, err := decodeState[S](before)
 		if err != nil {
 			return nil, err
@@ -389,7 +390,7 @@ func (runner *Runner[S]) attempt(ctx context.Context, step Step[S], before map[s
 			return nil, err
 		}
 		return encodeState(state)
-	})
+	}, step.Transient)
 }
 
 // finish runs Finish and stores the answer with the saga, in one transaction.
@@ -455,9 +456,10 @@ func (runner *Runner[S]) compensate(ctx context.Context, record *sagaRecord, ans
 		}
 		if step.Undo != nil {
 			undoCtx := context.WithValue(ctx, stepKeyContext{}, record.ID+"/"+name)
-			_, err := Call(undoCtx, runner.runtime, step.Policy, step.Transient, func(ctx context.Context) (struct{}, error) {
+			undoCtx = runner.runtime.serviceContext(undoCtx)
+			_, err := RunService(undoCtx, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, step.Undo(ctx, state)
-			})
+			}, step.Transient)
 			if err != nil {
 				runner.log(ctx, "saga.stuck", record.Tenant, answer.Code, map[string]any{"saga": record.Saga, "id": record.ID, "step": name, "cause": safeReason(err)})
 				return answer

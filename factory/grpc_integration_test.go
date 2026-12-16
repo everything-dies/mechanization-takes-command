@@ -186,6 +186,35 @@ func TestOccupancySharesAudienceTokenAndRefreshesAfterUnauthenticated(test *test
 	}
 }
 
+func TestGRPCServiceDropsTokenAfterSingleAttemptUnauthenticated(test *testing.T) {
+	credentials := &rotatingCredentials{}
+	serviceCredentials := newGRPCServiceCredentials(credentials, "audience")
+	policy := Policy{Attempts: 1, Failures: 3, Cooldown: time.Second}
+	calls := 0
+	call := func() (string, error) {
+		return RunGRPCService(context.Background(), policy, NewBreaker(3, time.Second), false, serviceCredentials, func(_ context.Context, source *grpcTokenSource) (string, error) {
+			calls++
+			token, err := source.source.Token()
+			if err != nil {
+				return "", err
+			}
+			if calls == 1 {
+				return "", status.Error(codes.Unauthenticated, "token rejected")
+			}
+			if token.AccessToken != "credential-2" {
+				return "", fmt.Errorf("second token=%q", token.AccessToken)
+			}
+			return "ok", nil
+		})
+	}
+	if _, err := call(); !errors.Is(err, platform.ErrRejected) || calls != 1 {
+		test.Fatalf("single attempt error=%v, calls=%d", err, calls)
+	}
+	if result, err := call(); err != nil || result != "ok" || calls != 2 || credentials.requests.Load() != 2 {
+		test.Fatalf("second result=%q, calls=%d, credential sources=%d, error=%v", result, calls, credentials.requests.Load(), err)
+	}
+}
+
 type grpcTestTokenSource func() (*oauth2.Token, error)
 
 func (source grpcTestTokenSource) Token() (*oauth2.Token, error) { return source() }

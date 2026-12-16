@@ -48,6 +48,7 @@ type Occupancy struct {
 	client      occupancy.OccupancyClient
 	connection  *grpc.ClientConn
 	credentials *grpcServiceCredentials
+	breakers    *breakerSet
 	breaker     *Breaker
 	policy      Policy
 }
@@ -72,7 +73,8 @@ func NewOccupancy(serverURL string, credentialSource platform.Credentials, tlsCo
 		return nil, err
 	}
 	policy := Policy{Dependency: "occupancy", Attempts: 2, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
-	return &Occupancy{client: occupancy.NewOccupancyClient(connection), connection: connection, credentials: newGRPCServiceCredentials(credentialSource, "parking-occupancy"), breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil
+	breakers := newBreakerSet()
+	return &Occupancy{client: occupancy.NewOccupancyClient(connection), connection: connection, credentials: newGRPCServiceCredentials(credentialSource, "parking-occupancy"), breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
 }
 
 // Close closes the connection to Occupancy.
@@ -83,9 +85,7 @@ func (handle *Occupancy) WithOccupancyPolicy(policy Policy) *Occupancy {
 	copy := *handle
 	policy.Dependency = "occupancy"
 	copy.policy = mergePolicy(handle.policy, policy)
-	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
-		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
-	}
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
 	return &copy
 }
 
@@ -103,9 +103,10 @@ func (handle *Occupancy) GetOccupancy(ctx context.Context, argument1 *occupancy.
 
 // Optimizer calls the Optimizer service with its client.
 type Optimizer struct {
-	client  *optimizer.Client
-	breaker *Breaker
-	policy  Policy
+	client   *optimizer.Client
+	breakers *breakerSet
+	breaker  *Breaker
+	policy   Policy
 }
 
 // NewOptimizer creates the typed handle for Optimizer.
@@ -119,7 +120,8 @@ func NewOptimizer(serverURL string, credentials ...platform.Credentials) (*Optim
 		return nil, err
 	}
 	policy := Policy{Dependency: "optimizer", Attempts: 3, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
-	return &Optimizer{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil
+	breakers := newBreakerSet()
+	return &Optimizer{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
 }
 
 // WithOptimizerPolicy returns a handle that uses the feature's call policy.
@@ -127,9 +129,7 @@ func (handle *Optimizer) WithOptimizerPolicy(policy Policy) *Optimizer {
 	copy := *handle
 	policy.Dependency = "optimizer"
 	copy.policy = mergePolicy(handle.policy, policy)
-	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
-		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
-	}
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
 	return &copy
 }
 
@@ -211,19 +211,25 @@ func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.E
 
 // Warehouse calls the Warehouse service with its client.
 type Warehouse struct {
-	client  *client.Client
-	breaker *Breaker
-	policy  Policy
+	client   *client.Client
+	breakers *breakerSet
+	breaker  *Breaker
+	policy   Policy
 }
 
 // NewWarehouse creates the typed handle for Warehouse.
 func NewWarehouse(serverURL string) (*Warehouse, error) {
-	client, err := client.NewClient(serverURL)
+	httpClient, err := platform.NewServiceHTTPClient(serverURL)
+	if err != nil {
+		return nil, err
+	}
+	client, err := client.NewClient(httpClient)
 	if err != nil {
 		return nil, err
 	}
 	policy := Policy{Dependency: "warehouse", Attempts: 2, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
-	return &Warehouse{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil
+	breakers := newBreakerSet()
+	return &Warehouse{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
 }
 
 // WithWarehousePolicy returns a handle that uses the feature's call policy.
@@ -231,9 +237,7 @@ func (handle *Warehouse) WithWarehousePolicy(policy Policy) *Warehouse {
 	copy := *handle
 	policy.Dependency = "warehouse"
 	copy.policy = mergePolicy(handle.policy, policy)
-	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
-		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
-	}
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
 	return &copy
 }
 

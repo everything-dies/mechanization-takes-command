@@ -28,6 +28,28 @@ type Breaker struct {
 	policy circuitbreaker.CircuitBreaker[any]
 }
 
+type breakerSettings struct {
+	dependency string
+	failures   int
+	cooldown   time.Duration
+}
+
+type breakerSet struct {
+	mutex sync.Mutex
+	items map[breakerSettings]*Breaker
+}
+
+func newBreakerSet() *breakerSet { return &breakerSet{items: map[breakerSettings]*Breaker{}} }
+
+func (set *breakerSet) get(settings breakerSettings) *Breaker {
+	set.mutex.Lock()
+	defer set.mutex.Unlock()
+	if set.items[settings] == nil {
+		set.items[settings] = NewBreaker(settings.failures, settings.cooldown)
+	}
+	return set.items[settings]
+}
+
 // NewBreaker creates a service breaker shared by the handle's calls.
 func NewBreaker(failures int, cooldown time.Duration) *Breaker {
 	breaker := &Breaker{}
@@ -45,6 +67,13 @@ func (runtime *Runtime) Breaker(dependency string, failures int, cooldown time.D
 		runtime.breakers[dependency] = NewBreaker(failures, cooldown)
 	}
 	return runtime.breakers[dependency]
+}
+
+func (runtime *Runtime) serviceContext(ctx context.Context) context.Context {
+	if deadline, bounded := sagaDeadline(ctx); bounded {
+		ctx = context.WithValue(ctx, deadlineContext{}, time.Now().Add(deadline.Sub(runtime.Deps.Clock.Now())))
+	}
+	return ctx
 }
 
 // Open reports whether the breaker is open now.
@@ -93,23 +122,13 @@ func mergePolicy(defaultPolicy Policy, override Policy) Policy {
 	return defaultPolicy
 }
 
-type serviceTransport struct{ transport http.RoundTripper }
-
-func (transport serviceTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	request = request.Clone(request.Context())
-	if traceID := platform.TraceID(request.Context()); traceID != "" {
-		request.Header.Set(platform.TraceHeader, traceID)
-	}
-	return transport.transport.RoundTrip(request)
-}
-
 // ServiceHTTPClient creates a transport that forwards trace ids and leaves retries to the handle.
 func ServiceHTTPClient(sources ...oauth2.TokenSource) *http.Client {
-	var transport http.RoundTripper = &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
+	transport := platform.ServiceHTTPTransport()
 	if len(sources) != 0 && sources[0] != nil {
 		transport = &oauth2.Transport{Source: sources[0], Base: transport}
 	}
-	return &http.Client{Transport: serviceTransport{transport: transport}}
+	return &http.Client{Transport: transport}
 }
 
 type serviceAuthTransport struct {
@@ -143,27 +162,33 @@ func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.R
 		return (&oauth2.Transport{Source: source, Base: transport.transport}).RoundTrip(attempt)
 	}
 	response, err := call(source)
-	if err != nil || response.StatusCode != http.StatusUnauthorized || original.Context().Value(repeatableCallKey{}) != true {
+	if err != nil || response.StatusCode != http.StatusUnauthorized {
 		return response, err
 	}
-	if original.Body != nil && original.GetBody == nil {
-		return response, nil
-	}
-	_ = response.Body.Close()
 	transport.mutex.Lock()
 	if transport.source == source {
 		transport.source = &authTokenSource{source: transport.credentials.For(transport.audience)}
 	}
 	source = transport.source
 	transport.mutex.Unlock()
+	if original.Context().Value(repeatableCallKey{}) != true || original.Body != nil && original.GetBody == nil {
+		return response, nil
+	}
+	_ = response.Body.Close()
 	return call(source)
 }
 
 // ServiceHTTPClientForCredentials attaches audience credentials and retries once after a 401.
 func ServiceHTTPClientForCredentials(credentials platform.Credentials, audience string) *http.Client {
-	base := &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
+	base := platform.ServiceHTTPTransport()
 	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: &authTokenSource{source: credentials.For(audience)}}
-	return &http.Client{Transport: serviceTransport{transport: transport}, CheckRedirect: func(request *http.Request, via []*http.Request) error {
+	return &http.Client{Transport: transport, CheckRedirect: func(request *http.Request, via []*http.Request) error {
+		if request.Context().Value(repeatableCallKey{}) != true && (request.Response.StatusCode == http.StatusTemporaryRedirect || request.Response.StatusCode == http.StatusPermanentRedirect) {
+			return http.ErrUseLastResponse
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
 		if len(via) != 0 && !sameOrigin(via[0].URL, request.URL) {
 			return http.ErrUseLastResponse
 		}
@@ -175,32 +200,34 @@ func sameOrigin(first, second *url.URL) bool {
 	return strings.EqualFold(first.Scheme, second.Scheme) && strings.EqualFold(first.Host, second.Host)
 }
 
-func (runtime *Runtime) execute(ctx context.Context, policy Policy, repeatable bool, transient Transient, call func(context.Context) (any, error)) (any, error) {
+// RunService applies a typed handle's timeout, retry and breaker policies.
+func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, call func(context.Context) (T, error), transients ...Transient) (T, error) {
+	var zero T
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("%w: %w", platform.ErrTimeout, ctx.Err())
+		return zero, fmt.Errorf("%w: %w", platform.ErrTimeout, ctx.Err())
 	}
-	deadline, bounded := sagaDeadline(ctx)
-	if transient == nil {
-		transient = DefaultTransient
-	}
-	breakerHandle := runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown)
-	breaker := breakerHandle.policy
-	if breakerHandle.Open() && breaker.RemainingDelay() > 0 {
-		return nil, ErrBreakerOpen
+	transient := DefaultTransient
+	if len(transients) != 0 && transients[0] != nil {
+		transient = transients[0]
 	}
 	sagaCall := StepKey(ctx) != ""
 	executionContext := ctx
+	deadline, bounded := sagaDeadline(ctx)
 	if sagaCall {
 		executionContext = context.WithoutCancel(ctx)
 	}
-	var timerDeadline time.Time
+	var cancelDeadline context.CancelCauseFunc
 	if bounded {
-		timerDeadline = time.Now().Add(deadline.Sub(runtime.Deps.Clock.Now()))
+		executionContext, cancelDeadline = context.WithCancelCause(executionContext)
+		defer cancelDeadline(nil)
 	}
 	remaining := func() time.Duration {
-		return min(time.Until(timerDeadline), deadline.Sub(runtime.Deps.Clock.Now()))
+		if !bounded {
+			return time.Duration(1<<63 - 1)
+		}
+		return time.Until(deadline)
 	}
-	var policies []failsafe.Policy[any]
+	var policies []failsafe.Policy[T]
 	if repeatable && policy.Attempts > 1 {
 		maximum := min(policy.Max, math.MaxInt64/2)
 		if maximum <= 0 {
@@ -210,37 +237,31 @@ func (runtime *Runtime) execute(ctx context.Context, policy Policy, repeatable b
 		maximum -= (maximum-1)/6 + 1
 		base := min(policy.Base, maximum)
 		base += min(base/4, maximum-base)
-		retry := retrypolicy.NewBuilder[any]().
-			HandleIf(func(_ any, err error) bool { return !errors.Is(err, errDeadline) && transient(err) }).
-			WithMaxRetries(policy.Attempts-1).
-			WithBackoff(base, maximum).
-			WithJitterFactor(.2)
+		retry := retrypolicy.NewBuilder[T]().
+			HandleIf(func(_ T, err error) bool { return !errors.Is(err, errDeadline) && transient(MapServiceError(err)) }).
+			WithMaxRetries(policy.Attempts-1).WithBackoff(base, maximum).WithJitterFactor(.2)
 		if bounded {
-			retryContext, cancel := context.WithCancelCause(executionContext)
-			defer cancel(nil)
-			executionContext = retryContext
-			retry.OnRetryScheduled(func(event failsafe.ExecutionScheduledEvent[any]) {
+			retry.OnRetryScheduled(func(event failsafe.ExecutionScheduledEvent[T]) {
 				if event.Delay >= remaining() {
-					cancel(errDeadline)
+					cancelDeadline(errDeadline)
 				}
 			})
 		}
 		policies = append(policies, retry.Build())
 	}
 	if policy.Timeout > 0 {
-		policies = append(policies, timeout.New[any](policy.Timeout))
+		policies = append(policies, timeout.New[T](policy.Timeout))
 	}
-	policies = append(policies, breaker)
-	result, err := failsafe.With(policies...).WithContext(executionContext).GetWithExecution(func(execution failsafe.Execution[any]) (any, error) {
-		attemptContext := execution.Context()
+	result, err := failsafe.With(policies...).ComposeAny(breaker.policy).WithContext(executionContext).GetWithExecution(func(execution failsafe.Execution[T]) (T, error) {
+		callContext := execution.Context()
 		if sagaCall {
-			attemptContext = ctx
+			callContext = ctx
 		}
 		limit := policy.Timeout
 		if bounded {
 			left := remaining()
 			if left <= 0 {
-				return nil, errDeadline
+				return zero, errDeadline
 			}
 			if limit <= 0 || left < limit {
 				limit = left
@@ -248,50 +269,21 @@ func (runtime *Runtime) execute(ctx context.Context, policy Policy, repeatable b
 		}
 		if limit > 0 && sagaCall {
 			var cancel context.CancelFunc
-			attemptContext, cancel = context.WithTimeout(attemptContext, limit)
+			callContext, cancel = context.WithTimeout(callContext, limit)
 			defer cancel()
 		}
-		result, callError := call(attemptContext)
-		return result, MapServiceError(callError)
-	})
-	if errors.Is(context.Cause(executionContext), errDeadline) {
-		return nil, errDeadline
-	}
-	if errors.Is(err, circuitbreaker.ErrOpen) {
-		return nil, ErrBreakerOpen
-	}
-	return result, err
-}
-
-// Call runs a repeatable service call with timeout, retries and the service breaker.
-func Call[T any](ctx context.Context, runtime *Runtime, policy Policy, transient Transient, call func(context.Context) (T, error)) (T, error) {
-	var zero T
-	result, err := runtime.execute(ctx, policy, true, transient, func(ctx context.Context) (any, error) { return call(ctx) })
-	if err != nil {
-		return zero, err
-	}
-	return result.(T), nil
-}
-
-// RunService applies a typed handle's timeout, retry and breaker policies.
-func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, call func(context.Context) (T, error)) (T, error) {
-	var zero T
-	var policies []failsafe.Policy[T]
-	if repeatable && policy.Attempts > 1 {
-		policies = append(policies, retrypolicy.NewBuilder[T]().
-			HandleIf(func(_ T, err error) bool { return DefaultTransient(err) }).
-			WithMaxRetries(policy.Attempts-1).WithBackoff(policy.Base, policy.Max).WithJitterFactor(.5).Build())
-	}
-	if policy.Timeout > 0 {
-		policies = append(policies, timeout.New[T](policy.Timeout))
-	}
-	result, err := failsafe.With(policies...).ComposeAny(breaker.policy).WithContext(ctx).GetWithExecution(func(execution failsafe.Execution[T]) (T, error) {
-		callContext := context.WithValue(execution.Context(), repeatableCallKey{}, repeatable)
+		callContext = context.WithValue(callContext, repeatableCallKey{}, repeatable)
 		result, callError := call(callContext)
 		return result, MapServiceError(callError)
 	})
 	if errors.Is(err, circuitbreaker.ErrOpen) {
 		return zero, ErrBreakerOpen
+	}
+	if errors.Is(context.Cause(executionContext), errDeadline) {
+		return zero, errDeadline
+	}
+	if bounded && !time.Now().Before(deadline) {
+		return zero, errDeadline
 	}
 	return result, MapServiceError(err)
 }
@@ -349,6 +341,6 @@ func MapServiceStatus(status int) error {
 
 // Degrade runs an optional call: when it fails, the feature goes on without it.
 func Degrade[T any](ctx context.Context, runtime *Runtime, policy Policy, call func(context.Context) (T, error)) (T, bool) {
-	result, err := Call(ctx, runtime, policy, nil, call)
+	result, err := RunService(ctx, policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true, call)
 	return result, err == nil
 }

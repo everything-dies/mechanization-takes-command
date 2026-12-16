@@ -98,7 +98,7 @@ func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *t
 		calls := 0
 		var sleeps []time.Duration
 		var lastAttempt time.Time
-		_, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) {
+		_, err := RunService(context.Background(), policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true, func(context.Context) (string, error) {
 			now := time.Now()
 			if calls > 0 {
 				sleeps = append(sleeps, now.Sub(lastAttempt))
@@ -122,11 +122,11 @@ func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *t
 			test.Fatal("the breaker should be open after 4 failures")
 		}
 		calls = 0
-		if _, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { calls++; return "ok", nil }); !errors.Is(err, ErrBreakerOpen) || calls != 0 {
+		if _, err := RunService(context.Background(), policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true, func(context.Context) (string, error) { calls++; return "ok", nil }); !errors.Is(err, ErrBreakerOpen) || calls != 0 {
 			test.Fatalf("an open breaker must fail at once: calls %d, err %v", calls, err)
 		}
 		time.Sleep(31 * time.Second)
-		if result, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { return "ok", nil }); err != nil || result != "ok" {
+		if result, err := RunService(context.Background(), policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true, func(context.Context) (string, error) { return "ok", nil }); err != nil || result != "ok" {
 			test.Fatalf("the trial after the cooldown must pass: %v", err)
 		}
 		if runtime.Breaker("carrier", 4, policy.Cooldown).Open() {
@@ -138,7 +138,8 @@ func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *t
 func TestCallNeverRetriesARejection(test *testing.T) {
 	runtime := New(platform.Dependencies{Clock: fake.NewClock()})
 	calls := 0
-	_, err := Call(context.Background(), runtime, Policy{Dependency: "provider", Attempts: 5, Base: time.Millisecond, Failures: 3}, nil,
+	policy := Policy{Dependency: "provider", Attempts: 5, Base: time.Millisecond, Failures: 3}
+	_, err := RunService(context.Background(), policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true,
 		func(context.Context) (int, error) { calls++; return 0, platform.ErrRejected })
 	if !errors.Is(err, platform.ErrRejected) || calls != 1 {
 		test.Fatalf("calls %d, err %v", calls, err)

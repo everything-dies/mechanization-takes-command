@@ -129,18 +129,31 @@ func TestOptimizerRefreshesCredentialsOnceAfterUnauthorized(test *testing.T) {
 
 func TestOptimizerDoesNotReplayNonRepeatableUnauthorizedCall(test *testing.T) {
 	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		writer.WriteHeader(http.StatusUnauthorized)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if requests.Add(1) == 1 {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if request.Header.Get("Authorization") != "Bearer credential-2" {
+			test.Errorf("second call authorization=%q", request.Header.Get("Authorization"))
+		}
+		writer.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, &rotatingCredentials{})
+	credentials := &rotatingCredentials{}
+	handle, err := NewOptimizer(server.URL, credentials)
 	if err != nil {
 		test.Fatal(err)
 	}
 	_, err = handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1})
 	if !errors.Is(err, platform.ErrRejected) || requests.Load() != 1 {
 		test.Fatalf("non-repeatable unauthorized call error=%v, requests=%d", err, requests.Load())
+	}
+	if _, err := handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1}); err != nil {
+		test.Fatal(err)
+	}
+	if requests.Load() != 2 || credentials.requests.Load() != 2 {
+		test.Fatalf("next call requests=%d, credential sources=%d", requests.Load(), credentials.requests.Load())
 	}
 }
 
@@ -165,6 +178,24 @@ func TestOptimizerDoesNotForwardCredentialsAcrossRedirectOrigins(test *testing.T
 	}
 }
 
+func TestOptimizerDoesNotReplayNonRepeatableCallOnSameOriginRedirect(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Location", "/again")
+		writer.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, _ = handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1})
+	if requests.Load() != 1 {
+		test.Fatalf("non-repeatable redirect sent %d requests", requests.Load())
+	}
+}
+
 func TestOptimizerPolicyOverrideChangesBreakerThreshold(test *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -182,6 +213,26 @@ func TestOptimizerPolicyOverrideChangesBreakerThreshold(test *testing.T) {
 	_, err = service.EstimateRates(context.Background(), request)
 	if !errors.Is(err, ErrBreakerOpen) || requests.Load() != 1 {
 		test.Fatalf("overridden breaker error=%v, requests=%d", err, requests.Load())
+	}
+}
+
+func TestEqualFeatureOverridesShareTheDependencyBreaker(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	policy := Policy{Attempts: 1, Failures: 1, Cooldown: time.Minute}
+	first, second := handle.WithOptimizerPolicy(policy), handle.WithOptimizerPolicy(policy)
+	request := &client.EstimateRequest{FacilityId: "central", Days: 1}
+	_, _ = first.EstimateRates(context.Background(), request)
+	if _, err := second.EstimateRates(context.Background(), request); !errors.Is(err, ErrBreakerOpen) || requests.Load() != 1 {
+		test.Fatalf("second feature error=%v, requests=%d", err, requests.Load())
 	}
 }
 
@@ -329,8 +380,14 @@ func TestServiceTransportDoesNotRetryAnIdempotentRequest(test *testing.T) {
 }
 
 func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
+	var unavailable atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		writer.WriteHeader(http.StatusServiceUnavailable)
+		if unavailable.Load() {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
 	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
@@ -342,14 +399,26 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 	optional.Header.Set("Authorization", "Bearer clerk")
 	optionalResponse := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(optionalResponse, optional)
+	var optionalAnswer struct {
+		Price    int     `json:"price"`
+		Degraded bool    `json:"degraded"`
+		Revenue  float64 `json:"revenue"`
+	}
+	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &optionalAnswer); err != nil {
+		test.Fatal(err)
+	}
+	if optionalResponse.Code != http.StatusOK || optionalAnswer.Degraded || optionalAnswer.Price != 12 || optionalAnswer.Revenue != 12.5 {
+		test.Fatalf("complete optional=%d %s", optionalResponse.Code, optionalResponse.Body)
+	}
+	unavailable.Store(true)
+	optional = httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/cities/lisbon/tariffs/central/optional", nil)
+	optional.Header.Set("Authorization", "Bearer clerk")
+	optionalResponse = httptest.NewRecorder()
+	service.HTTP.ServeHTTP(optionalResponse, optional)
 	required := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/cities/lisbon/tariffs/central/required", nil)
 	required.Header.Set("Authorization", "Bearer clerk")
 	requiredResponse := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(requiredResponse, required)
-	var optionalAnswer struct {
-		Price    int  `json:"price"`
-		Degraded bool `json:"degraded"`
-	}
 	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &optionalAnswer); err != nil {
 		test.Fatal(err)
 	}
@@ -514,12 +583,17 @@ func TestFailsafeRetryTimingRunsUnderSynctest(test *testing.T) {
 		timeoutPolicy := policy
 		timeoutPolicy.Dependency = "optimizer-timeout"
 		timeoutPolicy.Timeout = time.Second
-		_, err = RunService(context.Background(), timeoutPolicy, NewBreaker(3, time.Second), false, func(ctx context.Context) (string, error) {
-			<-ctx.Done()
-			return "", ctx.Err()
+		timeoutCalls := 0
+		result, err = RunService(context.Background(), timeoutPolicy, NewBreaker(3, time.Second), true, func(ctx context.Context) (string, error) {
+			timeoutCalls++
+			if timeoutCalls == 1 {
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			return "ok", nil
 		})
-		if !errors.Is(err, platform.ErrTimeout) {
-			test.Fatalf("failsafe timeout mapped to %v", err)
+		if err != nil || result != "ok" || timeoutCalls != 2 {
+			test.Fatalf("timeout retry result=%q, calls=%d, error=%v", result, timeoutCalls, err)
 		}
 	})
 }

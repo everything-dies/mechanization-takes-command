@@ -222,6 +222,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("retries requires serializable isolation and a nonnegative integer")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "tenant", "permission", "environments", "regionSwitch"}, field):
+			add("field %q is not supported by work %q", field, "ask")
 		}
 	}
 	if feature.Environments != nil && len(feature.Environments) == 0 {
@@ -1006,7 +1008,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
-			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\nAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds))
+			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds), optional("Restrict"))
 			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", body)
 		}
 		if feature.Resource != nil {

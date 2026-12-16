@@ -83,6 +83,9 @@ func (handle *Occupancy) WithOccupancyPolicy(policy Policy) *Occupancy {
 	copy := *handle
 	policy.Dependency = "occupancy"
 	copy.policy = mergePolicy(handle.policy, policy)
+	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
+		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
+	}
 	return &copy
 }
 
@@ -124,6 +127,9 @@ func (handle *Optimizer) WithOptimizerPolicy(policy Policy) *Optimizer {
 	copy := *handle
 	policy.Dependency = "optimizer"
 	copy.policy = mergePolicy(handle.policy, policy)
+	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
+		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
+	}
 	return &copy
 }
 
@@ -225,6 +231,9 @@ func (handle *Warehouse) WithWarehousePolicy(policy Policy) *Warehouse {
 	copy := *handle
 	policy.Dependency = "warehouse"
 	copy.policy = mergePolicy(handle.policy, policy)
+	if copy.policy.Failures != handle.policy.Failures || copy.policy.Cooldown != handle.policy.Cooldown {
+		copy.breaker = NewBreaker(copy.policy.Failures, copy.policy.Cooldown)
+	}
 	return &copy
 }
 

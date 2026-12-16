@@ -63,7 +63,7 @@ func RunGRPCService[T any](ctx context.Context, policy Policy, breaker *Breaker,
 		}
 		source := credentials.tokenSource(nil)
 		result, err := call(callContext, source)
-		if !refreshed && status.Code(err) == codes.Unauthenticated {
+		if repeatable && !refreshed && status.Code(err) == codes.Unauthenticated {
 			refreshed = true
 			result, err = call(callContext, credentials.tokenSource(source))
 		}

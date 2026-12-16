@@ -122,6 +122,64 @@ func TestOptimizerRefreshesCredentialsOnceAfterUnauthorized(test *testing.T) {
 	}
 }
 
+func TestOptimizerDoesNotReplayNonRepeatableUnauthorizedCall(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, &rotatingCredentials{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, err = handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1})
+	if !errors.Is(err, platform.ErrRejected) || requests.Load() != 1 {
+		test.Fatalf("non-repeatable unauthorized call error=%v, requests=%d", err, requests.Load())
+	}
+}
+
+func TestOptimizerDoesNotForwardCredentialsAcrossRedirectOrigins(test *testing.T) {
+	var redirected atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		redirected.Add(1)
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer other.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Redirect(writer, request, other.URL, http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, _ = handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1})
+	if redirected.Load() != 0 {
+		test.Fatalf("cross-origin redirect received credentials %d times", redirected.Load())
+	}
+}
+
+func TestOptimizerPolicyOverrideChangesBreakerThreshold(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	service := handle.WithOptimizerPolicy(Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond, Failures: 1, Cooldown: time.Minute})
+	request := &client.EstimateRequest{FacilityId: "central", Days: 1}
+	_, _ = service.EstimateRates(context.Background(), request)
+	_, err = service.EstimateRates(context.Background(), request)
+	if !errors.Is(err, ErrBreakerOpen) || requests.Load() != 1 {
+		test.Fatalf("overridden breaker error=%v, requests=%d", err, requests.Load())
+	}
+}
+
 func TestWarehouseUsesTheGeneratedServicePolicyWrapper(test *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/occupancy/central" {

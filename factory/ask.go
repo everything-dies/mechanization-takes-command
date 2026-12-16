@@ -15,6 +15,7 @@ type AskEndpoint[I, O any] struct {
 	Roles        []string
 	Status       int
 	Allowance    *Allowance
+	Flags        []string
 	Tenant       TenantSource
 	Permission   string
 	Environments []platform.Environment
@@ -22,6 +23,7 @@ type AskEndpoint[I, O any] struct {
 	Policies     map[string]Policy
 	Bind         func(*I, *http.Request) error
 	Validate     func(I) error
+	Restrict     func(Flags, I) error
 	Authorize    func(platform.Identity, I) error
 	Ask          func(context.Context, Services, I) (O, error)
 }
@@ -31,11 +33,21 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Ask == nil || endpoint.Route == "" {
 		return errors.New("an ask endpoint needs a route, Validate, Authorize and Ask")
 	}
+	if err := endpoint.Tenant.check(endpoint.Roles, endpoint.Permission); err != nil {
+		return err
+	}
+	if endpoint.Allowance != nil && (endpoint.Allowance.Rate <= 0 || endpoint.Allowance.Burst < 1) {
+		return errors.New("allowance needs a rate above 0 and a burst of 1 or more")
+	}
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusOK
 	}
 	services := runtime.Services.WithPolicies(endpoint.Policies)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	var limiter *Limiter
+	if endpoint.Allowance != nil {
+		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
+	}
 	return service.declare(featureMount{
 		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
 		mount: func(active *Service) error {
@@ -46,6 +58,11 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 				status := func() int {
 					if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller); err != nil {
 						return Fail(writer, err)
+					}
+					if limiter != nil {
+						if err := limiter.Allow(caller); err != nil {
+							return Fail(writer, err)
+						}
 					}
 					var input I
 					if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch {
@@ -60,6 +77,11 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 					}
 					if err := endpoint.Validate(input); err != nil {
 						return Fail(writer, err)
+					}
+					if endpoint.Restrict != nil {
+						if err := endpoint.Restrict(runtime.flags(ctx, caller.Tenant, endpoint.Flags), input); err != nil {
+							return Fail(writer, err)
+						}
 					}
 					if err := endpoint.Authorize(caller, input); err != nil {
 						return Fail(writer, err)

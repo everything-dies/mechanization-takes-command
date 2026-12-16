@@ -1,52 +1,28 @@
-// Package client calls the city parking data warehouse.
+// Package client adapts the warehouse service to the generated service handle.
 package client
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
-	"strings"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Client calls the data warehouse.
-type Client struct {
-	baseURL string
-	client  *http.Client
-}
+type Client struct{ client *platform.WarehouseClient }
 
 // Occupancy is the recorded parking occupancy for one facility.
-type Occupancy struct {
-	OccupiedSpaces int `json:"occupied_spaces"`
-	Capacity       int `json:"capacity"`
-}
+type Occupancy = platform.Occupancy
 
 // NewClient creates a data warehouse client.
 func NewClient(serverURL string) (*Client, error) {
-	if _, err := url.ParseRequestURI(serverURL); err != nil {
+	client, err := platform.NewWarehouseClient(serverURL)
+	if err != nil {
 		return nil, err
 	}
-	return &Client{baseURL: strings.TrimRight(serverURL, "/"), client: http.DefaultClient}, nil
+	return &Client{client: client}, nil
 }
 
 // GetOccupancy reads the recorded occupancy for a facility.
-func (client *Client) GetOccupancy(ctx context.Context, facilityID string) (result Occupancy, resultError error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.baseURL+"/occupancy/"+url.PathEscape(facilityID), nil)
-	if err != nil {
-		return Occupancy{}, err
-	}
-	response, err := client.client.Do(request)
-	if err != nil {
-		return Occupancy{}, err
-	}
-	defer func() { resultError = errors.Join(resultError, response.Body.Close()) }()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return Occupancy{}, fmt.Errorf("warehouse returned HTTP %d", response.StatusCode)
-	}
-	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
-		return Occupancy{}, err
-	}
-	return result, nil
+func (client *Client) GetOccupancy(ctx context.Context, facilityID string) (Occupancy, error) {
+	return client.client.GetOccupancy(ctx, facilityID)
 }

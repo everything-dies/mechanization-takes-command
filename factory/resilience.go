@@ -7,6 +7,8 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,26 +25,15 @@ var ErrBreakerOpen = circuitbreaker.ErrOpen
 
 // Breaker exposes the dependency's failsafe-go circuit breaker.
 type Breaker struct {
-	policy   circuitbreaker.CircuitBreaker[any]
-	mutex    sync.Mutex
-	clock    platform.Clock
-	cooldown time.Duration
-	openedAt time.Time
+	policy circuitbreaker.CircuitBreaker[any]
 }
 
 // NewBreaker creates a service breaker shared by the handle's calls.
 func NewBreaker(failures int, cooldown time.Duration) *Breaker {
-	breaker := &Breaker{cooldown: cooldown}
+	breaker := &Breaker{}
 	breaker.policy = circuitbreaker.NewBuilder[any]().
 		HandleIf(func(_ any, err error) bool { return DefaultTransient(err) }).
-		WithFailureThreshold(uint(max(failures, 1))).WithDelay(cooldown).
-		OnStateChanged(func(event circuitbreaker.StateChangedEvent) {
-			if event.NewState == circuitbreaker.OpenState && breaker.clock != nil {
-				breaker.mutex.Lock()
-				breaker.openedAt = breaker.clock.Now()
-				breaker.mutex.Unlock()
-			}
-		}).Build()
+		WithFailureThreshold(uint(max(failures, 1))).WithDelay(cooldown).Build()
 	return breaker
 }
 
@@ -52,21 +43,12 @@ func (runtime *Runtime) Breaker(dependency string, failures int, cooldown time.D
 	defer runtime.mutex.Unlock()
 	if runtime.breakers[dependency] == nil {
 		runtime.breakers[dependency] = NewBreaker(failures, cooldown)
-		runtime.breakers[dependency].clock = runtime.Deps.Clock
 	}
 	return runtime.breakers[dependency]
 }
 
 // Open reports whether the breaker is open now.
 func (breaker *Breaker) Open() bool {
-	if breaker.clock != nil && breaker.policy.IsOpen() {
-		breaker.mutex.Lock()
-		ready := !breaker.openedAt.IsZero() && breaker.clock.Now().Sub(breaker.openedAt) >= breaker.cooldown
-		breaker.mutex.Unlock()
-		if ready {
-			breaker.policy.HalfOpen()
-		}
-	}
 	return breaker.policy.IsOpen()
 }
 
@@ -135,31 +117,33 @@ type serviceAuthTransport struct {
 	audience    string
 	transport   http.RoundTripper
 	mutex       sync.Mutex
-	source      oauth2.TokenSource
+	source      *authTokenSource
 }
+
+type repeatableCallKey struct{}
+
+type authTokenSource struct{ source oauth2.TokenSource }
+
+func (source *authTokenSource) Token() (*oauth2.Token, error) { return source.source.Token() }
 
 func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	original := request
-	call := func() (*http.Response, error) {
-		transport.mutex.Lock()
-		source := transport.source
-		transport.mutex.Unlock()
-		token, err := source.Token()
-		if err != nil {
-			return nil, err
-		}
+	transport.mutex.Lock()
+	source := transport.source
+	transport.mutex.Unlock()
+	call := func(source oauth2.TokenSource) (*http.Response, error) {
 		attempt := original.Clone(original.Context())
 		if original.Body != nil && original.GetBody != nil {
+			var err error
 			attempt.Body, err = original.GetBody()
 			if err != nil {
 				return nil, err
 			}
 		}
-		attempt.Header.Set("Authorization", "Bearer "+token.AccessToken)
-		return transport.transport.RoundTrip(attempt)
+		return (&oauth2.Transport{Source: source, Base: transport.transport}).RoundTrip(attempt)
 	}
-	response, err := call()
-	if err != nil || response.StatusCode != http.StatusUnauthorized {
+	response, err := call(source)
+	if err != nil || response.StatusCode != http.StatusUnauthorized || original.Context().Value(repeatableCallKey{}) != true {
 		return response, err
 	}
 	if original.Body != nil && original.GetBody == nil {
@@ -167,16 +151,28 @@ func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.R
 	}
 	_ = response.Body.Close()
 	transport.mutex.Lock()
-	transport.source = transport.credentials.For(transport.audience)
+	if transport.source == source {
+		transport.source = &authTokenSource{source: transport.credentials.For(transport.audience)}
+	}
+	source = transport.source
 	transport.mutex.Unlock()
-	return call()
+	return call(source)
 }
 
 // ServiceHTTPClientForCredentials attaches audience credentials and retries once after a 401.
 func ServiceHTTPClientForCredentials(credentials platform.Credentials, audience string) *http.Client {
 	base := &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, DisableKeepAlives: true}
-	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: credentials.For(audience)}
-	return &http.Client{Transport: serviceTransport{transport: transport}}
+	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: &authTokenSource{source: credentials.For(audience)}}
+	return &http.Client{Transport: serviceTransport{transport: transport}, CheckRedirect: func(request *http.Request, via []*http.Request) error {
+		if len(via) != 0 && !sameOrigin(via[0].URL, request.URL) {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+}
+
+func sameOrigin(first, second *url.URL) bool {
+	return strings.EqualFold(first.Scheme, second.Scheme) && strings.EqualFold(first.Host, second.Host)
 }
 
 func (runtime *Runtime) execute(ctx context.Context, policy Policy, repeatable bool, transient Transient, call func(context.Context) (any, error)) (any, error) {
@@ -281,16 +277,17 @@ func Call[T any](ctx context.Context, runtime *Runtime, policy Policy, transient
 func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, call func(context.Context) (T, error)) (T, error) {
 	var zero T
 	var policies []failsafe.Policy[T]
-	if policy.Timeout > 0 {
-		policies = append(policies, timeout.New[T](policy.Timeout))
-	}
 	if repeatable && policy.Attempts > 1 {
 		policies = append(policies, retrypolicy.NewBuilder[T]().
 			HandleIf(func(_ T, err error) bool { return DefaultTransient(err) }).
 			WithMaxRetries(policy.Attempts-1).WithBackoff(policy.Base, policy.Max).WithJitterFactor(.5).Build())
 	}
+	if policy.Timeout > 0 {
+		policies = append(policies, timeout.New[T](policy.Timeout))
+	}
 	result, err := failsafe.With(policies...).ComposeAny(breaker.policy).WithContext(ctx).GetWithExecution(func(execution failsafe.Execution[T]) (T, error) {
-		result, callError := call(execution.Context())
+		callContext := context.WithValue(execution.Context(), repeatableCallKey{}, repeatable)
+		result, callError := call(callContext)
 		return result, MapServiceError(callError)
 	})
 	if errors.Is(err, circuitbreaker.ErrOpen) {

@@ -125,7 +125,7 @@ func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *t
 		if _, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { calls++; return "ok", nil }); !errors.Is(err, ErrBreakerOpen) || calls != 0 {
 			test.Fatalf("an open breaker must fail at once: calls %d, err %v", calls, err)
 		}
-		clock.Advance(31 * time.Second)
+		time.Sleep(31 * time.Second)
 		if result, err := Call(context.Background(), runtime, policy, nil, func(context.Context) (string, error) { return "ok", nil }); err != nil || result != "ok" {
 			test.Fatalf("the trial after the cooldown must pass: %v", err)
 		}

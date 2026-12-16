@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -35,20 +38,13 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err != nil {
 				return err
 			}
-			if name == "services" && entry.IsDir() && filename != directory {
-				relative, relError := filepath.Rel(directory, filename)
-				if relError != nil {
-					return relError
-				}
-				parts := strings.Split(filepath.ToSlash(relative), "/")
-				if len(parts) == 2 && parts[1] == "client" {
-					return filepath.SkipDir
-				}
-			}
 			if entry.Type()&fs.ModeSymlink != 0 {
 				return fmt.Errorf("%s: symbolic links are not allowed in contract packages", filename)
 			}
 			if entry.IsDir() || !strings.HasSuffix(filename, ".go") || strings.HasSuffix(filename, "_test.go") {
+				return nil
+			}
+			if name == "services" && generatedServiceClientFile(directory, filename) {
 				return nil
 			}
 			positions := token.NewFileSet()
@@ -72,6 +68,39 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 		}
 	}
 	return nil
+}
+
+func generatedServiceClientFile(directory, filename string) bool {
+	relative, err := filepath.Rel(directory, filename)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	if len(parts) != 3 || parts[1] != "client" || !strings.HasSuffix(parts[2], ".go") {
+		return false
+	}
+	serviceRoot, err := os.OpenRoot(filepath.Join(directory, parts[0]))
+	if err != nil {
+		return false
+	}
+	data, readError := serviceRoot.ReadFile("service.json")
+	closeError := serviceRoot.Close()
+	if readError != nil || closeError != nil {
+		return false
+	}
+	var config struct {
+		Protocol string `json:"protocol"`
+	}
+	if json.Unmarshal(data, &config) != nil || (config.Protocol != "http" && config.Protocol != "grpc") {
+		return false
+	}
+	clientRoot, err := os.OpenRoot(filepath.Join(directory, parts[0], "client"))
+	if err != nil {
+		return false
+	}
+	generated, readError := clientRoot.ReadFile(parts[2])
+	closeError = clientRoot.Close()
+	return readError == nil && closeError == nil && bytes.HasPrefix(generated, []byte("// Code generated "))
 }
 
 func checkContractImports(filename string, imports []*ast.ImportSpec) error {

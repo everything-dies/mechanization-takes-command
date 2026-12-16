@@ -1,12 +1,12 @@
 package storetest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,18 +61,34 @@ func TestQueueMigrationsAndReadiness(test *testing.T) {
 }
 
 func TestFiftyParallelDatabases(test *testing.T) {
-	if _, err := startServer(); err != nil {
+	server, err := startServer()
+	if err != nil {
 		test.Fatal(err)
 	}
+	ctx := test.Context()
+	if _, err := server.guard.Exec(ctx, "SELECT pg_advisory_unlock_shared("+fixtureLock+")"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := server.guard.Exec(ctx, "SELECT pg_advisory_lock("+fixtureLock+")"); err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := server.guard.Exec(ctx, "SELECT pg_advisory_lock_shared("+fixtureLock+")"); err != nil {
+			test.Error(err)
+		}
+		if _, err := server.guard.Exec(ctx, "SELECT pg_advisory_unlock("+fixtureLock+")"); err != nil {
+			test.Error(err)
+		}
+	})
 	const databases = 50
-	var elapsed atomic.Int64
+	started := server.cloneTime.Load()
 	test.Run("clones", func(test *testing.T) {
 		for index := range databases {
 			test.Run(strconv.Itoa(index), func(test *testing.T) {
 				test.Parallel()
-				started := time.Now()
 				pool := New(test)
-				elapsed.Add(int64(time.Since(started)))
 				store := postgres.New(pool)
 				if err := store.Transaction(test.Context(), platform.TxOptions{Tenant: "lisbon"}, func(transaction platform.Tx) error {
 					var value bool
@@ -87,7 +103,7 @@ func TestFiftyParallelDatabases(test *testing.T) {
 			})
 		}
 	})
-	mean := time.Duration(elapsed.Load() / databases)
+	mean := time.Duration((server.cloneTime.Load() - started) / databases)
 	test.Logf("mean database creation time across %d clones: %s", databases, mean)
 	if mean > 500*time.Millisecond {
 		test.Fatalf("mean database creation took %s, limit 500 ms", mean)

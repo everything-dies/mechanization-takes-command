@@ -141,8 +141,8 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if namespace.Name != "public" {
 				return nil, fmt.Errorf("table %s.%s: expected public schema", namespace.Name, name)
 			}
-			// These two framework tables belong to the document and outbox adapters.
-			if name == "documents" || name == "outbox_messages" {
+			// Framework tables are available only through their adapters.
+			if name == "documents" || name == "outbox_messages" || name == "tenants" {
 				continue
 			}
 			tenant := !slices.Contains(shared, name)

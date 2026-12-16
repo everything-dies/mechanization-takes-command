@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,11 +21,15 @@ import (
 
 type server struct {
 	admin     *pgxpool.Pool
+	guard     *pgx.Conn
 	container *postgrescontainer.PostgresContainer
 	template  string
 	login     string
 	password  string
+	cloneTime atomic.Int64
 }
+
+const fixtureLock = "hashtextextended('service-contracts.storetest.clone-timing', 0)"
 
 var sharedServer *server
 
@@ -35,14 +40,28 @@ var startServer = sync.OnceValues(func() (*server, error) {
 	return sharedServer, sharedServer.start(ctx)
 })
 
-// New gives the test an empty, migrated pool running as the application role.
-func New(test *testing.T) *pgxpool.Pool {
+// New gives the test a migrated pool running as the application role, after any privileged fixture setup.
+func New(test *testing.T, setup ...string) *pgxpool.Pool {
 	test.Helper()
 	server, err := startServer()
 	if err != nil {
 		test.Fatalf("start PostgreSQL fixture: %v", err)
 	}
 	config := server.clone(test, server.template)
+	if len(setup) != 0 {
+		admin := open(test, config)
+		defer admin.Close()
+		if err := pgx.BeginFunc(test.Context(), admin, func(transaction pgx.Tx) error {
+			for _, statement := range setup {
+				if _, err := transaction.Exec(test.Context(), statement); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			test.Fatalf("prepare test database: %v", err)
+		}
+	}
 	config.ConnConfig.User = server.login
 	config.ConnConfig.Password = server.password
 	config.AfterConnect = func(ctx context.Context, connection *pgx.Conn) error {
@@ -91,6 +110,14 @@ func (server *server) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	server.guard, err = pgx.ConnectConfig(ctx, config.ConnConfig)
+	if err != nil {
+		return err
+	}
+	// A package shares the server until the clone timing test needs it alone.
+	if _, err = server.guard.Exec(ctx, "SELECT pg_advisory_lock_shared("+fixtureLock+")"); err != nil {
+		return err
+	}
 	server.template = databaseName()
 	if _, err = server.admin.Exec(ctx, "CREATE DATABASE "+identifier(server.template)+" TEMPLATE template0"); err != nil {
 		return err
@@ -124,6 +151,9 @@ func (server *server) stop(ctx context.Context) error {
 		}
 		server.admin.Close()
 	}
+	if server.guard != nil {
+		cleanupError = errors.Join(cleanupError, server.guard.Close(ctx))
+	}
 	if server.container != nil {
 		cleanupError = errors.Join(cleanupError, server.container.Terminate(ctx))
 	}
@@ -140,7 +170,16 @@ func (server *server) clone(test *testing.T, template string) *pgxpool.Config {
 			test.Errorf("drop test database: %v", err)
 		}
 	})
-	if _, err := server.admin.Exec(test.Context(), "CREATE DATABASE "+identifier(name)+" TEMPLATE "+identifier(template)); err != nil {
+	connection, err := server.admin.Acquire(test.Context())
+	if err != nil {
+		test.Fatalf("acquire connection to clone test database: %v", err)
+	}
+	defer connection.Release()
+	statement := "CREATE DATABASE " + identifier(name) + " TEMPLATE " + identifier(template)
+	started := time.Now()
+	_, err = connection.Exec(test.Context(), statement)
+	server.cloneTime.Add(int64(time.Since(started)))
+	if err != nil {
 		test.Fatalf("create test database: %v", err)
 	}
 	config := server.admin.Config()

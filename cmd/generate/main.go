@@ -89,8 +89,15 @@ type Feature struct {
 	Topic      string            `json:"topic"`
 	Attempts   int               `json:"attempts"`
 	View       string            `json:"view"`
+	Tenant     *TenantSource     `json:"tenant"`
+	Shared     []string          `json:"shared"`
 
 	name string // the folder
+}
+
+// TenantSource declares where a feature gets its tenant scope.
+type TenantSource struct {
+	From string `json:"from"`
 }
 
 type Resource struct {
@@ -184,7 +191,29 @@ func (feature *Feature) check(fields []string) []string {
 			}
 		case field == "capacity" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
+		case field == "tenant" && feature.Tenant == nil:
+			add("tenant must be an object with a from field")
 		}
+	}
+	if feature.Tenant != nil {
+		switch feature.Tenant.From {
+		case "token":
+		case "none":
+			if len(feature.Roles) == 0 || slices.ContainsFunc(feature.Roles, func(role string) bool { return strings.TrimSpace(role) == "" }) {
+				add(`tenant.from "none" requires a global role in roles`)
+			}
+		default:
+			add("unsupported tenant.from %q", feature.Tenant.From)
+		}
+	}
+	shared := map[string]bool{}
+	for _, table := range feature.Shared {
+		if table != "tenants" {
+			add("shared table %q is not declared", table)
+		} else if shared[table] {
+			add("shared table %q is listed more than once", table)
+		}
+		shared[table] = true
 	}
 	params := map[string]bool{}
 	switch feature.Kind {

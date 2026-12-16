@@ -62,6 +62,8 @@ The build does these things for every feature. **Do not write them yourself:**
 
 5. If the build stops, read its message. It names the function, the decision, and the exact signature to declare. Correct the function and run the build again.
 
+Run database tests with `go test -race -p 1 ./...` so that one package at a time uses the PostgreSQL fixture server.
+
 Look at the examples in `features/`. There is one for each kind of work:
 
 | Example | It shows |
@@ -191,6 +193,9 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `kind` | `http` (the default), `saga`, `consumer`, or `projection`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
 | `roles` | the roles that may call. Empty: any caller with a valid token. |
+| `tenant` | declares the route's tenant source, for example `"tenant": {"from": "none"}`. |
+| `tenant.from` | `token` is the default. `none` declares regional work and requires a global role in `"roles"`. Global roles come from the identity's roles, and city permissions come from its grants. |
+| `shared` | any kind may declare the shared tables it writes, for example `"shared": ["tenants"]`. The tenants write capability is wired with tracked city setup. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
 | `work` | `steps` (the default), `apply`, `claim` or `process`. It decides the function that does the work. |

@@ -74,6 +74,13 @@ type Tariff struct {
 	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
 }
 
+type Tenant struct {
+	ID       string `db:"id"`
+	Region   string `db:"region"`
+	Name     string `db:"name"`
+	Disabled bool   `db:"disabled"`
+}
+
 type Zone struct {
 	Tenant   string        `db:"tenant"`
 	ID       string        `db:"id"`

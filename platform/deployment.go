@@ -39,7 +39,8 @@ type RegionConfig interface {
 	FeatureEnabled(feature string) bool
 }
 
-// Tenants lists city identifiers in key order after the supplied cursor.
+// Tenants lists enabled cities in the deployment region after the supplied cursor.
 type Tenants interface {
+	// List returns at most limit identifiers in key order. The limit must be positive.
 	List(ctx context.Context, after string, limit int) ([]string, error)
 }

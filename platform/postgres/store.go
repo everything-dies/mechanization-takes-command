@@ -57,13 +57,14 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 		if scan == 0 {
 			scan = 1000
 		}
-		return work(&transaction{ctx: ctx, native: native, scan: scan})
+		return work(&transaction{ctx: ctx, native: native, tenant: options.Tenant, scan: scan})
 	}))
 }
 
 type transaction struct {
 	ctx    context.Context
 	native pgx.Tx
+	tenant string
 	scan   int
 }
 

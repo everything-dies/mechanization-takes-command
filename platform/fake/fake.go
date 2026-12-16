@@ -9,15 +9,25 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-// Clock is a clock the tests move. Sleep moves it forward at once, and records the wait.
+// Clock is a clock that tests can advance without waiting for wall time.
 type Clock struct {
-	mutex  sync.Mutex
-	now    time.Time
+	mutex      sync.Mutex
+	now        time.Time
+	controlled bool
+	waiters    map[*Waiter]time.Time
+	// Sleeps records the durations passed to Sleep.
 	Sleeps []time.Duration
 }
 
 // NewClock returns a clock at a fixed time.
 func NewClock() *Clock { return &Clock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)} }
+
+// NewControlledClock returns a clock whose Sleep calls wait for an explicit Advance.
+func NewControlledClock() *Clock {
+	clock := NewClock()
+	clock.controlled = true
+	return clock
+}
 
 // Now returns the current test time.
 func (clock *Clock) Now() time.Time {
@@ -26,23 +36,83 @@ func (clock *Clock) Now() time.Time {
 	return clock.now
 }
 
-// Sleep advances the clock by duration when the context is active.
+// Sleep records the wait and advances the clock automatically unless it is controlled.
 func (clock *Clock) Sleep(ctx context.Context, duration time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	clock.mutex.Lock()
-	defer clock.mutex.Unlock()
 	clock.Sleeps = append(clock.Sleeps, duration)
-	clock.now = clock.now.Add(duration)
-	return nil
+	if !clock.controlled {
+		clock.advance(duration)
+		clock.mutex.Unlock()
+		return nil
+	}
+	waiter := clock.newWaiter(duration)
+	clock.mutex.Unlock()
+	defer waiter.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-waiter.Done():
+		return ctx.Err()
+	}
 }
 
 // Advance moves the clock forward.
 func (clock *Clock) Advance(duration time.Duration) {
 	clock.mutex.Lock()
 	defer clock.mutex.Unlock()
+	clock.advance(duration)
+}
+
+func (clock *Clock) advance(duration time.Duration) {
 	clock.now = clock.now.Add(duration)
+	for waiter, deadline := range clock.waiters {
+		if !deadline.After(clock.now) {
+			delete(clock.waiters, waiter)
+			close(waiter.done)
+		}
+	}
+}
+
+// Waiter is a stoppable notification for a deadline on a fake clock.
+type Waiter struct {
+	clock *Clock
+	done  chan struct{}
+}
+
+// NewWaiter registers a notification for duration after the current fake time.
+func (clock *Clock) NewWaiter(duration time.Duration) *Waiter {
+	clock.mutex.Lock()
+	defer clock.mutex.Unlock()
+	return clock.newWaiter(duration)
+}
+
+func (clock *Clock) newWaiter(duration time.Duration) *Waiter {
+	waiter := &Waiter{clock: clock, done: make(chan struct{})}
+	if duration <= 0 {
+		close(waiter.done)
+		return waiter
+	}
+	if clock.waiters == nil {
+		clock.waiters = make(map[*Waiter]time.Time)
+	}
+	clock.waiters[waiter] = clock.now.Add(duration)
+	return waiter
+}
+
+// Done closes when the fake clock reaches the deadline.
+func (waiter *Waiter) Done() <-chan struct{} { return waiter.done }
+
+// Stop prevents the notification and reports whether it was still pending.
+func (waiter *Waiter) Stop() bool {
+	clock := waiter.clock
+	clock.mutex.Lock()
+	defer clock.mutex.Unlock()
+	_, pending := clock.waiters[waiter]
+	delete(clock.waiters, waiter)
+	return pending
 }
 
 // ---- Tokens ------------------------------------------------------------------------------------------------------

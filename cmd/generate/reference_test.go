@@ -70,6 +70,9 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"func Order(event Event) (string, int64)", "signature func Order(event Event) (string, int64)"},
 		{"| `Input` |", "type Input"},
 		{"| `calls.<service>.timeout` |", "field calls.<service>.timeout"},
+		{"| `tenant` |", "field tenant"},
+		{"| `tenant.from` |", "field tenant.from"},
+		{"| `shared` |", "field shared"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {
 			lines := strings.Split(reference, "\n")

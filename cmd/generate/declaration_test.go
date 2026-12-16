@@ -5,6 +5,33 @@ import (
 	"testing"
 )
 
+// TestTenantAndSharedDeclarations checks the regional scope and shared table vocabulary.
+func TestTenantAndSharedDeclarations(test *testing.T) {
+	for _, fixture := range []struct {
+		name, declaration, problem string
+	}{
+		{"regional role and shared tenants", `{"route":"POST /cities","tenant":{"from":"none"},"roles":["city-admin"],"shared":["tenants"]}`, ""},
+		{"missing global role", `{"route":"POST /cities","tenant":{"from":"none"}}`, `tenant.from "none" requires a global role`},
+		{"blank global role", `{"route":"POST /cities","tenant":{"from":"none"},"roles":[" "]}`, `tenant.from "none" requires a global role`},
+		{"unknown tenant source", `{"route":"POST /cities","tenant":{"from":"regional"}}`, `unsupported tenant.from "regional"`},
+		{"missing tenant object", `{"route":"POST /cities","tenant":null}`, "tenant must be an object"},
+		{"tenant source on consumer", `{"kind":"consumer","topic":"parking","tenant":{"from":"none"}}`, `field "tenant" does not apply to kind "consumer"`},
+		{"tenant table is not shared", `{"route":"POST /cities","shared":["tariffs"]}`, `shared table "tariffs" is not declared`},
+		{"duplicate shared table", `{"route":"POST /cities","shared":["tenants","tenants"]}`, `shared table "tenants" is listed more than once`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "set-up-city", fixture.declaration, "")
+			err := run(test, root)
+			if fixture.problem != "" {
+				expect(test, err, filepath.Join("set-up-city", "feature.json"), fixture.problem)
+			} else if err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestClosedDeclarations(test *testing.T) {
 	const transient = "func Transient(err error) bool { return false }\n"
 	cases := []struct {

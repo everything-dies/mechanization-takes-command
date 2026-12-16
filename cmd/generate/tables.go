@@ -181,6 +181,9 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if namespace.Name != "public" {
 				return nil, fmt.Errorf("table %s.%s: expected public schema", namespace.Name, name)
 			}
+			if definition := schema[name]; definition != nil && definition.view {
+				continue
+			}
 			tenant := !slices.Contains(shared, name)
 			if definition := schema[name]; tenant && definition != nil {
 				if err := definition.checkTenantUniqueness(); err != nil {
@@ -188,7 +191,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 				}
 			}
 			// Framework tables are available only through their adapters.
-			if name == "documents" || name == "outbox_messages" || name == "tenants" {
+			if name == "documents" || name == "outbox_messages" || name == "tenants" || name == "replace_guards" {
 				continue
 			}
 			if err := checkTable(table, schema[name], tenant); err != nil {
@@ -204,6 +207,9 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 				field, ok := fields[column.Name]
 				if !ok {
 					return nil, fmt.Errorf("table %s: sqlc model %s has no field for %s", name, model, column.Name)
+				}
+				if column.Type.Name == "geometry" && field.Type != "platform.Area" {
+					return nil, fmt.Errorf("table %s: geometry column %s requires a sqlc override to platform.Area", name, column.Name)
 				}
 				entry.Columns = append(entry.Columns, field)
 			}
@@ -325,13 +331,13 @@ type {{.}} = sqlc.{{.}}
 {{$model := .Model}}
 type {{.ColumnType}} struct {
 	{{range .Columns}}// {{.Field}} filters and sorts by {{.Name}}.
-	{{.Field}} {{if eq .Type "string"}}store.Text[{{$model}}]{{else}}store.Column[{{.Type}}, {{$model}}]{{end}}
+	{{.Field}} {{if eq .Type "string"}}store.Text[{{$model}}]{{else if eq .Type "platform.Area"}}store.Shape[{{$model}}]{{else}}store.Column[{{.Type}}, {{$model}}]{{end}}
 	{{end}}
 }
 
 // {{.Handle}} is the typed handle for the {{.Name}} table.
 var {{.Handle}} = store.NewTable[{{.Model}}](relational.Key(), {{printf "%q" .Name}}, {{.Tenant}}, {{.ColumnType}}{
-	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text[{{$model}}]{Column: {{end}}store.NewColumn[{{.Type}}, {{$model}}](relational.Key(), {{printf "%q" .Name}}){{if eq .Type "string"}}}{{end}},
+	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text[{{$model}}]{Column: {{else if eq .Type "platform.Area"}}store.Shape[{{$model}}]{Column: {{end}}store.NewColumn[{{.Type}}, {{$model}}](relational.Key(), {{printf "%q" .Name}}){{if or (eq .Type "string") (eq .Type "platform.Area")}}}{{end}},
 	{{end}}
 })
 {{end}}`))

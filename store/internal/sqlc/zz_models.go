@@ -64,6 +64,10 @@ type RateBand struct {
 	Hourly   int64       `db:"hourly"`
 }
 
+type ReplaceGuard struct {
+	Scope []string `db:"scope"`
+}
+
 type Tariff struct {
 	Tenant         string             `db:"tenant"`
 	ID             string             `db:"id"`

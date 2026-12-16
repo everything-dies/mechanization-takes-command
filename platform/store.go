@@ -64,13 +64,3 @@ type Tx interface {
 	// Publish stages an event in this transaction. An enqueue error requires rollback.
 	Publish(topic string, message Message) error
 }
-
-// Point is a WGS 84 point in longitude, latitude order.
-type Point struct {
-	Lon, Lat float64
-}
-
-// Area holds a WGS 84 multipolygon as polygons of rings of points.
-type Area struct {
-	Polygons [][][]Point
-}

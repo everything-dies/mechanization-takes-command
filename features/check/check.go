@@ -131,9 +131,11 @@ func Outbox(test *testing.T, pool *pgxpool.Pool, topic string) []platform.Messag
 // Zone seeds a city parking zone.
 func Zone(test *testing.T, deps platform.Dependencies, city string) {
 	test.Helper()
-	zone := tables.Zone{ID: "central", Name: "Central", Boundary: platform.Area{Polygons: [][][]platform.Point{{{
-		{Lon: 0, Lat: 0}, {Lon: 1, Lat: 0}, {Lon: 1, Lat: 1}, {Lon: 0, Lat: 0},
-	}}}}}
+	boundary, err := platform.NewArea([]byte(`{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}`))
+	if err != nil {
+		test.Fatal(err)
+	}
+	zone := tables.Zone{ID: "central", Name: "Central", Boundary: boundary}
 	Transaction(test, deps.Store, city, func(tx platform.Tx) error {
 		_, err := tables.Zones.Put(test.Context(), tx, zone, platform.Absent)
 		return err

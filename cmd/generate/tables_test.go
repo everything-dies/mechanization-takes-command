@@ -123,6 +123,26 @@ func TestGeneratedColumnRequiresItsType(test *testing.T) {
 	}
 }
 
+func TestTableGeneratorRequiresViewInvoker(test *testing.T) {
+	const catalog = `{"catalog":{"schemas":[{"name":"public","tables":[{"rel":{"name":"active_tariffs"}}]}]}}`
+	const models = "package sqlc"
+	const safeView = "CREATE VIEW public.active_tariffs WITH (security_invoker = true) AS SELECT 'active'::text AS status;"
+	const diagnostic = "view active_tariffs: requires security_invoker = true"
+	fixture := readFixture(test, filepath.Join("testdata", "table_schema", "view_without_invoker.sql"))
+	for _, migrations := range []string{
+		string(fixture),
+		safeView + "ALTER VIEW public.active_tariffs RESET (security_invoker);",
+		safeView + "ALTER VIEW public.active_tariffs SET (security_invoker = false);",
+	} {
+		if _, err := renderTables([]byte(catalog), []byte(models), migrations, nil); err == nil || err.Error() != diagnostic {
+			test.Errorf("schema diagnostic = %v, want %q", err, diagnostic)
+		}
+	}
+	if _, err := renderTables([]byte(catalog), []byte(models), safeView, nil); err != nil {
+		test.Fatalf("invoker view: %v", err)
+	}
+}
+
 func TestGeneratedFiltersAndOrdersBelongToTheirTable(test *testing.T) {
 	tableImport, files, configuration := tableTypeChecker(test)
 	for _, fixture := range []struct {

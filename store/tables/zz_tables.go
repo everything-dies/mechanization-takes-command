@@ -27,6 +27,9 @@ type OutboxMessage = sqlc.OutboxMessage
 // RateBand is the generated database row model.
 type RateBand = sqlc.RateBand
 
+// ReplaceGuard is the generated database row model.
+type ReplaceGuard = sqlc.ReplaceGuard
+
 // Tariff is the generated database row model.
 type Tariff = sqlc.Tariff
 
@@ -183,7 +186,7 @@ type zonesColumns struct {
 	// Name filters and sorts by name.
 	Name store.Text[Zone]
 	// Boundary filters and sorts by boundary.
-	Boundary store.Column[platform.Area, Zone]
+	Boundary store.Shape[Zone]
 }
 
 // Zones is the typed handle for the zones table.
@@ -192,5 +195,5 @@ var Zones = store.NewTable[Zone](relational.Key(), "zones", true, zonesColumns{
 	ID:       store.Text[Zone]{Column: store.NewColumn[string, Zone](relational.Key(), "id")},
 	Version:  store.NewColumn[int64, Zone](relational.Key(), "version"),
 	Name:     store.Text[Zone]{Column: store.NewColumn[string, Zone](relational.Key(), "name")},
-	Boundary: store.NewColumn[platform.Area, Zone](relational.Key(), "boundary"),
+	Boundary: store.Shape[Zone]{Column: store.NewColumn[platform.Area, Zone](relational.Key(), "boundary")},
 })

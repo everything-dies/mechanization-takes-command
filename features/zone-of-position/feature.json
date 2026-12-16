@@ -1,0 +1,6 @@
+{
+  "route": "POST /cities/{city}/zone-of-position",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "read",
+  "readonly": true
+}

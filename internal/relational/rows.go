@@ -24,7 +24,26 @@ func (access Access) Require() {
 type Rows interface {
 	Query(ctx context.Context, consume func(pgx.Rows) error, statement string, arguments ...any) error
 	Exec(ctx context.Context, statement string, arguments ...any) error
+	Replace(ctx context.Context, replacement Replacement) error
 	ScanLimit() int
+}
+
+// Replacement describes a typed bulk write and its compiled filter.
+type Replacement struct {
+	// Table names the destination in the public schema.
+	Table string
+	// TenantTable scopes the replacement guard to the transaction's city.
+	TenantTable bool
+	// Columns lists the destination columns.
+	Columns []string
+	// CopyColumns lists the staging columns populated by COPY.
+	CopyColumns []string
+	// Predicate is the compiled SQL filter for both deletion and validation.
+	Predicate string
+	// Arguments supplies the compiled predicate's parameters.
+	Arguments []any
+	// Source yields each staging row with the transaction's city available for defaults.
+	Source func(tenant string) pgx.CopyFromSource
 }
 
 // Open unwraps the relational backend from a transaction or returns nil.

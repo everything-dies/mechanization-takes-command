@@ -18,6 +18,7 @@ import (
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
+	zoneofposition "github.com/fernandocamargo/contracts-experiment/service-contracts/features/zone-of-position"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
@@ -37,5 +38,6 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		promotionevents.Mount,
 		showpilothistory.Mount,
 		showtariff.Mount,
+		zoneofposition.Mount,
 	)
 }

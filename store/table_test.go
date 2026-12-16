@@ -142,9 +142,10 @@ func TestParkingForeignKeysAndGeometry(test *testing.T) {
 	if !errors.Is(err, platform.ErrRejected) {
 		test.Fatal(err)
 	}
-	shape := platform.Area{Polygons: [][][]platform.Point{{{
-		{Lon: 10, Lat: 20}, {Lon: 11, Lat: 20}, {Lon: 11, Lat: 21}, {Lon: 10, Lat: 20},
-	}}}}
+	shape, err := platform.NewArea([]byte(`{"type":"Polygon","coordinates":[[[10,20],[11,20],[11,21],[10,20]]]}`))
+	if err != nil {
+		test.Fatal(err)
+	}
 	run(test, database, platform.TxOptions{Tenant: "east"}, func(transaction platform.Tx) error {
 		if _, err := tables.Zones.Put(ctx, transaction, tables.Zone{ID: "park", Name: "Park", Boundary: shape}, platform.Absent); err != nil {
 			return err

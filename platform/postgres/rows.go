@@ -24,11 +24,8 @@ func (backend relationalTransaction) ScanLimit() int { return backend.transactio
 // Query consumes relational rows on this transaction.
 func (backend relationalTransaction) Query(ctx context.Context, consume func(pgx.Rows) error, statement string, arguments ...any) error {
 	transaction := backend.transaction.native
-	connection := transaction.Conn()
-	if _, registered := connection.TypeMap().TypeForName("geometry"); !registered {
-		if err := pgxgeom.Register(ctx, connection); err != nil {
-			return mapError(err)
-		}
+	if err := registerGeometry(ctx, transaction.Conn()); err != nil {
+		return mapError(err)
 	}
 	rows, err := transaction.Query(ctx, statement, arguments...)
 	if err != nil {
@@ -42,8 +39,19 @@ func (backend relationalTransaction) Query(ctx context.Context, consume func(pgx
 	return mapError(rows.Err())
 }
 
+func registerGeometry(ctx context.Context, connection *pgx.Conn) error {
+	if _, registered := connection.TypeMap().TypeForName("geometry"); registered {
+		return nil
+	}
+	return pgxgeom.Register(ctx, connection)
+}
+
 // Exec runs a relational write on this transaction.
 func (backend relationalTransaction) Exec(ctx context.Context, statement string, arguments ...any) error {
-	_, err := backend.transaction.native.Exec(ctx, statement, arguments...)
+	transaction := backend.transaction.native
+	if err := registerGeometry(ctx, transaction.Conn()); err != nil {
+		return mapError(err)
+	}
+	_, err := transaction.Exec(ctx, statement, arguments...)
 	return mapError(err)
 }

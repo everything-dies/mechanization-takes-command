@@ -208,6 +208,34 @@ func TestIsolationViewUsesInvoker(test *testing.T) {
 	}
 }
 
+// TestIsolationCatalogRequiresInvokerViews audits every service view in the public schema.
+func TestIsolationCatalogRequiresInvokerViews(test *testing.T) {
+	pool := storetest.New(test,
+		`CREATE VIEW public.active_tariffs WITH (security_invoker = true) AS SELECT tenant, id FROM public.tariffs`)
+	rows, err := pool.Query(test.Context(), `
+		SELECT relation.relname
+		FROM pg_class AS relation
+		JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+		WHERE namespace.nspname = 'public' AND relation.relkind = 'v'
+		  AND NOT EXISTS (
+		    SELECT FROM pg_depend
+		    WHERE classid = 'pg_class'::regclass AND objid = relation.oid
+		      AND refclassid = 'pg_extension'::regclass AND deptype = 'e'
+		  )
+		  AND NOT EXISTS (
+		    SELECT FROM pg_options_to_table(relation.reloptions)
+		    WHERE option_name = 'security_invoker' AND option_value::boolean
+		  )
+		ORDER BY relation.relname`)
+	if err != nil {
+		test.Fatal(err)
+	}
+	unsafe, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || len(unsafe) != 0 {
+		test.Fatalf("views without security_invoker = true: %v, %v", unsafe, err)
+	}
+}
+
 // TestIsolationCatalogRequiresForcedTenantPolicies audits every table in the service schema with a tenant column.
 func TestIsolationCatalogRequiresForcedTenantPolicies(test *testing.T) {
 	pool := storetest.New(test)

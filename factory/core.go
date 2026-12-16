@@ -224,6 +224,10 @@ func Decode(request *http.Request, value any) ([]byte, error) {
 		raw = []byte("{}")
 	}
 	if err := json.Unmarshal(raw, value); err != nil {
+		var fieldError platform.FieldError
+		if errors.As(err, &fieldError) {
+			return nil, fieldError
+		}
 		var typeError *json.UnmarshalTypeError
 		if errors.As(err, &typeError) {
 			return nil, platform.FieldError{Field: typeError.Field, Message: "has the wrong type"}

@@ -17,6 +17,7 @@ type tableDefinition struct {
 	uniqueIndexes []*pgquery.IndexStmt
 	protected     bool
 	spatial       map[string]bool
+	view          bool
 }
 
 // The sqlc catalog describes row types but omits keys, indexes and policies.
@@ -29,6 +30,16 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 	for _, statement := range tree.Stmts {
 		node := statement.Stmt
 		switch {
+		case node.GetViewStmt() != nil:
+			view := node.GetViewStmt()
+			if !publicRelation(view.View) {
+				continue
+			}
+			name := view.View.Relname
+			if !slices.ContainsFunc(view.Options, invokerEnabled) {
+				return nil, fmt.Errorf("view %s: requires security_invoker = true", name)
+			}
+			tables[name] = &tableDefinition{view: true}
 		case node.GetCreateStmt() != nil:
 			create := node.GetCreateStmt()
 			if !publicRelation(create.Relation) {
@@ -64,9 +75,21 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 			}
 		case node.GetAlterTableStmt() != nil:
 			alter := node.GetAlterTableStmt()
-			if table := tables[alter.Relation.Relname]; table != nil && publicRelation(alter.Relation) {
-				for _, element := range alter.Cmds {
-					table.alter(element.GetAlterTableCmd())
+			if !publicRelation(alter.Relation) {
+				continue
+			}
+			table := tables[alter.Relation.Relname]
+			for _, element := range alter.Cmds {
+				command := element.GetAlterTableCmd()
+				if alter.Objtype == pgquery.ObjectType_OBJECT_VIEW || (table != nil && table.view) {
+					for _, option := range command.Def.GetList().GetItems() {
+						if option.GetDefElem().GetDefname() == "security_invoker" &&
+							(command.Subtype == pgquery.AlterTableType_AT_ResetRelOptions || !invokerEnabled(option)) {
+							return nil, fmt.Errorf("view %s: requires security_invoker = true", alter.Relation.Relname)
+						}
+					}
+				} else if table != nil {
+					table.alter(command)
 				}
 			}
 		case node.GetDropStmt() != nil:
@@ -74,7 +97,8 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 			for _, object := range drop.Objects {
 				name := sqlNames(object.GetList().GetItems())
 				switch {
-				case drop.RemoveType == pgquery.ObjectType_OBJECT_TABLE && len(name) != 0:
+				case (drop.RemoveType == pgquery.ObjectType_OBJECT_TABLE || drop.RemoveType == pgquery.ObjectType_OBJECT_VIEW) &&
+					len(name) != 0 && (len(name) == 1 || name[len(name)-2] == "public"):
 					delete(tables, name[len(name)-1])
 				case drop.RemoveType == pgquery.ObjectType_OBJECT_POLICY && len(name) >= 2 &&
 					slices.Contains([]string{"tenant_scope", "tenant_insert", "tenant_update", "tenant_delete"}, name[len(name)-1]):
@@ -86,6 +110,20 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 		}
 	}
 	return tables, nil
+}
+
+func invokerEnabled(option *pgquery.Node) bool {
+	definition := option.GetDefElem()
+	if definition.GetDefname() != "security_invoker" {
+		return false
+	}
+	argument := definition.GetArg()
+	switch strings.ToLower(argument.GetString_().GetSval()) {
+	case "true", "on", "yes", "1":
+		return true
+	default:
+		return argument == nil || argument.GetInteger().GetIval() == 1
+	}
 }
 
 func (table *tableDefinition) checkSharedForeignKeys(tables map[string]*tableDefinition, shared []string) error {

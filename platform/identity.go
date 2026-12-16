@@ -27,16 +27,11 @@ func (identity Identity) Has(role string) bool {
 
 // Can reports whether the caller holds a grant for the tenant. A write grant also permits reads.
 func (identity Identity) Can(tenant string, grant string) bool {
-	if tenant == "" || grant == "" {
+	if tenant == "" || tenant == EveryTenant || (grant != "read" && grant != "write") {
 		return false
 	}
-	for _, scope := range []string{tenant, "*"} {
-		grants := identity.Grants[scope]
-		if slices.Contains(grants, grant) || (grant == "read" && slices.Contains(grants, "write")) {
-			return true
-		}
-	}
-	return false
+	grants := identity.Grants[tenant]
+	return slices.Contains(grants, grant) || (grant == "read" && slices.Contains(grants, "write"))
 }
 
 // Tokens verifies bearer tokens and returns the authenticated identity.

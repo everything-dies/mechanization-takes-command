@@ -52,8 +52,10 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "process"},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
+	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
 	{Kind: "projection"},
+	{Kind: "projection", Tenant: &TenantSource{From: "payload"}},
 }
 
 func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
@@ -72,6 +74,9 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `calls.<service>.timeout` |", "field calls.<service>.timeout"},
 		{"| `tenant` |", "field tenant"},
 		{"| `tenant.from` |", "field tenant.from"},
+		{"| `tenant.param` |", "field tenant.param"},
+		{"| `permission` |", "field permission"},
+		{"func Tenant(event Event) (string, error)", "signature func Tenant(event Event) (string, error)"},
 		{"| `shared` |", "field shared"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {

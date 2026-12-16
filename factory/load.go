@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/maypok86/otter/v2"
+	"golang.org/x/time/rate"
 )
 
 // ---- Rate limits (rule 16) ------------------------------------------------------------------------------------
@@ -20,53 +22,68 @@ func (retry RetryAfter) Error() string {
 	return fmt.Sprintf("too many requests; retry after %d seconds", retry.Seconds)
 }
 
-// Limiter is a token bucket per caller: Burst requests at once, refilled at Rate per second, on the Clock.
+// Limiter keeps one bounded token bucket per tenant and caller for a feature.
 type Limiter struct {
-	Rate    float64
-	Burst   float64
 	clock   platform.Clock
-	mutex   sync.Mutex
-	buckets map[string]*bucket
+	rate    rate.Limit
+	burst   int
+	buckets *otter.Cache[callerKey, *rate.Limiter]
 }
 
-type bucket struct {
-	tokens float64
-	at     time.Time
-}
+type callerKey struct{ tenant, apiKey, user, partner string }
 
-// Limiter returns the service-wide limiter of a feature, made on first use.
-func (runtime *Runtime) Limiter(feature string, rate float64, burst float64) *Limiter {
+type limiterClock struct{ platform.Clock }
+
+func (clock limiterClock) NowNano() int64 { return clock.Now().UnixNano() }
+
+// Entries expire when the cache is used, so no wall-clock ticker is needed.
+func (limiterClock) Tick(time.Duration) <-chan time.Time { return nil }
+
+const maximumLimiterEntries = 10_000
+
+// Limiter returns the replica's limiter for a feature, made on first use.
+func (runtime *Runtime) Limiter(feature string, requestsPerSecond float64, burst int) *Limiter {
 	runtime.mutex.Lock()
 	defer runtime.mutex.Unlock()
 	if runtime.limiters[feature] == nil {
-		runtime.limiters[feature] = &Limiter{Rate: rate, Burst: burst, clock: runtime.Deps.Clock, buckets: map[string]*bucket{}}
+		options := &otter.Options[callerKey, *rate.Limiter]{
+			MaximumSize: maximumLimiterEntries,
+			Clock:       limiterClock{runtime.Deps.Clock},
+		}
+		refillNanos := math.Ceil(float64(burst) / requestsPerSecond * float64(time.Second))
+		if refillNanos < float64(math.MaxInt64) {
+			options.ExpiryCalculator = otter.ExpiryWriting[callerKey, *rate.Limiter](time.Duration(max(1, refillNanos)))
+		}
+		runtime.limiters[feature] = &Limiter{
+			clock: runtime.Deps.Clock, rate: rate.Limit(requestsPerSecond), burst: burst,
+			buckets: otter.Must(options),
+		}
 	}
 	return runtime.limiters[feature]
 }
 
-// Allow takes one token from the caller's bucket, or returns RetryAfter. The bucket is per tenant and per API key
-// (or user, for callers without a key), so one caller never spends another's allowance (rules 4, 16).
+// Allow takes one token from the caller's bucket, or returns RetryAfter.
 func (limiter *Limiter) Allow(identity platform.Identity) error {
-	key := identity.Tenant + "|" + identity.APIKey
+	key := callerKey{tenant: identity.Tenant, apiKey: identity.APIKey}
 	if identity.APIKey == "" {
-		key = identity.Tenant + "|user:" + identity.UserID
+		key.user, key.partner = identity.UserID, identity.Partner
 	}
-	limiter.mutex.Lock()
-	defer limiter.mutex.Unlock()
-	now := limiter.clock.Now()
-	current := limiter.buckets[key]
-	if current == nil {
-		current = &bucket{tokens: limiter.Burst, at: now}
-		limiter.buckets[key] = current
-	}
-	current.tokens = math.Min(limiter.Burst, current.tokens+now.Sub(current.at).Seconds()*limiter.Rate)
-	current.at = now
-	if current.tokens >= 1 {
-		current.tokens--
-		return nil
-	}
-	wait := (1 - current.tokens) / limiter.Rate
-	return RetryAfter{Seconds: int(math.Ceil(wait))}
+	var err error
+	// Compute serializes the reservation and its cancellation and renews expiry even on a refusal.
+	limiter.buckets.Compute(key, func(bucket *rate.Limiter, found bool) (*rate.Limiter, otter.ComputeOp) {
+		if !found {
+			bucket = rate.NewLimiter(limiter.rate, limiter.burst)
+		}
+		now := limiter.clock.Now()
+		if bucket.TokensAt(now) < 1 || !bucket.AllowN(now, 1) {
+			reservation := bucket.ReserveN(now, 1)
+			delay := reservation.DelayFrom(now)
+			reservation.CancelAt(now)
+			err = RetryAfter{Seconds: max(1, int(math.Ceil(delay.Seconds())))}
+		}
+		return bucket, otter.WriteOp
+	})
+	return err
 }
 
 // ---- Bounded work (rule 17) -----------------------------------------------------------------------------------

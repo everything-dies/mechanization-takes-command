@@ -92,6 +92,7 @@ type Runner[S any] struct {
 	runtime *Runtime
 	saga    Saga[S]
 	steps   map[string]Step[S]
+	scope   featureScope
 }
 
 type recoverer interface {
@@ -215,9 +216,10 @@ func (runtime *Runtime) lock(key string) *sync.Mutex {
 // stopped by a crash continues. The same key with a different fingerprint gives ErrDifferentRequest (422). A failed
 // saga answers its failure, the first time and every time after.
 func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fingerprint string, state S) (int, json.RawMessage, error) {
-	if !validTenant(tenant) {
+	if (runner.scope.regional && tenant != "") || (!runner.scope.regional && !validTenant(tenant)) {
 		return 0, nil, errReservedTenant
 	}
+	tenant = runner.scope.storageTenant(tenant)
 	if key == "" {
 		return 0, nil, platform.FieldError{Field: "Idempotency-Key", Message: "is required"}
 	}
@@ -386,8 +388,12 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	}
 	completed := *record
 	var answer json.RawMessage
-	ctx = context.WithValue(ctx, tenantContext{}, record.Tenant)
-	err = runner.runtime.transaction(ctx, record.Tenant, func(tx *traced) error {
+	tenant := record.Tenant
+	if runner.scope.regional {
+		tenant = ""
+	}
+	ctx = context.WithValue(runner.scope.context(ctx), tenantContext{}, tenant)
+	err = runner.runtime.transaction(ctx, tenant, func(tx *traced) error {
 		code, body, finishError := runner.saga.Finish(ctx, tx, record.ID, state)
 		if finishError != nil {
 			return finishError
@@ -506,7 +512,7 @@ func (runner *Runner[S]) recover(ctx context.Context) error {
 			var record sagaRecord
 			if json.Unmarshal(encoded, &record) == nil && record.Saga == runner.saga.Name &&
 				(record.Status == sagaRunning || record.Status == sagaCompensating) {
-				if record.Tenant != tenant || !validTenant(tenant) {
+				if record.Tenant != tenant || (runner.scope.regional && tenant != regionalTenant) || (!runner.scope.regional && !validTenant(tenant)) {
 					errs = append(errs, errSagaTenantMismatch)
 				} else {
 					unfinished = append(unfinished, documentScope{tenant: tenant, key: key})
@@ -621,6 +627,9 @@ type requestContext struct{}
 func (runner *Runner[S]) log(ctx context.Context, event string, tenant string, status int, fields map[string]any) {
 	if ctx.Value(requestContext{}) != nil {
 		return
+	}
+	if runner.scope.regional {
+		tenant = ""
 	}
 	runner.runtime.Log(ctx, event, tenant, status, fields)
 }

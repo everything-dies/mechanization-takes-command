@@ -91,13 +91,15 @@ type Feature struct {
 	View       string            `json:"view"`
 	Tenant     *TenantSource     `json:"tenant"`
 	Shared     []string          `json:"shared"`
+	Permission string            `json:"permission"`
 
 	name string // the folder
 }
 
 // TenantSource declares where a feature gets its tenant scope.
 type TenantSource struct {
-	From string `json:"from"`
+	From  string `json:"from"`
+	Param string `json:"param"`
 }
 
 type Resource struct {
@@ -115,7 +117,7 @@ func (resource Resource) describe() string {
 
 type Allowance struct {
 	Rate  float64 `json:"rate"`
-	Burst float64 `json:"burst"`
+	Burst int     `json:"burst"`
 }
 
 type Capacity struct {
@@ -146,7 +148,7 @@ var (
 	errorsInFiles = errors.New("the build stopped")
 )
 
-func read(path string) (*Feature, error) {
+func read(path string, sharedTables []string) (*Feature, error) {
 	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, err
@@ -168,14 +170,14 @@ func read(path string) (*Feature, error) {
 	if feature.Work == "" && (feature.Kind == "http") {
 		feature.Work = "steps"
 	}
-	if problems := feature.check(fields); len(problems) > 0 {
+	if problems := feature.check(fields, sharedTables); len(problems) > 0 {
 		return nil, fmt.Errorf("%s:\n  - %s", path, strings.Join(problems, "\n  - "))
 	}
 	return feature, nil
 }
 
 // check finds every mistake in feature.json at once.
-func (feature *Feature) check(fields []string) []string {
+func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	if !namePattern.MatchString(feature.name) {
@@ -195,20 +197,9 @@ func (feature *Feature) check(fields []string) []string {
 			add("tenant must be an object with a from field")
 		}
 	}
-	if feature.Tenant != nil {
-		switch feature.Tenant.From {
-		case "token":
-		case "none":
-			if len(feature.Roles) == 0 || slices.ContainsFunc(feature.Roles, func(role string) bool { return strings.TrimSpace(role) == "" }) {
-				add(`tenant.from "none" requires a global role in roles`)
-			}
-		default:
-			add("unsupported tenant.from %q", feature.Tenant.From)
-		}
-	}
 	shared := map[string]bool{}
 	for _, table := range feature.Shared {
-		if table != "tenants" {
+		if !slices.Contains(sharedTables, table) {
 			add("shared table %q is not declared", table)
 		} else if shared[table] {
 			add("shared table %q is listed more than once", table)
@@ -233,8 +224,14 @@ func (feature *Feature) check(fields []string) []string {
 		if feature.Kind == "projection" && feature.View == "" {
 			add("a projection needs a view: the table of its read model")
 		}
+		if slices.Contains(sharedTables, feature.View) && !shared[feature.View] {
+			add("write to shared table %q requires a shared declaration", feature.View)
+		}
 	default:
 		add("kind must be http, saga, consumer or projection, not %q", feature.Kind)
+	}
+	for _, problem := range feature.tenantProblems(params) {
+		add("%s", problem)
 	}
 	if feature.Kind == "http" {
 		switch feature.Work {
@@ -256,6 +253,9 @@ func (feature *Feature) check(fields []string) []string {
 		}
 	}
 	if resource := feature.Resource; resource != nil {
+		if (feature.Work == "apply" || feature.Work == "claim") && slices.Contains(sharedTables, resource.Table) && !shared[resource.Table] {
+			add("write to shared table %q requires a shared declaration", resource.Table)
+		}
 		if (resource.Table == "") == (resource.View == "") {
 			add("resource needs a table or a view, not both")
 		}
@@ -311,6 +311,49 @@ func (feature *Feature) check(fields []string) []string {
 	return problems
 }
 
+func (feature *Feature) tenantProblems(params map[string]bool) []string {
+	var problems []string
+	switch feature.Permission {
+	case "", "read", "write":
+	default:
+		problems = append(problems, fmt.Sprintf("unsupported permission %q", feature.Permission))
+	}
+	if feature.Tenant == nil {
+		return problems
+	}
+	source := feature.Tenant
+	switch feature.Kind {
+	case "consumer", "projection":
+		if source.From != "envelope" && source.From != "payload" {
+			problems = append(problems, fmt.Sprintf("field %q does not apply to kind %q with tenant.from %q", "tenant", feature.Kind, source.From))
+		}
+	case "http", "saga":
+		switch source.From {
+		case "token", "partner":
+		case "path":
+			if !params[source.Param] || !slices.Contains(strings.Split(feature.Route, "/"), "{"+source.Param+"}") {
+				problems = append(problems, fmt.Sprintf("tenant.param %q is not a parameter of the route", source.Param))
+			}
+			if feature.Permission == "" {
+				problems = append(problems, "tenant.from path requires permission")
+			}
+		case "none":
+			if len(feature.Roles) == 0 || slices.ContainsFunc(feature.Roles, func(role string) bool { return strings.TrimSpace(role) == "" }) {
+				problems = append(problems, `tenant.from "none" requires a global role in roles`)
+			}
+			if feature.Permission != "" {
+				problems = append(problems, `tenant.from "none" cannot require a city permission`)
+			}
+		default:
+			problems = append(problems, fmt.Sprintf("unsupported tenant.from %q", source.From))
+		}
+	}
+	if source.From != "path" && source.Param != "" {
+		problems = append(problems, "tenant.param only applies to tenant.from path")
+	}
+	return problems
+}
+
 // ---- The contracts ------------------------------------------------------------------------------------------------
 
 type declared struct {
@@ -321,7 +364,7 @@ type declared struct {
 	positions *token.FileSet
 }
 
-func parse(dir string) (*declared, error) {
+func parse(dir string, sharedTables []string, declaredShared []string) (*declared, error) {
 	found := &declared{functions: map[string]*ast.FuncDecl{}, types: map[string]*ast.TypeSpec{}}
 	entries, err := os.ReadDir(filepath.Clean(dir))
 	if err != nil {
@@ -340,6 +383,9 @@ func parse(dir string) (*declared, error) {
 			return nil, err
 		}
 		if err := checkContractImports(filename, file.Imports); err != nil {
+			return nil, err
+		}
+		if err := checkSharedWrites(files, file, sharedTables, declaredShared); err != nil {
 			return nil, err
 		}
 		found.files++
@@ -454,7 +500,11 @@ func generate(featuresDir string, serviceDir string) error {
 	if err != nil {
 		return err
 	}
-	if importError := checkHelperImports(root); importError != nil {
+	sharedTables, err := readSharedTables(filepath.Join(root, "store"))
+	if err != nil {
+		return err
+	}
+	if importError := checkHelperImports(root, sharedTables); importError != nil {
 		return importError
 	}
 	paths, err := filepath.Glob(filepath.Clean(filepath.Join(featuresDir, "*", "feature.json")))
@@ -467,7 +517,7 @@ func generate(featuresDir string, serviceDir string) error {
 	topics, routes := map[string]string{}, map[string]string{}
 	generatedNames := map[string]string{}
 	for _, path := range paths {
-		feature, err := read(path)
+		feature, err := read(path, sharedTables)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue
@@ -486,7 +536,7 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, feature.Topic))
 		}
 		routes[feature.Route], topics[feature.Topic] = feature.name, feature.name
-		pkg, err := build(dir, feature)
+		pkg, err := build(dir, feature, sharedTables)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue
@@ -505,9 +555,9 @@ type mount struct {
 }
 
 // build checks one feature's contracts and writes its zz_generated.go. Without contracts, it writes the stub.
-func build(dir string, feature *Feature) (string, error) {
+func build(dir string, feature *Feature, sharedTables []string) (string, error) {
 	kinds, contracts := feature.contracts()
-	found, err := parse(dir)
+	found, err := parse(dir, sharedTables, feature.Shared)
 	if err != nil {
 		return "", err
 	}
@@ -516,7 +566,7 @@ func build(dir string, feature *Feature) (string, error) {
 		if writeError := write(filepath.Join(dir, "contracts.go"), stub(found.pkg, feature, kinds, contracts)); writeError != nil {
 			return "", writeError
 		}
-		if found, err = parse(dir); err != nil {
+		if found, err = parse(dir, sharedTables, feature.Shared); err != nil {
 			return "", err
 		}
 	}
@@ -667,12 +717,21 @@ func common(feature *Feature) string {
 	if allowance := feature.Allowance; allowance != nil {
 		text += fmt.Sprintf("Allowance: &factory.Allowance{Rate: %v, Burst: %v},\n", allowance.Rate, allowance.Burst)
 	}
+	if tenant := feature.Tenant; tenant != nil {
+		text += fmt.Sprintf("Tenant: factory.TenantSource{From: %q, Param: %q},\n", tenant.From, tenant.Param)
+	}
+	if feature.Permission != "" {
+		text += fmt.Sprintf("Permission: %q,\n", feature.Permission)
+	}
 	return text
 }
 
 // wiring is the feature's zz_generated.go: the settings of feature.json and the contracts, handed to the runtime.
 func wiring(pkg string, feature *Feature, present map[string]bool, bounds []bound) string {
-	var body string
+	var body, shared string
+	if len(feature.Shared) != 0 {
+		shared = "Shared: " + strings_(feature.Shared) + ",\n"
+	}
 	optional := func(name string) string {
 		if present[name] {
 			return fmt.Sprintf("%s: %s,\n", name, name)
@@ -681,11 +740,11 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "consumer":
-		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%sIdentify: Identify,\nHandle: Handle,\n%s%s})\n",
-			feature.name, feature.Topic, max(feature.Attempts, 1), policies(feature.Calls), optional("Poison"), optional("Transient"))
+		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%sIdentify: Identify,\nHandle: Handle,\n%s%s})\n",
+			feature.name, feature.Topic, max(feature.Attempts, 1), shared, optional("Tenant"), policies(feature.Calls), optional("Poison"), optional("Transient"))
 	case "projection":
-		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\nOrder: Order,\nProject: Project,\n%s})\n",
-			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), optional("Poison"))
+		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\n%s%sOrder: Order,\nProject: Project,\n%s})\n",
+			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), shared, optional("Tenant"), optional("Poison"))
 	case "saga":
 		transient := "nil"
 		if present["Transient"] {
@@ -708,7 +767,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			calls = "map[string]factory.Policy{}"
 		}
 		body = fmt.Sprintf("policies := %s\nreturn factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{\n%sDeadline: %s,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nSteps: []factory.Step[State]{\n%s},\nFinish: Finish,\n})\n",
-			calls, common(feature), duration(feature.Deadline), bind(bounds), steps)
+			calls, common(feature)+shared, duration(feature.Deadline), bind(bounds), steps)
 	default:
 		resource, output := "struct{}", "Output"
 		if feature.Resource != nil {
@@ -717,7 +776,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.Work == "process" {
 			output = "struct{}"
 		}
-		text := common(feature)
+		text := common(feature) + shared
 		if source := feature.Resource; source != nil {
 			if source.Table != "" {
 				text += fmt.Sprintf("Resource: &factory.Source{Table: %q, Param: %q},\n", source.Table, source.Param)

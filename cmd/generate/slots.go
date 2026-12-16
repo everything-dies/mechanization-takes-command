@@ -66,7 +66,15 @@ func slotsManifest(paths []string) ([]manifestFolder, error) {
 		if err != nil {
 			return nil, err
 		}
-		feature, err := read(path)
+		root := filepath.Join(dir, "..", "..")
+		if _, moduleRoot, moduleError := module(dir); moduleError == nil {
+			root = moduleRoot
+		}
+		sharedTables, err := readSharedTables(filepath.Join(root, "store"))
+		if err != nil {
+			return nil, err
+		}
+		feature, err := read(path, sharedTables)
 		if err != nil {
 			return nil, err
 		}

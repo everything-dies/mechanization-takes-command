@@ -50,7 +50,7 @@ type Source struct {
 // Allowance is the rate limit of one caller: Burst requests at once, refilled at Rate a second (rule 16).
 type Allowance struct {
 	Rate  float64
-	Burst float64
+	Burst int
 }
 
 // Capacity is how much background work may wait, and how many workers do it (rule 17).
@@ -70,6 +70,9 @@ type Endpoint[I, R, O any] struct {
 	Roles      []string
 	Status     int
 	Allowance  *Allowance
+	Tenant     TenantSource
+	Permission string
+	Shared     []string
 	Resource   *Source
 	Idempotent bool
 	Policies   map[string]Policy
@@ -140,19 +143,17 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	case endpoint.Resource != nil && endpoint.Resource.Param == "":
 		return errors.New("the resource needs the path parameter that holds its key")
 	}
-	return nil
+	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
 }
 
 func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, services Services, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	identity, err := runtime.Identify(request)
-	if err != nil {
+	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	*caller = identity
-	if roleError := Require(identity, endpoint.Roles); roleError != nil {
-		return Fail(writer, roleError)
-	}
+	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}).context(ctx)
+	identity := *caller
+	var err error
 	if limiter != nil {
 		if allowanceError := limiter.Allow(identity); allowanceError != nil {
 			return Fail(writer, allowanceError)
@@ -336,6 +337,7 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
+	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}).context(ctx)
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
 		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services}, item.input)
 	})
@@ -371,12 +373,15 @@ func Number(request *http.Request, path string, query string) (int64, error) {
 
 // SagaEndpoint is an HTTP feature that runs a saga. It always takes an Idempotency-Key (rule 28).
 type SagaEndpoint[I, S, O any] struct {
-	Name      string
-	Route     string
-	Roles     []string
-	Status    int
-	Allowance *Allowance
-	Deadline  time.Duration
+	Name       string
+	Route      string
+	Roles      []string
+	Status     int
+	Allowance  *Allowance
+	Tenant     TenantSource
+	Permission string
+	Shared     []string
+	Deadline   time.Duration
 
 	Bind      func(input *I, request *http.Request) error
 	Validate  func(input I) error
@@ -405,6 +410,9 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Begin == nil || endpoint.Finish == nil {
 		return fmt.Errorf("%s: Validate, Authorize, Begin and Finish are needed", endpoint.Name)
 	}
+	if err := endpoint.Tenant.check(endpoint.Roles, endpoint.Permission); err != nil {
+		return fmt.Errorf("%s: %w", endpoint.Name, err)
+	}
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusCreated
 	}
@@ -418,6 +426,7 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if err != nil {
 		return err
 	}
+	runner.scope = featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}
 	var limiter *Limiter
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
@@ -435,14 +444,10 @@ type tenantContext struct{}
 
 func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtime, runner *Runner[S], limiter *Limiter,
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	identity, err := runtime.Identify(request)
-	if err != nil {
+	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	*caller = identity
-	if roleError := Require(identity, endpoint.Roles); roleError != nil {
-		return Fail(writer, roleError)
-	}
+	identity := *caller
 	if limiter != nil {
 		if allowanceError := limiter.Allow(identity); allowanceError != nil {
 			return Fail(writer, allowanceError)
@@ -501,6 +506,8 @@ type Subscriber[E any] struct {
 	Policies  map[string]Policy
 	Transient Transient
 	Identify  func(event E) string
+	Tenant    func(event E) (string, error)
+	Shared    []string
 	Handle    func(ctx context.Context, env Env, event E) error
 	Poison    func(err error) bool
 }
@@ -514,22 +521,45 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	return service.consume(subscriber.Topic, runtime.Handler(Consumer{
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,
+		Tenant:   messageTenant(subscriber.Tenant),
+		Shared:   subscriber.Shared,
 		Identify: func(message platform.Message) string {
-			var event E
-			if json.Unmarshal(message.Body, &event) != nil {
+			event, err := decodeEvent[E](message.Body)
+			if err != nil {
 				return message.ID
 			}
 			return subscriber.Identify(event)
 		},
 		Handle: func(ctx context.Context, tx platform.Tx, message platform.Message) error {
-			var event E
-			if json.Unmarshal(message.Body, &event) != nil {
+			event, err := decodeEvent[E](message.Body)
+			if err != nil {
 				return ErrMalformed
 			}
 			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
 		},
 		Poison: poison(subscriber.Poison),
 	}))
+}
+
+func decodeEvent[E any](body json.RawMessage) (E, error) {
+	var event E
+	if json.Unmarshal(body, &event) != nil {
+		return event, ErrMalformed
+	}
+	return event, nil
+}
+
+func messageTenant[E any](tenant func(E) (string, error)) func(platform.Message) (string, error) {
+	if tenant == nil {
+		return nil
+	}
+	return func(message platform.Message) (string, error) {
+		event, err := decodeEvent[E](message.Body)
+		if err != nil {
+			return "", err
+		}
+		return tenant(event)
+	}
 }
 
 func poison(contract func(error) bool) func(error) bool {
@@ -545,6 +575,8 @@ type Projection[E, V any] struct {
 	View     string
 	Attempts int
 	Order    func(event E) (key string, sequence int64)
+	Tenant   func(event E) (string, error)
+	Shared   []string
 	Project  func(view V, event E) (V, error)
 	Poison   func(err error) bool
 }
@@ -554,18 +586,13 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 	if projection.Order == nil || projection.Project == nil || projection.View == "" {
 		return fmt.Errorf("%s: Order, Project and a view are needed", projection.Name)
 	}
-	decode := func(body json.RawMessage) (E, error) {
-		var event E
-		if json.Unmarshal(body, &event) != nil {
-			return event, ErrMalformed
-		}
-		return event, nil
-	}
 	return service.consume(projection.Topic, runtime.Handler(Consumer{
 		Topic:    projection.Topic,
 		Attempts: projection.Attempts,
+		Tenant:   messageTenant(projection.Tenant),
+		Shared:   projection.Shared,
 		Identify: func(message platform.Message) string {
-			event, err := decode(message.Body)
+			event, err := decodeEvent[E](message.Body)
 			if err != nil {
 				return message.ID
 			}
@@ -573,7 +600,7 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 			return fmt.Sprintf("%s/%d", key, sequence)
 		},
 		Handle: func(ctx context.Context, tx platform.Tx, message platform.Message) error {
-			event, err := decode(message.Body)
+			event, err := decodeEvent[E](message.Body)
 			if err != nil {
 				return err
 			}
@@ -582,7 +609,7 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 				return ErrMalformed
 			}
 			return Project(tx, projection.View, Event{Key: key, Sequence: sequence, Body: message.Body}, func(current V, next Event) (V, error) {
-				event, err := decode(next.Body)
+				event, err := decodeEvent[E](next.Body)
 				if err != nil {
 					return current, err
 				}

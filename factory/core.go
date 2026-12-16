@@ -35,17 +35,18 @@ func New(deps platform.Dependencies) *Runtime {
 }
 
 func validTenant(tenant string) bool {
-	return tenant != "" && tenant != platform.EveryTenant
+	return tenant != "" && tenant != platform.EveryTenant && tenant != regionalTenant
 }
 
 var errReservedTenant = Forbidden("a city tenant is required")
 
 func (runtime *Runtime) transaction(ctx context.Context, tenant string, work func(*traced) error) error {
-	if !validTenant(tenant) {
+	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+	if !validTenant(tenant) && (tenant != "" || !scope.regional) {
 		return errReservedTenant
 	}
-	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(raw platform.Tx) error {
-		tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant}
+	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: scope.storageTenant(tenant)}, func(raw platform.Tx) error {
+		tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
 		err := work(tx)
 		tx.publishMutex.Lock()
 		defer tx.publishMutex.Unlock()
@@ -130,9 +131,6 @@ func (runtime *Runtime) Identify(request *http.Request) (platform.Identity, erro
 	identity, err := runtime.Deps.Tokens.Verify(request.Context(), token)
 	if err != nil {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
-	}
-	if !validTenant(identity.Tenant) {
-		return platform.Identity{}, errReservedTenant
 	}
 	return identity, nil
 }

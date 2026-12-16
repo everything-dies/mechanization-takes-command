@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -65,9 +66,9 @@ func generateTables(directory string) error {
 	if err != nil {
 		return err
 	}
-	var groups struct{ Shared []string }
-	if decodeError := json.Unmarshal(registry, &groups); decodeError != nil {
-		return fmt.Errorf("shared.json: %w", decodeError)
+	shared, err := decodeSharedTables(registry)
+	if err != nil {
+		return err
 	}
 
 	var migrations bytes.Buffer
@@ -87,11 +88,30 @@ func generateTables(directory string) error {
 		migrations.Write(up)
 		migrations.WriteByte('\n')
 	}
-	result, err := renderTables(catalog, models, migrations.String(), groups.Shared)
+	result, err := renderTables(catalog, models, migrations.String(), shared)
 	if err != nil {
 		return err
 	}
 	return root.WriteFile("tables/zz_tables.go", result, 0o600)
+}
+
+func readSharedTables(directory string) ([]string, error) {
+	registry, err := os.ReadFile(filepath.Clean(filepath.Join(directory, "shared.json")))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return decodeSharedTables(registry)
+}
+
+func decodeSharedTables(registry []byte) ([]string, error) {
+	var groups struct{ Shared []string }
+	if err := json.Unmarshal(registry, &groups); err != nil {
+		return nil, fmt.Errorf("shared.json: %w", err)
+	}
+	return groups.Shared, nil
 }
 
 func renderTables(catalog, models []byte, migrations string, shared []string) ([]byte, error) {

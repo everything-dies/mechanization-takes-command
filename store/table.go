@@ -98,8 +98,21 @@ func readOne[Row any](ctx context.Context, transaction platform.ReadTx, query sq
 	return row, err
 }
 
+func (table Table[Row, Columns]) checkWrite(transaction platform.Tx) error {
+	if scoped, ok := transaction.(interface {
+		CheckTableWrite(string, bool) error
+	}); ok {
+		return scoped.CheckTableWrite(table.name, table.tenant)
+	}
+	return nil
+}
+
 // Put inserts, upserts or updates the row according to expected and returns its stored version.
 func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.Tx, row Row, expected int64) (Row, error) {
+	if err := table.checkWrite(transaction); err != nil {
+		var empty Row
+		return empty, err
+	}
 	columns := table.structure.Columns()
 	values := table.structure.Values(row)
 	identifier := table.identifier()
@@ -164,6 +177,9 @@ func (table Table[Row, Columns]) Delete(ctx context.Context, transaction platfor
 
 // DeleteWhere removes rows in the transaction's scope that match filter.
 func (table Table[Row, Columns]) DeleteWhere(ctx context.Context, transaction platform.Tx, filter Filter) error {
+	if err := table.checkWrite(transaction); err != nil {
+		return err
+	}
 	query := sqlbuilder.PostgreSQL.NewDeleteBuilder().DeleteFrom(table.identifier())
 	statement, arguments := query.Where(filter.render(&query.Cond)).Build()
 	rows, err := backend(transaction)

@@ -16,6 +16,8 @@ type Consumer struct {
 	Topic    string
 	Attempts int // deliveries before a message goes to the dead letter queue
 	Identify func(platform.Message) string
+	Tenant   func(platform.Message) (string, error)
+	Shared   []string
 	Handle   func(ctx context.Context, tx platform.Tx, message platform.Message) error
 	Poison   func(err error) bool
 }
@@ -36,19 +38,32 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 			message.TraceID = NewID()
 		}
 		ctx = platform.WithTrace(ctx, message.TraceID)
-		outcome, err := runtime.consume(ctx, consumer, message)
+		outcome, err := runtime.consume((featureScope{shared: consumer.Shared}).context(ctx), consumer, &message)
 		runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, 0, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
 		return err
 	}
 }
 
-func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message platform.Message) (string, error) {
+func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message *platform.Message) (string, error) {
+	if consumer.Tenant != nil {
+		tenant, err := consumer.Tenant(*message)
+		if err != nil {
+			if _, field := errors.AsType[platform.FieldError](err); field {
+				return runtime.deadLetter(ctx, *message, err)
+			}
+			if _, field := errors.AsType[*platform.FieldError](err); field {
+				return runtime.deadLetter(ctx, *message, ErrMalformed)
+			}
+			return runtime.consumerFailure(ctx, consumer, *message, err)
+		}
+		message.Tenant = tenant
+	}
 	if !validTenant(message.Tenant) {
-		return runtime.deadLetter(ctx, message, ErrNoTenant)
+		return runtime.deadLetter(ctx, *message, ErrNoTenant)
 	}
 	id := message.ID
 	if consumer.Identify != nil {
-		id = consumer.Identify(message)
+		id = consumer.Identify(*message)
 	}
 	err := runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
 		name := consumer.Topic + "/" + id
@@ -61,7 +76,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		} else if !errors.Is(err, platform.ErrNotFound) {
 			return err
 		}
-		if err := consumer.Handle(ctx, tx, message); err != nil {
+		if err := consumer.Handle(ctx, tx, *message); err != nil {
 			return err
 		}
 		_, err := tx.raw.Put(handledTable, name, true, platform.Absent)
@@ -72,11 +87,16 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		return "handled", nil
 	case errors.Is(err, errHandled):
 		return "already handled", nil
-	case (consumer.Poison != nil && consumer.Poison(err)) || message.Attempt >= max(consumer.Attempts, 1):
-		return runtime.deadLetter(ctx, message, err)
 	default:
-		return "retry", err
+		return runtime.consumerFailure(ctx, consumer, *message, err)
 	}
+}
+
+func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, message platform.Message, err error) (string, error) {
+	if (consumer.Poison != nil && consumer.Poison(err)) || message.Attempt >= max(consumer.Attempts, 1) {
+		return runtime.deadLetter(ctx, message, err)
+	}
+	return "retry", err
 }
 
 var errHandled = errors.New("already handled")

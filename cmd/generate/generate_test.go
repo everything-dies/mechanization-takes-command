@@ -32,6 +32,24 @@ func run(test *testing.T, root string) error {
 	if err := os.WriteFile(filepath.Clean(filepath.Join(root, "go.mod")), []byte("module example.com/checkout\n"), 0o600); err != nil {
 		test.Fatal(err)
 	}
+	store := filepath.Join(root, "store")
+	if err := os.MkdirAll(filepath.Clean(store), 0o750); err != nil {
+		test.Fatal(err)
+	}
+	storeRoot, err := os.OpenRoot(store)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = storeRoot.Close() }()
+	if _, statError := storeRoot.Stat("shared.json"); os.IsNotExist(statError) {
+		source, err := os.ReadFile(filepath.Clean("../../store/shared.json"))
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := storeRoot.WriteFile("shared.json", source, 0o600); err != nil {
+			test.Fatal(err)
+		}
+	}
 	return generate(filepath.Join(root, "features"), filepath.Join(root, "service"))
 }
 

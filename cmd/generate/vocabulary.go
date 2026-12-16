@@ -73,25 +73,33 @@ func poison() contract {
 		stub: "return errors.Is(err, platform.ErrRejected)"}
 }
 
+func (feature *Feature) withTenant(contracts ...contract) []contract {
+	if feature.Tenant != nil && feature.Tenant.From == "payload" {
+		return append(contracts, contract{name: "Tenant", params: []param{p("event", "Event")}, results: []string{"string", "error"}, required: true,
+			doc: "Tenant returns the city that owns the decoded event. An empty city or a FieldError sends the event to dead letters.", stub: `return "", nil`})
+	}
+	return contracts
+}
+
 // contracts returns the types and the contracts a feature needs.
 func (feature *Feature) contracts() ([]kind, []contract) {
 	switch feature.Kind {
 	case "consumer":
-		return []kind{{"Event", "Event is the body of one message."}}, []contract{
-			{name: "Identify", params: []param{p("event", "Event")}, results: []string{"string"}, required: true,
+		return []kind{{"Event", "Event is the body of one message."}}, feature.withTenant(
+			contract{name: "Identify", params: []param{p("event", "Event")}, results: []string{"string"}, required: true,
 				doc: "Identify returns the id that recognises a message delivered again, so each message is handled once.", stub: `return ""`},
-			{name: "Handle", params: []param{ctxParam, envParam, p("event", "Event")}, results: []string{"error"}, required: true,
+			contract{name: "Handle", params: []param{ctxParam, envParam, p("event", "Event")}, results: []string{"error"}, required: true,
 				doc: "Handle makes the change one message asks for, inside the transaction of the message's tenant. The message is acknowledged when the change commits.", stub: undecided},
 			poison(), transient(),
-		}
+		)
 	case "projection":
-		return []kind{{"Event", "Event is the body of one message."}, {"View", "View is the read model of one key."}}, []contract{
-			{name: "Order", params: []param{p("event", "Event")}, results: []string{"string", "int64"}, required: true,
+		return []kind{{"Event", "Event is the body of one message."}, {"View", "View is the read model of one key."}}, feature.withTenant(
+			contract{name: "Order", params: []param{p("event", "Event")}, results: []string{"string", "int64"}, required: true,
 				doc: "Order returns the key of the view the event changes, and the event's sequence for that key, from 1.", stub: `return "", 0`},
-			{name: "Project", params: []param{p("view", "View"), p("event", "Event")}, results: []string{"View", "error"}, required: true,
+			contract{name: "Project", params: []param{p("view", "View"), p("event", "Event")}, results: []string{"View", "error"}, required: true,
 				doc: "Project returns the view after one event. The build applies each event once, in order of its sequence.", stub: "return view, nil"},
 			poison(),
-		}
+		)
 	case "saga":
 		kinds := []kind{{"Input", "Input is the request: its JSON body, and its path and query parameters (tags path:\"name\" and query:\"name\")."},
 			{"State", "State is what the saga's steps know and remember. It is stored after each step."}, {"Output", "Output is the answer."}}
@@ -171,8 +179,8 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "shared"},
-	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "shared"},
-	"consumer":   {"kind", "topic", "attempts", "calls", "shared"},
-	"projection": {"kind", "topic", "attempts", "view", "shared"},
+	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared"},
+	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared"},
+	"consumer":   {"kind", "topic", "attempts", "calls", "tenant", "shared"},
+	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared"},
 }

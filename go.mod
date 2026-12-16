@@ -6,6 +6,7 @@ require (
 	github.com/huandu/go-sqlbuilder v1.47.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/jinzhu/inflection v1.0.0
+	github.com/maypok86/otter/v2 v2.4.0
 	github.com/open-feature/go-sdk v1.20.1
 	github.com/pganalyze/pg_query_go/v6 v6.2.2
 	github.com/pressly/goose/v3 v3.30.2
@@ -17,6 +18,7 @@ require (
 	github.com/twpayne/pgx-geom v1.0.0
 	go.opentelemetry.io/otel/metric v1.48.0
 	golang.org/x/oauth2 v0.38.0
+	golang.org/x/time v0.16.0
 )
 
 require (

@@ -108,7 +108,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | Field or method | What it is |
 |---|---|
 | `env.Tx` | the transaction, scoped to the tenant. See below. |
-| `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `APIKey`. `env.Caller.Has("support")` checks a role. |
+| `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.Provider`, `env.Carrier`, `env.Catalogue`, `env.Fraud`, `env.Inventory` | the other services. Every call already has its timeout, its retries and its circuit breaker. |
 | `env.NewID()` | a new id |
@@ -193,22 +193,24 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `kind` | `http` (the default), `saga`, `consumer`, or `projection`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
 | `roles` | the roles that may call. Empty: any caller with a valid token. |
-| `tenant` | declares the route's tenant source, for example `"tenant": {"from": "none"}`. |
-| `tenant.from` | `token` is the default. `none` declares regional work and requires a global role in `"roles"`. Global roles come from the identity's roles, and city permissions come from its grants. |
-| `shared` | any kind may declare the shared tables it writes, for example `"shared": ["tenants"]`. The tenants write capability is wired with tracked city setup. |
+| `tenant` | declares the tenant source, for example `"tenant": {"from": "path", "param": "city"}`. |
+| `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route uses the registered authenticated partner's city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
+| `tenant.param` | the route path parameter that carries the city when `tenant.from` is `path`. |
+| `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. The runtime refuses missing grants before opening a transaction. |
+| `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
 | `work` | `steps` (the default), `apply`, `claim` or `process`. It decides the function that does the work. |
 | `idempotent` | the request takes an `Idempotency-Key` header. Adds `Same`. |
 | `optional` | parts of the answer can be left out. Adds `Optional`. |
-| `allowance` | the rate limit of each caller: `burst` requests at once, refilled at `rate` a second. |
+| `allowance` | the rate limit for each feature, city and caller on one replica. The regional limit is the configured limit times the number of replicas. |
 | `capacity` | for `process`: how many items may wait, and how many workers do them. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
 | `resource.table` | the table holding the row. |
 | `resource.view` | the projection holding the read model. |
 | `resource.param` | the path parameter that supplies the key. |
 | `allowance.rate` | the number of requests per second that replenish the caller's allowance. |
-| `allowance.burst` | the maximum number of requests a caller can make at once. |
+| `allowance.burst` | the integer maximum number of requests a caller can make at once. An idle limiter expires after the bucket has had enough time to refill. |
 | `capacity.waiting` | the maximum number of queued work items. |
 | `capacity.workers` | the number of workers that process items. |
 | `calls.<service>.attempts` | the maximum number of call attempts. |
@@ -224,18 +226,19 @@ For each request, the build does these steps in this order:
 
 1. It reads the trace id from `X-Trace-Id`, or makes a new one. It sends the trace id back.
 2. It checks the token (401) and the roles (403).
-3. It checks the rate limit (429 with `Retry-After`).
-4. It decodes the body (400) and fills the path and query parameters.
-5. It calls **`Validate`** (400).
-6. Without a resource: it calls **`Authorize`** (403).
-7. With `process`: it gives the item to a worker, and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here.
-8. With `idempotent`: it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
-9. It opens one transaction, scoped to the caller's tenant. With a resource: it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
-10. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
-11. It commits. Then it sends the published events.
-12. With `optional`: it calls **`Optional`**.
-13. It answers with `status` and the `Output` as JSON. With a table resource, it sends the version in `ETag`.
-14. It writes one log line.
+3. It resolves the tenant and checks the required grant (403).
+4. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds).
+5. It decodes the body (400) and fills the path and query parameters.
+6. It calls **`Validate`** (400).
+7. Without a resource: it calls **`Authorize`** (403).
+8. With `process`: it gives the item to a worker, and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here.
+9. With `idempotent`: it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
+10. It opens one transaction, scoped to the resolved city or to regional work. With a resource: it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
+11. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
+12. It commits. Then it sends the published events.
+13. With `optional`: it calls **`Optional`**.
+14. It answers with `status` and the `Output` as JSON. With a table resource, it sends the version in `ETag`.
+15. It writes one log line.
 
 ### 2.3 `Validate`
 
@@ -592,22 +595,24 @@ A consumer handles the messages of one topic. The queue delivers each message **
 For each delivery, in this order:
 
 1. It takes the trace id from the message, or makes one.
-2. A message without a tenant goes to the dead letter queue at once.
-3. It decodes the body into `Event`. A body that does not decode goes to the dead letter queue at once.
-4. It calls **`Identify`**. It acknowledges and skips a message with an id that it already handled.
-5. It calls **`Handle`** in one transaction, scoped to the message's tenant. It marks the message as handled in the same transaction. A crash cannot mark it without the change.
-6. On success, it acknowledges the message.
-7. On an error that **`Poison`** names, it moves the message to the dead letter queue at once, with a safe reason. On another error, it asks for a redelivery, until `attempts`. Then the message goes to the dead letter queue. A dead letter never blocks the next messages.
-8. It writes one log line.
+2. With `envelope`, it checks the message tenant. With `payload`, it decodes `Event` first and calls **`Tenant`**. Missing and reserved tenants, malformed bodies and tenant `FieldError` results go to dead letters at once.
+3. It calls **`Identify`**. It acknowledges and skips a message with an id that it already handled.
+4. It calls **`Handle`** in one transaction, scoped to the message's tenant. It marks the message as handled in the same transaction. A crash cannot mark it without the change.
+5. On success, it acknowledges the message.
+6. On an error that **`Poison`** names, it moves the message to the dead letter queue at once, with a safe reason. On another error, it asks for a redelivery, until `attempts`. Then the message goes to the dead letter queue. A dead letter never blocks the next messages.
+7. It writes one log line.
 
 ### 4.3 The functions
 
 ```go
+func Tenant(event Event) (string, error) // required for tenant.from payload
 func Identify(event Event) string
 func Handle(ctx context.Context, env factory.Env, event Event) error
 func Poison(err error) bool      // optional
 func Transient(err error) bool   // optional
 ```
+
+**`Tenant`.** Return the city from the decoded event. Consumers and projections use this city for their transaction and log. A transient resolution failure follows the feature’s retry policy.
 
 **`Identify`.** Decide the id that recognises a message that arrives again. Use the id that the sender gives the event, not a value that changes between deliveries.
 

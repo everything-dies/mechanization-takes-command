@@ -16,10 +16,12 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -135,6 +137,10 @@ func read(path string) (*Feature, error) {
 	if err != nil {
 		return nil, err
 	}
+	fields, err := declarationFields(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	feature := &Feature{}
@@ -148,18 +154,30 @@ func read(path string) (*Feature, error) {
 	if feature.Work == "" && (feature.Kind == "http") {
 		feature.Work = "steps"
 	}
-	if problems := feature.check(); len(problems) > 0 {
+	if problems := feature.check(fields); len(problems) > 0 {
 		return nil, fmt.Errorf("%s:\n  - %s", path, strings.Join(problems, "\n  - "))
 	}
 	return feature, nil
 }
 
 // check finds every mistake in feature.json at once.
-func (feature *Feature) check() []string {
+func (feature *Feature) check(fields []string) []string {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	if !namePattern.MatchString(feature.name) {
 		add("the folder name %q must be lower case words joined by -", feature.name)
+	}
+	for _, field := range fields {
+		switch {
+		case !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
+			if (feature.Kind == "http" || feature.Kind == "saga") && slices.Contains([]string{"topic", "view", "attempts"}, field) {
+				add("field %q does not apply to kind %q: topic, view and attempts are for consumers and projections", field, feature.Kind)
+			} else {
+				add("field %q does not apply to kind %q", field, feature.Kind)
+			}
+		case field == "capacity" && feature.Work != "process":
+			add("field %q only applies to work %q", field, "process")
+		}
 	}
 	params := map[string]bool{}
 	switch feature.Kind {
@@ -172,18 +190,12 @@ func (feature *Feature) check() []string {
 				params[each[1]] = true
 			}
 		}
-		if feature.Topic != "" || feature.View != "" || feature.Attempts != 0 {
-			add("topic, view and attempts are for consumers and projections")
-		}
 	case "consumer", "projection":
 		if feature.Topic == "" {
 			add("a %s needs a topic", feature.Kind)
 		}
 		if feature.Kind == "projection" && feature.View == "" {
 			add("a projection needs a view: the table of its read model")
-		}
-		if feature.Route != "" || feature.Resource != nil || feature.Roles != nil || feature.Idempotent || feature.Allowance != nil {
-			add("route, resource, roles, idempotent and allowance are for HTTP features")
 		}
 	default:
 		add("kind must be http, saga, consumer or projection, not %q", feature.Kind)
@@ -206,8 +218,6 @@ func (feature *Feature) check() []string {
 		if feature.Optional && feature.Idempotent {
 			add("an idempotent feature stores its answer, so it cannot be optional")
 		}
-	} else if feature.Work != "" || feature.Capacity != nil || feature.Optional {
-		add("work, capacity and optional are for HTTP features")
 	}
 	if resource := feature.Resource; resource != nil {
 		if (resource.Table == "") == (resource.View == "") {
@@ -218,18 +228,21 @@ func (feature *Feature) check() []string {
 		}
 	}
 	if feature.Kind == "saga" {
-		if feature.Resource != nil {
-			add("a saga takes no resource")
-		}
 		if _, err := time.ParseDuration(feature.Deadline); err != nil {
 			add(`a saga needs a deadline, like "10s"`)
 		}
 		names := map[string]bool{}
+		generatedNames := map[string]string{}
 		for _, step := range feature.Steps {
 			if !namePattern.MatchString(step.Name) || names[step.Name] {
 				add("step %q needs a new lower-case name", step.Name)
 			}
 			names[step.Name] = true
+			generatedName := "Step" + pascal(step.Name)
+			if first := generatedNames[generatedName]; first != "" && first != step.Name {
+				add("steps %q and %q share generated name %q", first, step.Name, generatedName)
+			}
+			generatedNames[generatedName] = step.Name
 			if step.Calls != "" && !dependencies[step.Calls] {
 				add("step %q calls %q, which is not a dependency", step.Name, step.Calls)
 			}
@@ -244,8 +257,6 @@ func (feature *Feature) check() []string {
 		if len(feature.Steps) == 0 {
 			add("a saga needs steps")
 		}
-	} else if feature.Deadline != "" || feature.Steps != nil {
-		add("deadline and steps are for sagas")
 	}
 	for dependency, policy := range feature.Calls {
 		if !dependencies[dependency] {
@@ -273,6 +284,7 @@ type declared struct {
 	functions map[string]*ast.FuncDecl
 	types     map[string]*ast.TypeSpec
 	files     int
+	positions *token.FileSet
 }
 
 func parse(dir string) (*declared, error) {
@@ -282,26 +294,41 @@ func parse(dir string) (*declared, error) {
 		return nil, err
 	}
 	files := token.NewFileSet()
+	found.positions = files
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == "zz_generated.go" {
 			continue
 		}
-		file, err := parser.ParseFile(files, filepath.Clean(filepath.Join(dir, name)), nil, 0)
+		filename := filepath.Join(dir, name)
+		file, err := parser.ParseFile(files, filename, nil, 0)
 		if err != nil {
 			return nil, err
+		}
+		if name == "contracts.go" {
+			if err := checkContractImports(filename, file.Imports); err != nil {
+				return nil, err
+			}
 		}
 		found.files++
 		found.pkg = file.Name.Name
 		for _, decl := range file.Decls {
 			switch decl := decl.(type) {
 			case *ast.FuncDecl:
-				if decl.Recv == nil {
+				if decl.Recv == nil && decl.Name.IsExported() {
+					if previous := found.functions[decl.Name.Name]; previous != nil {
+						return nil, fmt.Errorf("%s: duplicate declaration of contract %s (first declared at %s)",
+							files.Position(decl.Pos()), decl.Name.Name, files.Position(previous.Pos()))
+					}
 					found.functions[decl.Name.Name] = decl
 				}
 			case *ast.GenDecl:
 				for _, spec := range decl.Specs {
-					if spec, ok := spec.(*ast.TypeSpec); ok {
+					if spec, ok := spec.(*ast.TypeSpec); ok && spec.Name.Name != "_" {
+						if previous := found.types[spec.Name.Name]; previous != nil {
+							return nil, fmt.Errorf("%s: duplicate declaration of type %s (first declared at %s)",
+								files.Position(spec.Pos()), spec.Name.Name, files.Position(previous.Pos()))
+						}
 						found.types[spec.Name.Name] = spec
 					}
 				}
@@ -399,12 +426,19 @@ func generate(featuresDir string, serviceDir string) error {
 	var failures []string
 	var mounted []mount
 	topics, routes := map[string]string{}, map[string]string{}
+	generatedNames := map[string]string{}
 	for _, path := range paths {
 		feature, err := read(path)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue
 		}
+		generatedName := feature.generatedName()
+		if first := generatedNames[generatedName]; first != "" {
+			failures = append(failures, fmt.Sprintf("%s: generated name %q also used by %s", path, generatedName, first))
+			continue
+		}
+		generatedNames[generatedName] = path
 		dir := filepath.Dir(path)
 		if other := routes[feature.Route]; feature.Route != "" && other != "" {
 			failures = append(failures, fmt.Sprintf("%s: %s already answers %s", path, other, feature.Route))
@@ -439,7 +473,7 @@ func build(dir string, feature *Feature) (string, error) {
 		return "", err
 	}
 	if found.files == 0 {
-		found.pkg = strings.ReplaceAll(feature.name, "-", "")
+		found.pkg = feature.generatedName()
 		if writeError := write(filepath.Join(dir, "contracts.go"), stub(found.pkg, feature, kinds, contracts)); writeError != nil {
 			return "", writeError
 		}
@@ -454,7 +488,9 @@ func build(dir string, feature *Feature) (string, error) {
 		}
 	}
 	present := map[string]bool{}
+	known := make(map[string]bool, len(contracts))
 	for _, each := range contracts {
+		known[each.name] = true
 		if found.types[each.name] != nil {
 			problems = append(problems, fmt.Sprintf("type %s has the name of the contract %s. Give the type another name.", each.name, each.name))
 			continue
@@ -468,6 +504,12 @@ func build(dir string, feature *Feature) (string, error) {
 			problems = append(problems, fmt.Sprintf("%s has the wrong signature.\n      Declare it as: %s", each.name, each.signature()))
 		default:
 			present[each.name] = true
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(found.functions)) {
+		if !known[name] {
+			problems = append(problems, fmt.Sprintf("%s: unknown contract %s; only vocabulary functions may be exported",
+				found.positions.Position(found.functions[name].Pos()), name))
 		}
 	}
 	var bounds []bound
@@ -698,6 +740,10 @@ func stub(pkg string, feature *Feature, kinds []kind, contracts []contract) stri
 	intro := fmt.Sprintf("// Package %s holds the decisions of the feature %s. The build calls them (see REFERENCE.md).\n// Fill in every function, and keep the signatures.\n", pkg, feature.name)
 	source := string(code)
 	return intro + "package " + pkg + "\n\n" + imports(source) + source
+}
+
+func (feature *Feature) generatedName() string {
+	return strings.ReplaceAll(feature.name, "-", "")
 }
 
 func pascal(name string) string {

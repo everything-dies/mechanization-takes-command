@@ -57,7 +57,7 @@ The build does these things for every feature. **Do not write them yourself:**
 4. Run the build and the tests:
 
    ```
-   go generate ./features && go build ./... && go test ./features/<your-feature>/
+   go generate . && go build ./... && go test ./features/<your-feature>/
    ```
 
 5. If the build stops, read its message. It names the function, the decision, and the exact signature to declare. Correct the function and run the build again.
@@ -75,6 +75,8 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `customer-orders` | a projection: `Order`, `Project` |
 | `list-customer-orders` | a route that reads a projection's view |
 | `place-order` | a saga: `Begin`, steps, undos, `Finish` |
+
+**Imports in `contracts.go`.** The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -171,6 +173,7 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 | Field | Meaning |
 |---|---|
+| `kind` | `http` (the default), `saga`, `consumer`, or `projection`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
 | `roles` | the roles that may call. Empty: any caller with a valid token. |
 | `status` | the status of a success. Default 200. |
@@ -181,6 +184,19 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `allowance` | the rate limit of each caller: `burst` requests at once, refilled at `rate` a second. |
 | `capacity` | for `process`: how many items may wait, and how many workers do them. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
+| `resource.table` | the table holding the row. |
+| `resource.view` | the projection holding the read model. |
+| `resource.param` | the path parameter that supplies the key. |
+| `allowance.rate` | the number of requests per second that replenish the caller's allowance. |
+| `allowance.burst` | the maximum number of requests a caller can make at once. |
+| `capacity.waiting` | the maximum number of queued work items. |
+| `capacity.workers` | the number of workers that process items. |
+| `calls.<service>.attempts` | the maximum number of call attempts. |
+| `calls.<service>.base` | the initial retry delay. |
+| `calls.<service>.max` | the maximum retry delay. |
+| `calls.<service>.timeout` | the timeout for a call attempt. |
+| `calls.<service>.failures` | the consecutive failures that open the circuit breaker. |
+| `calls.<service>.cooldown` | how long the breaker stays open before it attempts a test call. |
 
 ### 2.2 The order of the pipeline
 
@@ -460,6 +476,7 @@ A saga is a change across services: reserve the stock, authorise the payment, cr
 | Field | Meaning |
 |---|---|
 | `deadline` | one deadline for the whole saga |
+| `steps` | the steps of the saga and their dependencies. |
 | `steps[].name` | the step's name. The step `reserve` needs the functions `StepReserve` and, with `undo`, `UndoReserve`. |
 | `steps[].after` | the steps that must finish first. Steps that wait for nothing start together. |
 | `steps[].calls` | the service that the step calls. Its policy (and its breaker) applies to the step. |
@@ -611,7 +628,11 @@ A projection keeps a read model (a **view**) from the events of one topic. A rou
 {"kind": "projection", "topic": "order.events", "view": "customer-orders", "attempts": 3}
 ```
 
-`view` is the view's table. `topic` and `attempts` are as in Part 4.
+| Field | Meaning |
+|---|---|
+| `view` | the view's table. |
+
+`topic` and `attempts` are as in Part 4.
 
 ### 5.2 What the build guarantees
 

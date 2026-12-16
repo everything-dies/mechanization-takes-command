@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,20 +17,8 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 		test.Fatal(err)
 	}
 	reference := string(raw)
-	features := []*Feature{
-		{Kind: "http", Work: "steps"},
-		{Kind: "http", Work: "steps", Resource: &Resource{Table: "t", Param: "id"}, Idempotent: true},
-		{Kind: "http", Work: "steps", Optional: true},
-		{Kind: "http", Work: "steps", Optional: true, Resource: &Resource{Table: "t", Param: "id"}},
-		{Kind: "http", Work: "apply", Resource: &Resource{Table: "t", Param: "id"}},
-		{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
-		{Kind: "http", Work: "process"},
-		{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
-		{Kind: "consumer"},
-		{Kind: "projection"},
-	}
 	seen := map[string]bool{}
-	for _, feature := range features {
+	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
 		for _, each := range contracts {
 			signature := each.signature()
@@ -51,4 +41,102 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}
 	}
+}
+
+var referenceFeatures = []*Feature{
+	{Kind: "http", Work: "steps"},
+	{Kind: "http", Work: "steps", Resource: &Resource{Table: "t", Param: "id"}, Idempotent: true},
+	{Kind: "http", Work: "steps", Optional: true},
+	{Kind: "http", Work: "steps", Optional: true, Resource: &Resource{Table: "t", Param: "id"}},
+	{Kind: "http", Work: "apply", Resource: &Resource{Table: "t", Param: "id"}},
+	{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
+	{Kind: "http", Work: "process"},
+	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
+	{Kind: "consumer"},
+	{Kind: "projection"},
+}
+
+func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
+	filename := filepath.Join("..", "..", "REFERENCE.md")
+	raw, err := os.ReadFile(filepath.Clean(filename))
+	if err != nil {
+		test.Fatal(err)
+	}
+	reference := string(raw)
+	if missing := missingReferenceEntries(reference); len(missing) != 0 {
+		test.Fatalf("REFERENCE.md lacks %s", strings.Join(missing, ", "))
+	}
+	for _, fixture := range []struct{ removed, diagnostic string }{
+		{"func Order(event Event) (string, int64)", "signature func Order(event Event) (string, int64)"},
+		{"| `Input` |", "type Input"},
+		{"| `calls.<service>.timeout` |", "field calls.<service>.timeout"},
+	} {
+		test.Run(fixture.diagnostic, func(test *testing.T) {
+			lines := strings.Split(reference, "\n")
+			lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, fixture.removed) })
+			missing := missingReferenceEntries(strings.Join(lines, "\n"))
+			if !slices.Equal(missing, []string{fixture.diagnostic}) {
+				test.Errorf("REFERENCE.md lacks %v, want %q", missing, fixture.diagnostic)
+			}
+		})
+	}
+}
+
+func missingReferenceEntries(reference string) []string {
+	signatures, rows := map[string]bool{}, map[string]bool{}
+	for line := range strings.SplitSeq(reference, "\n") {
+		if strings.HasPrefix(line, "func ") {
+			signature, _, _ := strings.Cut(line, "//")
+			signatures[strings.TrimSpace(signature)] = true
+		}
+		if _, value, ok := strings.Cut(line, "| `"); ok && strings.HasPrefix(line, "| `") {
+			name, _, found := strings.Cut(value, "` |")
+			rows[name] = found
+		}
+	}
+	var missing []string
+	for _, feature := range referenceFeatures {
+		kinds, contracts := feature.contracts()
+		for _, each := range contracts {
+			if signature := each.signature(); !signatures[signature] {
+				missing = append(missing, "signature "+signature)
+			}
+		}
+		for _, each := range kinds {
+			if !rows[each.name] {
+				missing = append(missing, "type "+each.name)
+			}
+		}
+	}
+	for _, field := range declarationSettingPaths(reflect.TypeFor[Feature](), "") {
+		if !rows[field] {
+			missing = append(missing, "field "+field)
+		}
+	}
+	slices.Sort(missing)
+	return slices.Compact(missing)
+}
+
+func declarationSettingPaths(structure reflect.Type, prefix string) []string {
+	var paths []string
+	for index := range structure.NumField() {
+		field := structure.Field(index)
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		setting := prefix + name
+		paths = append(paths, setting)
+		switch field.Type.Kind() {
+		case reflect.Pointer:
+			paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".")...)
+		case reflect.Map:
+			paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".<service>.")...)
+		case reflect.Slice:
+			if field.Type.Elem().Kind() == reflect.Struct {
+				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+"[].")...)
+			}
+		}
+	}
+	return paths
 }

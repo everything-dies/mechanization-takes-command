@@ -168,3 +168,11 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	list = append(list, transient())
 	return kinds, list
 }
+
+// fieldsByKind lists the settings a declaration may supply, even when their values are empty.
+var fieldsByKind = map[string][]string{
+	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls"},
+	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls"},
+	"consumer":   {"kind", "topic", "attempts", "calls"},
+	"projection": {"kind", "topic", "attempts", "view"},
+}

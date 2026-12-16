@@ -61,3 +61,44 @@ func TestGeneratedImportsUseServiceContractsModule(test *testing.T) {
 		test.Fatalf("build generated feature and service: %v\n%s", err, output)
 	}
 }
+
+func TestContractsImportOnlyAllowedPackages(test *testing.T) {
+	const standard = "bytes, cmp, context, errors, fmt, iter, maps, math, regexp, slices, sort, strconv, strings, time, unicode, unicode/utf8"
+	const local = "platform, factory, store, tables, flags, services/..., lib/..."
+	withImports := func(paths ...string) string {
+		var imports strings.Builder
+		for _, path := range paths {
+			_, _ = fmt.Fprintf(&imports, "\nimport _ %q", path)
+		}
+		return strings.Replace(good, ")\n\n", ")"+imports.String()+"\n\n", 1)
+	}
+	for _, path := range []string{
+		"net/http", "database/sql", "os", "sync", "example.com/other/module",
+		serviceContractsModule + "/platform/memory", serviceContractsModule + "/services-other/client",
+	} {
+		test.Run(path, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "payment", spec, withImports(path))
+			expect(test, run(test, root), filepath.Join("payment", "contracts.go"),
+				fmt.Sprintf("import %q is not allowed", path), standard, serviceContractsModule, local)
+		})
+	}
+	for _, fixture := range []struct {
+		name  string
+		paths []string
+	}{
+		// The context, factory and platform imports are already in good.
+		{"allowed standard packages", []string{"bytes", "cmp", "errors", "fmt", "iter", "maps", "math", "regexp",
+			"slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8"}},
+		{"allowed module paths", []string{serviceContractsModule + "/store", serviceContractsModule + "/tables",
+			serviceContractsModule + "/flags", serviceContractsModule + "/services/customers/client", serviceContractsModule + "/lib/money"}},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "payment", spec, withImports(fixture.paths...))
+			if err := run(test, root); err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}

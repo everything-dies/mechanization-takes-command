@@ -1,11 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -81,4 +89,100 @@ func TestSelectedFolderCanBeNamedFeatures(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Feature != nil {
 		t.Fatalf("request: %+v: %v", got, err)
 	}
+}
+
+func TestSlotsMatchGeneratedStubs(test *testing.T) {
+	root := test.TempDir()
+	resource := `,"resource":{"table":"orders","param":"id"}`
+	for _, fixture := range []struct{ name, declaration string }{
+		{"steps", `{"route":"GET /steps","optional":true}`},
+		{"resource-steps", `{"route":"GET /steps/{id}","optional":true` + resource + "}"},
+		{"apply", `{"route":"PUT /apply/{id}","work":"apply","idempotent":true` + resource + "}"},
+		{"claim", `{"route":"POST /claim/{id}","work":"claim"` + resource + "}"},
+		{"process", `{"route":"POST /process","work":"process","capacity":{"waiting":1,"workers":1}}`},
+		{"consumer", `{"kind":"consumer","topic":"events"}`},
+		{"projection", `{"kind":"projection","topic":"orders","view":"orders"}`},
+		{"saga", `{"kind":"saga","route":"POST /orders","deadline":"1s","steps":[{"name":"reserve","undo":true}]}`},
+	} {
+		feature(test, root, fixture.name, fixture.declaration, "")
+	}
+	manifest, err := slotsManifest([]string{filepath.Join(root, "features")})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	for _, entry := range manifest {
+		test.Run(filepath.Base(entry.Folder), func(test *testing.T) {
+			filename := filepath.Join(entry.Folder, "contracts.go")
+			source, err := os.ReadFile(filepath.Clean(filename))
+			if err != nil {
+				test.Fatal(err)
+			}
+			if err := compareManifestStub(filename, source, entry); err != nil {
+				test.Fatal(err)
+			}
+			if entry.Kind == "saga" {
+				incomplete := bytes.Replace(source, []byte("type State struct{}"), nil, 1)
+				expect(test, compareManifestStub(filename, incomplete, entry), "contracts.go", "stub is missing type State")
+
+				incompleteManifest := entry
+				incompleteManifest.Slots = slices.DeleteFunc(slices.Clone(entry.Slots), func(slot manifestSlot) bool {
+					return slot.Name == "Finish"
+				})
+				expect(test, compareManifestStub(filename, source, incompleteManifest), "contracts.go", "unexpected stub declaration Finish")
+			}
+		})
+	}
+}
+
+func compareManifestStub(filename string, source []byte, manifest manifestFolder) error {
+	positions := token.NewFileSet()
+	parsed, err := parser.ParseFile(positions, filename, source, parser.ParseComments)
+	if err != nil {
+		return err
+	}
+	expected := make(map[string]string, len(manifest.Types)+len(manifest.Slots))
+	for _, each := range manifest.Types {
+		expected[each.Name] = fmt.Sprintf("// %s\ntype %s struct{}\n", each.Comment, each.Name)
+	}
+	for _, slot := range manifest.Slots {
+		if !slot.Optional {
+			expected[slot.Name] = fmt.Sprintf("// %s\n%s {\n%s\n}\n", slot.Comment, slot.Signature, slot.Stub)
+		}
+	}
+	for _, declaration := range parsed.Decls {
+		var name string
+		switch each := declaration.(type) {
+		case *ast.FuncDecl:
+			name = each.Name.Name
+		case *ast.GenDecl:
+			if each.Tok != token.TYPE {
+				continue
+			}
+			name = each.Specs[0].(*ast.TypeSpec).Name.Name
+		}
+		want, ok := expected[name]
+		if !ok {
+			return fmt.Errorf("%s: unexpected stub declaration %s", filename, name)
+		}
+		formatted, err := format.Source([]byte(want))
+		if err != nil {
+			return fmt.Errorf("%s: invalid manifest declaration for %s: %w", filename, name, err)
+		}
+		var actual bytes.Buffer
+		if err := format.Node(&actual, positions, declaration); err != nil {
+			return err
+		}
+		if !bytes.Equal(bytes.TrimSpace(formatted), bytes.TrimSpace(actual.Bytes())) {
+			return fmt.Errorf("%s: stub declaration %s differs from the manifest", filename, name)
+		}
+		delete(expected, name)
+	}
+	if len(expected) != 0 {
+		missing := slices.Sorted(maps.Keys(expected))[0]
+		return fmt.Errorf("%s: stub is missing %s", filename, bytes.SplitN([]byte(expected[missing]), []byte("\n"), 3)[1])
+	}
+	return nil
 }

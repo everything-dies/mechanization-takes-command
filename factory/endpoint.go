@@ -30,12 +30,15 @@ func (service *Service) route(route string, handler http.HandlerFunc) (err error
 	return nil
 }
 
-func (service *Service) consume(topic string, handler platform.Handler) error {
+func (service *Service) consume(name string, topic string, regionSwitch bool, skipMissingQueue bool, handler platform.Handler) error {
+	if topic == "" {
+		return fmt.Errorf("feature %q needs a topic", name)
+	}
 	if _, exists := service.Subscriptions[topic]; exists {
 		return fmt.Errorf("two features consume %s", topic)
 	}
 	service.Subscriptions[topic] = platform.Subscription{Topic: topic, Handler: handler}
-	return nil
+	return service.declare(featureMount{name: name, topic: topic, regionSwitch: regionSwitch, skipMissingQueue: skipMissingQueue})
 }
 
 // ---- Settings from feature.json ----------------------------------------------------------------------------------
@@ -65,18 +68,20 @@ type Capacity struct {
 // build fills the settings from feature.json and the functions from contracts.go. Exactly one of Steps, Apply,
 // Claim and Process is set.
 type Endpoint[I, R, O any] struct {
-	Name       string
-	Route      string // "POST /payments/{id}/capture"
-	Roles      []string
-	Status     int
-	Allowance  *Allowance
-	Tenant     TenantSource
-	Permission string
-	Shared     []string
-	Resource   *Source
-	Idempotent bool
-	Policies   map[string]Policy
-	Capacity   *Capacity
+	Name         string
+	Route        string // "POST /payments/{id}/capture"
+	Roles        []string
+	Status       int
+	Allowance    *Allowance
+	Tenant       TenantSource
+	Permission   string
+	Shared       []string
+	Resource     *Source
+	Idempotent   bool
+	Policies     map[string]Policy
+	Capacity     *Capacity
+	Environments []platform.Environment // nil allows every environment
+	RegionSwitch bool                   // requires the deployment switch for Name
 
 	Bind      func(input *I, request *http.Request) error // path and query parameters
 	Validate  func(input I) error
@@ -93,7 +98,7 @@ type Endpoint[I, R, O any] struct {
 // ErrStale means the caller's version is not the current one (rule 7).
 var ErrStale = Status{http.StatusPreconditionFailed, "the resource changed; read it again"}
 
-// Serve registers the endpoint.
+// Serve declares the endpoint and its start-up gates.
 func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I, R, O]) error {
 	if err := endpoint.check(); err != nil {
 		return fmt.Errorf("%s: %w", endpoint.Name, err)
@@ -111,15 +116,23 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
 			return endpoint.process(runtime, services, item)
 		})
-		service.workers = append(service.workers, workers)
 	}
-	return service.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
+	handler := func(writer http.ResponseWriter, request *http.Request) {
 		ctx := Trace(request.Context(), request)
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
 		status := endpoint.serve(ctx, runtime, services, limiter, workers, &caller, writer, request)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
-	})
+	}
+	return service.declare(featureMount{
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		mount: func(active *Service) error {
+			if workers != nil {
+				active.workers = append(active.workers, workers)
+			}
+			return active.route(endpoint.Route, handler)
+		},
+	}, endpoint.Route)
 }
 
 func (endpoint Endpoint[I, R, O]) check() error {
@@ -373,15 +386,17 @@ func Number(request *http.Request, path string, query string) (int64, error) {
 
 // SagaEndpoint is an HTTP feature that runs a saga. It always takes an Idempotency-Key (rule 28).
 type SagaEndpoint[I, S, O any] struct {
-	Name       string
-	Route      string
-	Roles      []string
-	Status     int
-	Allowance  *Allowance
-	Tenant     TenantSource
-	Permission string
-	Shared     []string
-	Deadline   time.Duration
+	Name         string
+	Route        string
+	Roles        []string
+	Status       int
+	Allowance    *Allowance
+	Tenant       TenantSource
+	Permission   string
+	Shared       []string
+	Deadline     time.Duration
+	Environments []platform.Environment // nil allows every environment
+	RegionSwitch bool                   // requires the deployment switch for Name
 
 	Bind      func(input *I, request *http.Request) error
 	Validate  func(input I) error
@@ -405,7 +420,7 @@ func SagaStep[S any](runtime *Runtime, name string, after []string, dependency s
 	return step
 }
 
-// ServeSaga registers the saga's route and the saga, so Recover finds its unfinished runs.
+// ServeSaga declares the saga's route and enables recovery when its gates pass.
 func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEndpoint[I, S, O]) error {
 	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Begin == nil || endpoint.Finish == nil {
 		return fmt.Errorf("%s: Validate, Authorize, Begin and Finish are needed", endpoint.Name)
@@ -431,13 +446,24 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	return service.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
+	handler := func(writer http.ResponseWriter, request *http.Request) {
 		ctx := Trace(request.Context(), request)
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
 		status := endpoint.serve(ctx, runtime, runner, limiter, &caller, writer, request)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
-	})
+	}
+	return service.declare(featureMount{
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		mount: func(active *Service) error {
+			return active.route(endpoint.Route, handler)
+		},
+		skip: func() {
+			runtime.mutex.Lock()
+			defer runtime.mutex.Unlock()
+			delete(runtime.sagas, endpoint.Name)
+		},
+	}, endpoint.Route)
 }
 
 type tenantContext struct{}
@@ -500,25 +526,27 @@ func DefaultPoison(err error) bool {
 
 // Subscriber is one queue consumer. E is the event in the message's body.
 type Subscriber[E any] struct {
-	Name      string
-	Topic     string
-	Attempts  int
-	Policies  map[string]Policy
-	Transient Transient
-	Identify  func(event E) string
-	Tenant    func(event E) (string, error)
-	Shared    []string
-	Handle    func(ctx context.Context, env Env, event E) error
-	Poison    func(err error) bool
+	Name             string
+	Topic            string
+	Attempts         int
+	Policies         map[string]Policy
+	Transient        Transient
+	Identify         func(event E) string
+	Tenant           func(event E) (string, error)
+	Shared           []string
+	Handle           func(ctx context.Context, env Env, event E) error
+	Poison           func(err error) bool
+	RegionSwitch     bool // requires the deployment switch for Name
+	SkipMissingQueue bool // allows starting without this topic
 }
 
-// Subscribe registers the consumer.
+// Subscribe declares the consumer and its start-up gates.
 func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[E]) error {
 	if subscriber.Identify == nil || subscriber.Handle == nil {
 		return fmt.Errorf("%s: Identify and Handle are needed", subscriber.Name)
 	}
 	services := Services{Clock: runtime.Deps.Clock}
-	return service.consume(subscriber.Topic, runtime.Handler(Consumer{
+	handler := runtime.Handler(Consumer{
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,
 		Tenant:   messageTenant(subscriber.Tenant),
@@ -538,7 +566,8 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
 		},
 		Poison: poison(subscriber.Poison),
-	}))
+	})
+	return service.consume(subscriber.Name, subscriber.Topic, subscriber.RegionSwitch, subscriber.SkipMissingQueue, handler)
 }
 
 func decodeEvent[E any](body json.RawMessage) (E, error) {
@@ -570,23 +599,25 @@ func poison(contract func(error) bool) func(error) bool {
 
 // Projection is a read model fed by a topic. E is the event, V the view.
 type Projection[E, V any] struct {
-	Name     string
-	Topic    string
-	View     string
-	Attempts int
-	Order    func(event E) (key string, sequence int64)
-	Tenant   func(event E) (string, error)
-	Shared   []string
-	Project  func(view V, event E) (V, error)
-	Poison   func(err error) bool
+	Name             string
+	Topic            string
+	View             string
+	Attempts         int
+	Order            func(event E) (key string, sequence int64)
+	Tenant           func(event E) (string, error)
+	Shared           []string
+	Project          func(view V, event E) (V, error)
+	Poison           func(err error) bool
+	RegionSwitch     bool // requires the deployment switch for Name
+	SkipMissingQueue bool // allows starting without this topic
 }
 
-// Follow registers the projection.
+// Follow declares the projection and its start-up gates.
 func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[E, V]) error {
 	if projection.Order == nil || projection.Project == nil || projection.View == "" {
 		return fmt.Errorf("%s: Order, Project and a view are needed", projection.Name)
 	}
-	return service.consume(projection.Topic, runtime.Handler(Consumer{
+	handler := runtime.Handler(Consumer{
 		Topic:    projection.Topic,
 		Attempts: projection.Attempts,
 		Tenant:   messageTenant(projection.Tenant),
@@ -617,5 +648,6 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 			})
 		},
 		Poison: poison(projection.Poison),
-	}))
+	})
+	return service.consume(projection.Name, projection.Topic, projection.RegionSwitch, projection.SkipMissingQueue, handler)
 }

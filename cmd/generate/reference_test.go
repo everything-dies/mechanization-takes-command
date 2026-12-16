@@ -78,6 +78,9 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `permission` |", "field permission"},
 		{"func Tenant(event Event) (string, error)", "signature func Tenant(event Event) (string, error)"},
 		{"| `shared` |", "field shared"},
+		{"| `environments` |", "field environments"},
+		{"| `regionSwitch` |", "field regionSwitch"},
+		{"| `skipMissingQueue` |", "field skipMissingQueue"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {
 			lines := strings.Split(reference, "\n")

@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -14,6 +15,18 @@ import (
 
 // TestMain releases the shared PostgreSQL fixture after the factory tests.
 func TestMain(tests *testing.M) { storetest.Run(tests) }
+
+func startTestService(test *testing.T, service Service) {
+	test.Helper()
+	if err := service.Start(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		if err := service.Stop(context.WithoutCancel(test.Context())); err != nil {
+			test.Error(err)
+		}
+	})
+}
 
 func newPostgresStore(test *testing.T) *postgres.Store {
 	test.Helper()

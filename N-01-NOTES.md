@@ -28,7 +28,7 @@
 
 ## Choices for the surface
 
-- Put `Environment` on `Deployment` and use `Deployment.Intervals` to map configuration names to durations. `Dependencies.Config` supplies the regional switches for the same deployment.
+- Keep the region on `Deployment.Region` and remove `Region()` from `RegionConfig` (M0-10). `Dependencies.Config` supplies the switches for that deployment. `Deployment` also holds `Environment` and the named `Intervals`.
 - Embed `QueueInspector` in `Queue` so start-up can check the same queue that delivers messages.
 - Use `platform/fake.Queue` for the ported consumer tests' outside broker and dead letters. The PostgreSQL store owns the consumer writes and deduplication records, and the saga tests read staged events from the committed outbox.
 - Represent isolation levels with readable strings. A zero value selects read committed. Use `"*"` for `EveryTenant` as in part 3's example policy and reserve it for regional reads.
@@ -37,11 +37,11 @@
 - Use `FileInfo` in `Publication.Object`. The dataset configuration identifies its bucket.
 - Pass `SaveOptions` after `FileInfo`. A supplied `FileInfo.Checksum` is the expected hex SHA-256. A successful save returns the checksum it computed.
 - Represent status results with `json.RawMessage`. Omit absent timestamps, error and result while always emitting `acceptedAt`.
-- Expose the service mux as `Service.HTTP`. The existing mount API still registers on the internal mux. Carry recovery through `Start` and use the host's context to bound draining of the existing background workers.
+- Expose the active mux through `Service.HTTP` after the start-up checks succeed. Carry recovery through `Start` and use the host's context to bound draining of background workers.
 - Keep the clock on `Services` for current contracts. Use the same `platform.Files` interface for the future scoped file handle on `Env`. `ReadEnv` gives a snapshot only its transaction, opened read-only by the runtime. `Flags` is a read interface with three distinct string key types.
 - Keep `Env.Tx` on `platform.Tx` and remove its raw SQL accessor (M0-04). Generated table handles will use the store's internal relational surface. `ReadEnv.Tx` uses `platform.ReadTx`, which exposes `Get` and `Scan` (M0-05). PostgreSQL enforces read-only access for transactions opened with `ReadOnly` or `EveryTenant`.
 - On start, the PostgreSQL store checks backend affinity while a second connection holds a transaction. The connection must be direct or use a pooler in session mode (D-42).
 - Use an empty, concrete `store.Filter` as the typed signature placeholder. D-12 assigns sweep enumeration and row locking to generated table handles.
 - Reject named outside-service calls during generation until the M3 service catalogue exists. This keeps validation closed with an empty catalogue.
 
-N-01 declares the adapter boundaries. The copied runtime passes tenant scope through `TxOptions`, verifies tokens through `Tokens.Verify`, and runs existing saga recovery and worker startup through `Start`. The later milestones supply deployment gates, adapter checks, the durable outbox and the other capability implementations.
+N-01 declares the adapter boundaries. The runtime passes tenant scope through `TxOptions`, verifies tokens through `Tokens.Verify`, and runs deployment gates, saga recovery and worker startup through `Start`. The later milestones supply the other capability implementations.

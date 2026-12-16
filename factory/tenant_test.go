@@ -78,6 +78,7 @@ func TestPathTenantAndPermissionBeforeStore(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	for _, fixture := range []struct {
 		method, city, token string
 		status, accesses    int
@@ -163,6 +164,7 @@ func TestRegionalTenantRequiresRoleAndDeclaredSharedWrites(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	for _, fixture := range []struct {
 		path, token string
 		status      int
@@ -180,7 +182,7 @@ func TestRegionalTenantRequiresRoleAndDeclaredSharedWrites(test *testing.T) {
 
 func TestPayloadTenantScopesConsumerAndDeadLettersInvalidTenants(test *testing.T) {
 	type event struct{ ID, City string }
-	logger, queue := &fake.Logger{}, &fake.Queue{}
+	logger, queue := &fake.Logger{}, &fake.Queue{Topics: map[string]bool{"imports": true}}
 	database := &tenantCountingStore{Store: newPostgresStore(test)}
 	dependencies := platform.Dependencies{Store: database, Logger: logger, Queue: queue, Clock: fake.NewClock()}
 	resolutions := 0
@@ -209,6 +211,7 @@ func TestPayloadTenantScopesConsumerAndDeadLettersInvalidTenants(test *testing.T
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	handler := service.Subscriptions["imports"].Handler
 	var city string
 	for _, envelope := range []string{"", "porto"} {
@@ -263,6 +266,7 @@ func TestSagaTenantChecksGrantsAndRecoversRegionalWork(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	for _, fixture := range []struct {
 		path   string
 		status int
@@ -300,7 +304,9 @@ func TestSagaTenantChecksGrantsAndRecoversRegionalWork(test *testing.T) {
 func TestProjectionPayloadTenantOverridesEnvelope(test *testing.T) {
 	type event struct{ City string }
 	database := newPostgresStore(test)
-	dependencies := platform.Dependencies{Store: database, Queue: &fake.Queue{}, Logger: &fake.Logger{}, Clock: fake.NewClock()}
+	dependencies := platform.Dependencies{
+		Store: database, Queue: &fake.Queue{Topics: map[string]bool{"events": true}}, Logger: &fake.Logger{}, Clock: fake.NewClock(),
+	}
 	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
 		return Follow(runtime, service, Projection[event, string]{
 			Name: "summary", Topic: "events", View: "summary",
@@ -312,6 +318,7 @@ func TestProjectionPayloadTenantOverridesEnvelope(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	message := platform.Message{Tenant: "porto", Body: json.RawMessage(`{"City":"lisbon"}`), Attempt: 1}
 	if err := service.Subscriptions["events"].Handler(test.Context(), message); err != nil {
 		test.Fatal(err)

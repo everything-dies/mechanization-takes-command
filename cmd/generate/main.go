@@ -73,25 +73,28 @@ func main() {
 
 // Feature is one feature.json.
 type Feature struct {
-	Kind       string            `json:"kind"`  // http (the default), saga, consumer, projection
-	Route      string            `json:"route"` // "POST /payments/{id}/capture"
-	Roles      []string          `json:"roles"`
-	Status     int               `json:"status"`
-	Resource   *Resource         `json:"resource"`
-	Work       string            `json:"work"` // steps (the default), apply, claim, process
-	Idempotent bool              `json:"idempotent"`
-	Optional   bool              `json:"optional"`
-	Allowance  *Allowance        `json:"allowance"`
-	Capacity   *Capacity         `json:"capacity"`
-	Calls      map[string]Policy `json:"calls"`
-	Deadline   string            `json:"deadline"`
-	Steps      []SagaStep        `json:"steps"`
-	Topic      string            `json:"topic"`
-	Attempts   int               `json:"attempts"`
-	View       string            `json:"view"`
-	Tenant     *TenantSource     `json:"tenant"`
-	Shared     []string          `json:"shared"`
-	Permission string            `json:"permission"`
+	Kind             string            `json:"kind"`  // http (the default), saga, consumer, projection
+	Route            string            `json:"route"` // "POST /payments/{id}/capture"
+	Roles            []string          `json:"roles"`
+	Status           int               `json:"status"`
+	Resource         *Resource         `json:"resource"`
+	Work             string            `json:"work"` // steps (the default), apply, claim, process
+	Idempotent       bool              `json:"idempotent"`
+	Optional         bool              `json:"optional"`
+	Allowance        *Allowance        `json:"allowance"`
+	Capacity         *Capacity         `json:"capacity"`
+	Calls            map[string]Policy `json:"calls"`
+	Deadline         string            `json:"deadline"`
+	Steps            []SagaStep        `json:"steps"`
+	Topic            string            `json:"topic"`
+	Attempts         int               `json:"attempts"`
+	View             string            `json:"view"`
+	Tenant           *TenantSource     `json:"tenant"`
+	Shared           []string          `json:"shared"`
+	Permission       string            `json:"permission"`
+	Environments     []string          `json:"environments"`     // environments where the route can run
+	RegionSwitch     bool              `json:"regionSwitch"`     // requires a regional feature switch
+	SkipMissingQueue bool              `json:"skipMissingQueue"` // makes the topic optional at start-up
 
 	name string // the folder
 }
@@ -195,6 +198,16 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("field %q only applies to work %q", field, "process")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
+		}
+	}
+	if feature.Environments != nil && len(feature.Environments) == 0 {
+		add("environments must list at least one environment")
+	}
+	for _, environment := range feature.Environments {
+		switch environment {
+		case "local", "test", "staging", "prod":
+		default:
+			add("unknown environment %q", environment)
 		}
 	}
 	shared := map[string]bool{}
@@ -682,7 +695,7 @@ func policies(calls map[string]Policy) string {
 	return string(append(text, "},\n"...))
 }
 
-func strings_(list []string) string {
+func stringList(list []string, element string) string {
 	if list == nil {
 		return "nil"
 	}
@@ -690,7 +703,7 @@ func strings_(list []string) string {
 	for index, each := range list {
 		quoted[index] = fmt.Sprintf("%q", each)
 	}
-	return "[]string{" + strings.Join(quoted, ", ") + "}"
+	return "[]" + element + "{" + strings.Join(quoted, ", ") + "}"
 }
 
 func bind(bounds []bound) string {
@@ -710,7 +723,10 @@ func bind(bounds []bound) string {
 }
 
 func common(feature *Feature) string {
-	text := fmt.Sprintf("Name: %q,\nRoute: %q,\nRoles: %s,\n", feature.name, feature.Route, strings_(feature.Roles))
+	text := fmt.Sprintf("Name: %q,\nRoute: %q,\nRoles: %s,\n", feature.name, feature.Route, stringList(feature.Roles, "string"))
+	if feature.Environments != nil {
+		text += "Environments: " + stringList(feature.Environments, "platform.Environment") + ",\n"
+	}
 	if feature.Status != 0 {
 		text += fmt.Sprintf("Status: %d,\n", feature.Status)
 	}
@@ -728,9 +744,15 @@ func common(feature *Feature) string {
 
 // wiring is the feature's zz_generated.go: the settings of feature.json and the contracts, handed to the runtime.
 func wiring(pkg string, feature *Feature, present map[string]bool, bounds []bound) string {
-	var body, shared string
+	var body, settings string
 	if len(feature.Shared) != 0 {
-		shared = "Shared: " + strings_(feature.Shared) + ",\n"
+		settings = "Shared: " + stringList(feature.Shared, "string") + ",\n"
+	}
+	if feature.RegionSwitch {
+		settings += "RegionSwitch: true,\n"
+	}
+	if feature.SkipMissingQueue {
+		settings += "SkipMissingQueue: true,\n"
 	}
 	optional := func(name string) string {
 		if present[name] {
@@ -741,10 +763,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	switch feature.Kind {
 	case "consumer":
 		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%sIdentify: Identify,\nHandle: Handle,\n%s%s})\n",
-			feature.name, feature.Topic, max(feature.Attempts, 1), shared, optional("Tenant"), policies(feature.Calls), optional("Poison"), optional("Transient"))
+			feature.name, feature.Topic, max(feature.Attempts, 1), settings, optional("Tenant"), policies(feature.Calls), optional("Poison"), optional("Transient"))
 	case "projection":
 		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\n%s%sOrder: Order,\nProject: Project,\n%s})\n",
-			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), shared, optional("Tenant"), optional("Poison"))
+			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), settings, optional("Tenant"), optional("Poison"))
 	case "saga":
 		transient := "nil"
 		if present["Transient"] {
@@ -760,14 +782,14 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			if dependency == "" {
 				dependency = feature.name + "/" + step.Name // a step that calls no service gets its own breaker
 			}
-			steps = fmt.Appendf(steps, "factory.SagaStep(runtime, %q, %s, %q, policies, %s, %s, %s),\n", step.Name, strings_(step.After), dependency, transient, "Step"+pascal(step.Name), undo)
+			steps = fmt.Appendf(steps, "factory.SagaStep(runtime, %q, %s, %q, policies, %s, %s, %s),\n", step.Name, stringList(step.After, "string"), dependency, transient, "Step"+pascal(step.Name), undo)
 		}
 		calls := strings.TrimSuffix(strings.TrimPrefix(policies(feature.Calls), "Policies: "), ",\n")
 		if calls == "" {
 			calls = "map[string]factory.Policy{}"
 		}
 		body = fmt.Sprintf("policies := %s\nreturn factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{\n%sDeadline: %s,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nSteps: []factory.Step[State]{\n%s},\nFinish: Finish,\n})\n",
-			calls, common(feature)+shared, duration(feature.Deadline), bind(bounds), steps)
+			calls, common(feature)+settings, duration(feature.Deadline), bind(bounds), steps)
 	default:
 		resource, output := "struct{}", "Output"
 		if feature.Resource != nil {
@@ -776,7 +798,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.Work == "process" {
 			output = "struct{}"
 		}
-		text := common(feature) + shared
+		text := common(feature) + settings
 		if source := feature.Resource; source != nil {
 			if source.Table != "" {
 				text += fmt.Sprintf("Resource: &factory.Source{Table: %q, Param: %q},\n", source.Table, source.Param)

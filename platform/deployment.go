@@ -33,9 +33,8 @@ const (
 	EnvProd Environment = "prod"
 )
 
-// RegionConfig provides the deployment region and its feature switches.
+// RegionConfig provides the feature switches for the deployment.
 type RegionConfig interface {
-	Region() string
 	FeatureEnabled(feature string) bool
 }
 

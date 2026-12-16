@@ -7,7 +7,7 @@ import (
 
 // Dependencies is the shared platform surface for every service feature.
 type Dependencies struct {
-	Deployment    Deployment
+	Deployment
 	Config        RegionConfig
 	Clock         Clock
 	Store         Store

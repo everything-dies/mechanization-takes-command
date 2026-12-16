@@ -285,6 +285,7 @@ func TestSagaEndpointPreservesJSONAnswerBytesOnReplay(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
+	startTestService(test, service)
 	const expected = `{"text":"\u003c\u003e\u0026\u2028\u2029","number":1e+02}` + "\n"
 	for range 2 {
 		request := httptest.NewRequestWithContext(test.Context(), http.MethodPost, "/answer", nil)

@@ -31,7 +31,7 @@ func TestAReservedTenantNeverReachesAnAuthor(test *testing.T) {
 	for _, scope := range []struct{ name, tenant string }{{"empty", ""}, {"regional", platform.EveryTenant}} {
 		test.Run(scope.name, func(test *testing.T) {
 			database := &isolationStore{}
-			queue := &fake.Queue{}
+			queue := &fake.Queue{Topics: map[string]bool{"consume": true, "project": true}}
 			caller := platform.Identity{Tenant: scope.tenant}
 			dependencies := platform.Dependencies{
 				Store: database, Queue: queue, Logger: &fake.Logger{}, Clock: fake.NewClock(),
@@ -84,6 +84,10 @@ func TestAReservedTenantNeverReachesAnAuthor(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
+			// Start recovers sagas against PostgreSQL before the sentinel observes request transactions.
+			runtime.Deps.Store = newPostgresStore(test)
+			startTestService(test, instance)
+			runtime.Deps.Store = database
 			runner, err := Register(runtime, Saga[struct{}]{
 				Name: "direct", Deadline: time.Minute, Steps: steps,
 				Finish: func(context.Context, platform.Tx, string, struct{}) (int, any, error) {

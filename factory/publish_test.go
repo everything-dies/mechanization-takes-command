@@ -39,6 +39,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 				Store: publishFailureStore{store, map[string]error{"first": firstFailure, "second": secondFailure}},
 				Clock: fake.NewClock(), Logger: &fake.Logger{},
 				Tokens: fake.Tokens{"member": {Tenant: "acme"}},
+				Queue:  &fake.Queue{Topics: map[string]bool{"consume": true}},
 			}
 			work := func(env Env) error {
 				if _, err := env.Tx.Put("business", "write", true, platform.Absent); err != nil {
@@ -105,6 +106,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 			if err != nil {
 				test.Fatal(err)
 			}
+			startTestService(test, instance)
 			switch scenario.path {
 			case "background":
 				endpoint := Endpoint[struct{}, struct{}, struct{}]{
@@ -166,6 +168,9 @@ type publishFailureStore struct {
 }
 
 func (store publishFailureStore) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	if options.ReadOnly {
+		return store.Store.Transaction(ctx, options, work)
+	}
 	return store.Store.Transaction(ctx, options, func(tx platform.Tx) error {
 		return work(publishFailureTransaction{tx, store.failures})
 	})

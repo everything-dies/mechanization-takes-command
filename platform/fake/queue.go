@@ -17,12 +17,15 @@ type DeadLetter struct {
 
 // Queue records dead letters sent to the outside broker.
 type Queue struct {
-	mutex sync.Mutex
-	dead  []DeadLetter
+	Topics map[string]bool // topics provisioned in the test broker
+	mutex  sync.Mutex
+	dead   []DeadLetter
 }
 
-// Exists reports that the test broker has no provisioned topics.
-func (*Queue) Exists(context.Context, string) (bool, error) { return false, nil }
+// Exists reports whether the topic was provisioned in the test broker.
+func (queue *Queue) Exists(_ context.Context, topic string) (bool, error) {
+	return queue.Topics[topic], nil
+}
 
 // Publish rejects delivery, which is outside the dead-letter fixture.
 func (*Queue) Publish(context.Context, string, platform.Message) error {

@@ -489,6 +489,9 @@ func (runtime *Runtime) Recover(ctx context.Context) error {
 		runtime.mutex.Lock()
 		saga := runtime.sagas[name]
 		runtime.mutex.Unlock()
+		if saga == nil {
+			continue
+		}
 		if err := saga.recover(ctx); err != nil {
 			errs = append(errs, err)
 		}

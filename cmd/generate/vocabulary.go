@@ -179,8 +179,8 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared"},
-	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared"},
-	"consumer":   {"kind", "topic", "attempts", "calls", "tenant", "shared"},
-	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared"},
+	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
+	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
+	"consumer":   {"kind", "topic", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
+	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 }

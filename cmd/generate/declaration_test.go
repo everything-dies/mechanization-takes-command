@@ -2,8 +2,42 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// TestGatingDeclarations checks the gate vocabulary and the generated runtime settings.
+func TestGatingDeclarations(test *testing.T) {
+	for _, scenario := range []struct {
+		name, declaration, expected, problem string
+	}{
+		{"HTTP environments", `{"route":"GET /seed","environments":["local","test"],"regionSwitch":true}`, `Environments: []platform.Environment{"local", "test"}`, ""},
+		{"saga switch", `{"kind":"saga","route":"POST /orders","deadline":"1s","steps":[{"name":"ship"}],"regionSwitch":true}`, "RegionSwitch: true", ""},
+		{"optional consumer", `{"kind":"consumer","topic":"events","skipMissingQueue":true}`, "SkipMissingQueue: true", ""},
+		{"optional projection", `{"kind":"projection","topic":"events","view":"orders","skipMissingQueue":true}`, "SkipMissingQueue: true", ""},
+		{"unknown environment", `{"route":"GET /seed","environments":["testing"]}`, "", `unknown environment "testing"`},
+		{"empty environments", `{"route":"GET /seed","environments":[]}`, "", "environments must list at least one environment"},
+		{"queue switch on HTTP", `{"route":"GET /seed","skipMissingQueue":true}`, "", `field "skipMissingQueue" does not apply to kind "http"`},
+		{"environments on a consumer", `{"kind":"consumer","topic":"events","environments":["test"]}`, "", `field "environments" does not apply to kind "consumer"`},
+		{"push with optional queue", `{"kind":"consumer","topic":"events","ingress":{"kind":"push"},"skipMissingQueue":true}`, "", `unknown field "ingress"`},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "gated", scenario.declaration, "")
+			declaration, err := read(filepath.Join(root, "features", "gated", "feature.json"), nil)
+			if scenario.problem != "" {
+				expect(test, err, scenario.problem)
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+			if generated := wiring("gated", declaration, nil, nil); !strings.Contains(generated, scenario.expected) {
+				test.Fatalf("generated declaration lacks %q:\n%s", scenario.expected, generated)
+			}
+		})
+	}
+}
 
 // TestTenantAndSharedDeclarations checks the regional scope and shared table vocabulary.
 func TestTenantAndSharedDeclarations(test *testing.T) {

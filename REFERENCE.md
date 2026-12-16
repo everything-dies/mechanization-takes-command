@@ -198,6 +198,8 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `tenant.param` | the route path parameter that carries the city when `tenant.from` is `path`. |
 | `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. The runtime refuses missing grants before opening a transaction. |
 | `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
+| `environments` | limits HTTP features and sagas to a nonempty list drawn from `local`, `test`, `staging` and `prod`, for example `"environments": ["local", "test"]`. Omit to allow every environment. An empty deployment environment means `prod`. |
+| `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
 | `work` | `steps` (the default), `apply`, `claim` or `process`. It decides the function that does the work. |
@@ -221,6 +223,8 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `calls.<service>.cooldown` | how long the breaker stays open before it attempts a test call. |
 
 ### 2.2 The order of the pipeline
+
+`Start` evaluates the environment and region gates before publishing routes. A skipped feature has no route, including any associated status route. Each skipped feature logs `feature.skipped` with its name, region, environment and reason.
 
 For each request, the build does these steps in this order:
 
@@ -589,6 +593,7 @@ A consumer handles the messages of one topic. The queue delivers each message **
 | `topic` | the topic. One consumer for each topic. |
 | `attempts` | the deliveries before a message that keeps failing goes to the dead letter queue |
 | `calls` | the policy of each service, as in Part 2 |
+| `skipMissingQueue` | for consumers and projections, set `"skipMissingQueue": true` to skip a missing topic at start-up. A missing required topic or a broker inspection error fails `Start`. |
 
 ### 4.2 What the build guarantees
 

@@ -5,21 +5,24 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Service exposes the HTTP handler and pull subscriptions for a host to serve after Start.
 type Service struct {
-	HTTP          http.Handler
+	HTTP http.Handler
+	// Subscriptions lists declared consumers at Build and enabled consumers after Start.
 	Subscriptions map[string]platform.Subscription
 	// Start runs the start-up checks and starts background work. The host can serve when it returns nil.
 	Start func(context.Context) error
 	// Stop closes background admission and waits for accepted work within the context.
 	Stop func(context.Context) error
 
-	mux     *http.ServeMux
-	workers []serviceWorkers
+	mux      *http.ServeMux
+	workers  []serviceWorkers
+	features []featureMount
 }
 
 type serviceWorkers interface {
@@ -28,15 +31,22 @@ type serviceWorkers interface {
 	wait()
 }
 
-// Mount adds one generated feature to a service.
+// Mount declares one generated feature for a service.
 type Mount func(runtime *Runtime, service *Service) error
 
-// Build mounts features on one runtime without doing I/O or starting workers.
+// Build validates feature declarations without doing I/O or publishing routes.
 func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 	runtime := New(deps)
-	mux := http.NewServeMux()
+	var published atomic.Pointer[http.ServeMux]
 	service := Service{
-		HTTP: mux, mux: mux,
+		HTTP: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if mux := published.Load(); mux != nil {
+				mux.ServeHTTP(writer, request)
+				return
+			}
+			http.NotFound(writer, request)
+		}),
+		mux:           http.NewServeMux(),
 		Subscriptions: map[string]platform.Subscription{},
 	}
 	for _, mount := range mounts {
@@ -44,6 +54,7 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 			return Service{}, err
 		}
 	}
+	service.mux = nil
 	var mutex sync.Mutex
 	var starting sync.WaitGroup
 	var cancelStart context.CancelFunc
@@ -73,9 +84,13 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		}()
 
 		if store, ok := deps.Store.(interface{ CheckSessionMode(context.Context) error }); ok {
-			if err := store.CheckSessionMode(startContext); err != nil {
-				return err
+			if sessionError := store.CheckSessionMode(startContext); sessionError != nil {
+				return sessionError
 			}
+		}
+		active, skippedTopics, err := activateFeatures(startContext, deps, service.features)
+		if err != nil {
+			return err
 		}
 		if err := runtime.Recover(startContext); err != nil {
 			return err
@@ -97,9 +112,14 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		if err := startContext.Err(); err != nil {
 			return err
 		}
+		service.workers = append(service.workers, active.workers...)
 		for _, workers := range service.workers {
 			workers.start()
 		}
+		for _, topic := range skippedTopics {
+			delete(service.Subscriptions, topic)
+		}
+		published.Store(active.mux)
 		return nil
 	}
 	service.Stop = func(ctx context.Context) error {

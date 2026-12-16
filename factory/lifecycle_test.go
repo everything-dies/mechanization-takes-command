@@ -161,6 +161,7 @@ func buildLifecycleService(test *testing.T, dependencies platform.Dependencies, 
 	test.Helper()
 	dependencies.Logger = &fake.Logger{}
 	dependencies.Tokens = fake.Tokens{"member": {Tenant: "acme"}}
+	dependencies.Queue = &fake.Queue{Topics: map[string]bool{"events": true}}
 	instance, err := factory.Build(dependencies, func(runtime *factory.Runtime, instance *factory.Service) error {
 		_, err := factory.Register(runtime, factory.Saga[struct{}]{
 			Name: "recoverable", Deadline: time.Second,

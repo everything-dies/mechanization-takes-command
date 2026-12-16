@@ -13,11 +13,19 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-func (service *Service) route(route string, handler http.HandlerFunc) error {
-	if service.routes[route] {
-		return fmt.Errorf("two features answer %s", route)
-	}
-	service.routes[route] = true
+func (service *Service) route(route string, handler http.HandlerFunc) (err error) {
+	// ServeMux reports both invalid patterns and conflicts by panicking during registration.
+	defer func() {
+		switch failure := recover().(type) {
+		case nil:
+		case error:
+			err = fmt.Errorf("route %q: %w", route, failure)
+		case string:
+			err = fmt.Errorf("route %q: %s", route, failure)
+		default:
+			panic(failure)
+		}
+	}()
 	service.mux.HandleFunc(route, handler)
 	return nil
 }

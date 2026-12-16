@@ -110,7 +110,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.Provider`, `env.Carrier`, `env.Catalogue`, `env.Fraud`, `env.Inventory` | the other services. Every call already has its timeout, its retries and its circuit breaker. |
 | `env.NewID()` | a new id |
-| `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. A failed enqueue returns an error and forces a rollback. |
+| `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. An encoding or enqueue error forces a rollback even when the contract ignores the error. |
 
 **`factory.Services`** holds the clock and the five services, without the transaction. `Optional` and the saga's steps get it.
 

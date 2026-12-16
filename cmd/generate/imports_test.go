@@ -29,7 +29,7 @@ func TestGeneratedImportsUseServiceContractsModule(test *testing.T) {
 	feature(test, root, "show-payment", spec, "")
 
 	const generatorPackage = serviceContracts + "/cmd/generate"
-	generator := exec.CommandContext(test.Context(), "go", "run", generatorPackage)
+	generator := exec.CommandContext(test.Context(), "go", "run", "-mod=mod", generatorPackage)
 	generator.Dir = root
 	if output, err := generator.CombinedOutput(); err != nil {
 		test.Fatalf("generate: %v\n%s", err, output)
@@ -55,7 +55,7 @@ func TestGeneratedImportsUseServiceContractsModule(test *testing.T) {
 		}
 	}
 
-	build := exec.CommandContext(test.Context(), "go", "build", "./features/...", "./service")
+	build := exec.CommandContext(test.Context(), "go", "build", "-mod=mod", "./features/...", "./service")
 	build.Dir = root
 	if output, err := build.CombinedOutput(); err != nil {
 		test.Fatalf("build generated feature and service: %v\n%s", err, output)

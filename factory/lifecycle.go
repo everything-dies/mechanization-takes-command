@@ -13,13 +13,12 @@ import (
 type Service struct {
 	HTTP          http.Handler
 	Subscriptions map[string]platform.Subscription
-	// Start runs the start-up checks and starts background work.
+	// Start runs the start-up checks and starts background work. The host can serve when it returns nil.
 	Start func(context.Context) error
 	// Stop closes background admission and waits for accepted work within the context.
 	Stop func(context.Context) error
 
 	mux     *http.ServeMux
-	routes  map[string]bool
 	workers []serviceWorkers
 }
 
@@ -39,7 +38,6 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 	service := Service{
 		HTTP: mux, mux: mux,
 		Subscriptions: map[string]platform.Subscription{},
-		routes:        map[string]bool{},
 	}
 	for _, mount := range mounts {
 		if err := mount(runtime, &service); err != nil {
@@ -49,9 +47,10 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 	var mutex sync.Mutex
 	var starting sync.WaitGroup
 	var cancelStart context.CancelFunc
-	var stopped bool
+	var stopped, jobsAttempted bool
+	var stopError error
 	drained := make(chan struct{})
-	service.Start = func(ctx context.Context) error {
+	service.Start = func(ctx context.Context) (err error) {
 		mutex.Lock()
 		if cancelStart != nil || stopped {
 			mutex.Unlock()
@@ -61,8 +60,17 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		cancelStart = cancel
 		starting.Add(1)
 		mutex.Unlock()
-		defer starting.Done()
-		defer cancel()
+		defer func() {
+			if err != nil {
+				cancel()
+			}
+			starting.Done()
+			if err != nil {
+				if cleanupError := service.Stop(context.WithoutCancel(ctx)); cleanupError != nil {
+					err = errors.Join(err, cleanupError)
+				}
+			}
+		}()
 
 		if store, ok := deps.Store.(interface{ CheckSessionMode(context.Context) error }); ok {
 			if err := store.CheckSessionMode(startContext); err != nil {
@@ -72,12 +80,21 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		if err := runtime.Recover(startContext); err != nil {
 			return err
 		}
+		if err := startContext.Err(); err != nil {
+			return err
+		}
+		if deps.Jobs != nil {
+			jobsAttempted = true
+			if err := deps.Jobs.Start(startContext); err != nil {
+				return err
+			}
+		}
 		mutex.Lock()
 		defer mutex.Unlock()
 		if stopped {
 			return errors.New("the service has stopped")
 		}
-		if err := ctx.Err(); err != nil {
+		if err := startContext.Err(); err != nil {
 			return err
 		}
 		for _, workers := range service.workers {
@@ -97,6 +114,9 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 			}
 			go func() {
 				starting.Wait()
+				if jobsAttempted {
+					stopError = deps.Jobs.Stop(context.WithoutCancel(ctx))
+				}
 				for _, workers := range service.workers {
 					workers.wait()
 				}
@@ -106,7 +126,12 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		mutex.Unlock()
 		select {
 		case <-drained:
-			return nil
+			return stopError
+		default:
+		}
+		select {
+		case <-drained:
+			return stopError
 		case <-ctx.Done():
 			return ctx.Err()
 		}

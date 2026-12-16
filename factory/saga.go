@@ -71,7 +71,8 @@ type sagaRecord struct {
 	Done          []string                   `json:"done"`   // in the order the steps finished
 	Undone        []string                   `json:"undone"` // in the order the undos finished
 	AnswerStatus  int                        `json:"answerStatus,omitempty"`
-	Answer        json.RawMessage            `json:"answer,omitempty"`
+	Answer        json.RawMessage            `json:"answer,omitempty"`     // records written before AnswerJSON
+	AnswerJSON    string                     `json:"answerJSON,omitempty"` // a string preserves the exact bytes in jsonb
 	FailureStatus int                        `json:"failureStatus,omitempty"`
 	Failure       string                     `json:"failure,omitempty"` // safe to show (rule 20)
 }
@@ -251,6 +252,9 @@ func (runner *Runner[S]) drive(ctx context.Context, record *sagaRecord) (int, js
 	}
 	switch record.Status {
 	case sagaCompleted:
+		if record.AnswerJSON != "" {
+			return record.AnswerStatus, json.RawMessage(record.AnswerJSON), nil
+		}
 		return record.AnswerStatus, record.Answer, nil
 	case sagaCompensated:
 		return 0, nil, Status{record.FailureStatus, record.Failure}
@@ -367,7 +371,7 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	if err != nil {
 		return 0, nil, err
 	}
-	var status int
+	completed := *record
 	var answer json.RawMessage
 	ctx = context.WithValue(ctx, tenantContext{}, record.Tenant)
 	err = runner.runtime.transaction(ctx, record.Tenant, func(tx platform.Tx) error {
@@ -379,19 +383,17 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 		if encodingError != nil {
 			return encodingError
 		}
-		completed := *record
-		completed.Status, completed.AnswerStatus, completed.Answer = sagaCompleted, code, encoded
-		if _, writeError := tx.Put(sagaTable, record.Saga+"/"+record.Key, completed, platform.Any); writeError != nil {
-			return writeError
-		}
-		*record = completed
-		status, answer = code, encoded
-		return nil
+		completed.Status, completed.AnswerStatus, completed.AnswerJSON = sagaCompleted, code, string(encoded)
+		answer = encoded
+		_, writeError := tx.Put(sagaTable, record.Saga+"/"+record.Key, completed, platform.Any)
+		return writeError
 	})
-	if err == nil {
-		runner.log(ctx, "saga.completed", record.Tenant, status, map[string]any{"saga": record.Saga, "id": record.ID})
+	if err != nil {
+		return 0, nil, err
 	}
-	return status, answer, err
+	*record = completed
+	runner.log(ctx, "saga.completed", record.Tenant, record.AnswerStatus, map[string]any{"saga": record.Saga, "id": record.ID})
+	return record.AnswerStatus, answer, nil
 }
 
 // fail stores the failure, then undoes the steps. It returns the failure's safe answer.

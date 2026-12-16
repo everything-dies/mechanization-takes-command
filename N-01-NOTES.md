@@ -30,6 +30,7 @@
 
 - Put `Environment` on `Deployment` and use `Deployment.Intervals` to map configuration names to durations. `Dependencies.Config` supplies the regional switches for the same deployment.
 - Embed `QueueInspector` in `Queue` so start-up can check the same queue that delivers messages.
+- Use `platform/fake.Queue` for the ported consumer tests' outside broker and dead letters. The PostgreSQL store owns the consumer writes and deduplication records, and the saga tests read staged events from the committed outbox.
 - Represent isolation levels with readable strings. A zero value selects read committed. Use `"*"` for `EveryTenant` as in part 3's example policy and reserve it for regional reads.
 - Route `Env.Publish` through `Tx.Publish` and remove the disconnected `OutboxTx` interface. The M5 adapter stages the event and its deliveries on the same native transaction as the business write. The runtime returns the first enqueue error to the store to force a rollback.
 - Give `Area` plain polygon, ring and point coordinates. The spatial milestone owns GeoJSON encoding and geometric validation.

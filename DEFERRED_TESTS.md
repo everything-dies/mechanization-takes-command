@@ -8,30 +8,6 @@ Each test here runs again in M1, on the PostgreSQL adapter. The gate of M1 requi
 
 | Test | Way-B file | Reason | M1 task |
 |---|---|---|---|
-| `TestOnceRunsTheWorkOnceUnderConcurrency` | `checkout/arms/b/factory/factory_test.go` | Needs transactional storage to serialize concurrent requests with the same key. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestOnceRefusesTheSameKeyForADifferentRequestAndIsolatesTenants` | `checkout/arms/b/factory/factory_test.go` | Needs persisted request fingerprints and tenant-scoped idempotency records. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestConsumerHandlesARedeliveredMessageOnce` | `checkout/arms/b/factory/queues_test.go` | Needs transactional storage for consumer deduplication and handler writes. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestConsumerSendsPoisonToTheDeadLetterQueueAtOnceAndRetriesOthersUpToTheLimit` | `checkout/arms/b/factory/queues_test.go` | Needs transactional handling attempts and a queue that records dead letters. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestConsumerIsolatesTenantsAndRefusesAMessageWithoutOne` | `checkout/arms/b/factory/queues_test.go` | Needs tenant-scoped deduplication and a queue that records dead letters. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestProjectionAppliesEventsOnceAndInOrderAndAReplayGivesTheSameView` | `checkout/arms/b/factory/queues_test.go` | Needs transactional storage for projection state and replay. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestSagaEndpointPreservesJSONAnswerBytesOnReplay` | `checkout/arms/b/factory/saga_test.go` | Needs persisted HTTP answers to check byte-for-byte replay. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTheSagaCompletesAndRunsIndependentStepsInParallel` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga steps, order writes and queued events. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTheSameKeyRunsTheSagaOnce` | `checkout/arms/b/factory/saga_test.go` | Needs transactional storage for concurrent idempotent saga runs. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTheSameKeyInTwoTenantsIsTwoSagasWithTheirOwnStepKeys` | `checkout/arms/b/factory/saga_test.go` | Needs persisted tenant-scoped saga runs and step keys. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestAFailureAtEachStepUndoesTheDoneStepsInReverseOnce` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga and compensation state, order writes and queued events. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestAFailedFinishUndoesEveryStep` | `checkout/arms/b/factory/saga_test.go` | Needs a store that can fail the finish write and a queue for outbox assertions. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestATransientFailureIsRetriedInsideTheStep` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga state while retrying the step. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTheDeadlineStopsTheSagaAndUndoesIt` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga and compensation state across the deadline. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestRetriesStopAtTheSagaDeadline` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga state while retrying against the deadline. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestACrashAtEachPointIsFinishedByRecoverWithoutASecondEffect` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga, order and outbox state across recovery. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestACrashDuringTheUndosIsFinishedByRecoverWithEachUndoOnce` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga and compensation state across recovery. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestRecoverUndoesARunWhoseDeadlinePassedDuringTheCrash` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga state across the deadline and recovery. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestAnUndoThatKeepsFailingIsRetriedByRecoverAndDoneUndosDoNotRunAgain` | `checkout/arms/b/factory/saga_test.go` | Needs persisted compensation progress across repeated recovery. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTheUndosFinishWhenTheClientGoesAway` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga and compensation state after client cancellation. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestRecoverUndoesARunThatCrashedInFinishAfterItsDeadline` | `checkout/arms/b/factory/saga_test.go` | Needs persisted saga and order state across a finish crash. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestNoStepStartsAfterAFailure` | `checkout/arms/b/factory/saga_test.go` | Needs a transactional store to run and persist the failed saga. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestRecoverFindsRunsInEveryTenantAndKeepsThemApart` | `checkout/arms/b/factory/saga_test.go` | Needs tenant-scoped persisted saga, order and outbox state. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
-| `TestTwoParallelStepsThatChangeTheSameFieldFail` | `checkout/arms/b/factory/saga_test.go` | Needs a transactional store to run and persist the failed saga. | P3-T-01, on `storetest.New(t)` (P3-T-03) |
 
 ## Replaced, not ported
 

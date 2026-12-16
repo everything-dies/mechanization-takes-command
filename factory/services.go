@@ -37,10 +37,14 @@ func (Env) NewID() string { return NewID() }
 // trace id and the tenant (rules 4, 21).
 func (env Env) Publish(topic string, body any) error {
 	encoded, err := json.Marshal(body)
+	message := platform.Message{Body: encoded}
+	if transaction, ok := env.Tx.(*traced); ok {
+		return transaction.publish(topic, message, err)
+	}
 	if err != nil {
 		return err
 	}
-	return env.Tx.Publish(topic, platform.Message{Body: encoded})
+	return env.Tx.Publish(topic, message)
 }
 
 // traced adds message metadata and remembers the first enqueue error.
@@ -53,17 +57,23 @@ type traced struct {
 }
 
 func (tx *traced) Publish(topic string, message platform.Message) error {
-	if message.ID == "" {
-		message.ID = NewID()
-	}
-	if message.TraceID == "" {
-		message.TraceID = platform.TraceID(tx.ctx)
-	}
-	message.Topic = topic
-	message.Tenant = tx.tenant
+	return tx.publish(topic, message, nil)
+}
+
+func (tx *traced) publish(topic string, message platform.Message, err error) error {
 	tx.publishMutex.Lock()
 	defer tx.publishMutex.Unlock()
-	err := tx.Tx.Publish(topic, message)
+	if err == nil {
+		if message.ID == "" {
+			message.ID = NewID()
+		}
+		if message.TraceID == "" {
+			message.TraceID = platform.TraceID(tx.ctx)
+		}
+		message.Topic = topic
+		message.Tenant = tx.tenant
+		err = tx.Tx.Publish(topic, message)
+	}
 	if tx.firstPublishError == nil {
 		tx.firstPublishError = err
 	}

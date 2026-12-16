@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,50 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 )
+
+func TestOnceRunsTheWorkOnceUnderConcurrency(test *testing.T) {
+	runtime := New(platform.Dependencies{Store: newPostgresStore(test)})
+	var effects atomic.Int32
+	var group sync.WaitGroup
+	statuses := make([]int, 20)
+	for index := range statuses {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			status, _, err := runtime.Once(context.Background(), "acme", "capture", "key-1", "same", func(platform.Tx) (int, any, error) {
+				effects.Add(1)
+				return http.StatusCreated, map[string]string{"id": "p1"}, nil
+			})
+			if err != nil {
+				test.Error(err)
+			}
+			statuses[index] = status
+		}()
+	}
+	group.Wait()
+	if effects.Load() != 1 {
+		test.Fatalf("the work ran %d times", effects.Load())
+	}
+	for _, status := range statuses {
+		if status != http.StatusCreated {
+			test.Fatalf("a repeat answered %d", status)
+		}
+	}
+}
+
+func TestOnceRefusesTheSameKeyForADifferentRequestAndIsolatesTenants(test *testing.T) {
+	runtime := New(platform.Dependencies{Store: newPostgresStore(test)})
+	work := func(platform.Tx) (int, any, error) { return http.StatusCreated, "ok", nil }
+	if _, _, err := runtime.Once(context.Background(), "acme", "capture", "k", "a", work); err != nil {
+		test.Fatal(err)
+	}
+	if _, _, err := runtime.Once(context.Background(), "acme", "capture", "k", "b", work); !errors.Is(err, ErrDifferentRequest) {
+		test.Fatalf("want 422, got %v", err)
+	}
+	if _, _, err := runtime.Once(context.Background(), "globex", "capture", "k", "b", work); err != nil {
+		test.Fatalf("another tenant's same key must be free: %v", err)
+	}
+}
 
 func TestCallRetriesTransientFailuresWithGrowingWaitsThenOpensTheBreaker(test *testing.T) {
 	clock := fake.NewClock()

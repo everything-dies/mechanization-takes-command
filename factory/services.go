@@ -27,7 +27,7 @@ type Env struct {
 
 // ReadEnv gives a snapshot contract a transaction opened with read-only options.
 type ReadEnv struct {
-	Tx platform.Tx
+	Tx platform.ReadTx
 }
 
 // NewID returns a new id for a resource.

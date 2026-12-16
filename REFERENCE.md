@@ -125,6 +125,8 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 
 Keys are only the feature's own keys, such as `"o1"`. The build adds the tenant.
 
+**`factory.ReadEnv`** gives snapshots a `platform.ReadTx` with `Get` and `Scan`. PostgreSQL enforces the read-only transaction.
+
 ### 1.5 The types that you declare
 
 Declare the types that the build names, with these exact names. Their fields are yours.

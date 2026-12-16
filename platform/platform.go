@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 )
 
@@ -21,6 +22,8 @@ var (
 	ErrRejected = errors.New("downstream rejected")
 	// ErrConflict: a write expected a version that is not the current one.
 	ErrConflict = errors.New("version conflict")
+	// ErrRetryTransaction reports a transaction that PostgreSQL requires the caller to rerun.
+	ErrRetryTransaction = fmt.Errorf("%w: retry the transaction", ErrConflict)
 	// ErrNotFound: no row with that key.
 	ErrNotFound = errors.New("not found")
 	// ErrUnauthenticated reports invalid or missing authentication.

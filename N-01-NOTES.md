@@ -5,7 +5,7 @@
 | `platform/identity.go` | `Identity`, `Tokens` | Part 2 §2.1, spec §6 and D-31 for write including read |
 | `platform/deployment.go` | `Clock`, `Deployment`, `Tenants` | Part 1 §2.5 and D-26 for configuration of fixed intervals |
 | `platform/deployment.go` | `Environment`, `RegionConfig` | Part 2 §2.2, D-03 and D-07 |
-| `platform/store.go` | `Store`, `TxOptions`, `Isolation`, `EveryTenant`, `Tx`, `Rows` | Part 3 §2.1, spec §4.1 and D-21 |
+| `platform/store.go` | `Store`, `TxOptions`, `Isolation`, `EveryTenant`, `Tx`, `ReadTx`, `Rows` | Part 3 §2.1, spec §4.1 and D-21 |
 | `platform/store.go` | `Point`, `Area` | Part 3 §2.4 and D-16, with plain Go types for N-01 |
 | `platform/schedule.go` | `ScheduleKey`, `Lease`, `TickDecision`, `ScheduleStore`, `Occurrences` | Part 1 §3.4, D-34 to D-36 and D-45 |
 | `platform/schedule.go` | `DatasetKey`, `Publication`, `Publications` | Part 1 §6.3, D-10 and D-35 |
@@ -38,6 +38,8 @@
 - Represent status results with `json.RawMessage`. Omit absent timestamps, error and result while always emitting `acceptedAt`.
 - Expose the service mux as `Service.HTTP`. The existing mount API still registers on the internal mux. Carry recovery through `Start` and use the host's context to bound draining of the existing background workers.
 - Keep the clock on `Services` for current contracts. Use the same `platform.Files` interface for the future scoped file handle on `Env`. `ReadEnv` gives a snapshot only its transaction, opened read-only by the runtime. `Flags` is a read interface with three distinct string key types.
+- Keep `Env.Tx` on `platform.Tx` and remove its raw SQL accessor (M0-04). Generated table handles will use the store's internal relational surface. `ReadEnv.Tx` uses `platform.ReadTx`, which exposes `Get` and `Scan` (M0-05). PostgreSQL enforces read-only access for transactions opened with `ReadOnly` or `EveryTenant`.
+- On start, the PostgreSQL store checks backend affinity while a second connection holds a transaction. The connection must be direct or use a pooler in session mode (D-42).
 - Use an empty, concrete `store.Filter` as the typed signature placeholder. D-12 assigns sweep enumeration and row locking to generated table handles.
 - Reject named outside-service calls during generation until the M3 service catalogue exists. This keeps validation closed with an empty catalogue.
 

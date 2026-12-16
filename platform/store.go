@@ -41,10 +41,17 @@ const Any int64 = -1
 // Absent is the expected version for a write that must create the row.
 const Absent int64 = 0
 
-// Tx is one transaction.
-type Tx interface {
+// ReadTx reads documents from a transaction.
+type ReadTx interface {
 	// Get reads a row into value, and returns its version. ErrNotFound when there is no row.
 	Get(table string, key string, value any) (version int64, err error)
+	// Scan calls each for every row whose key starts with prefix, in key order, until each returns false.
+	Scan(table string, prefix string, each func(key string, raw json.RawMessage) bool) error
+}
+
+// Tx reads and changes documents and stages events in one transaction.
+type Tx interface {
+	ReadTx
 	// Put writes a row if its current version is expected (Any skips the check, Absent requires no row).
 	// It returns the new version, or ErrConflict.
 	Put(table string, key string, value any, expected int64) (version int64, err error)
@@ -52,12 +59,8 @@ type Tx interface {
 	Delete(table string, key string) error
 	// Lock holds the row's lock until the transaction ends. Another transaction that locks it waits.
 	Lock(table string, key string) error
-	// Scan calls each for every row whose key starts with prefix, in key order, until each returns false.
-	Scan(table string, prefix string, each func(key string, raw json.RawMessage) bool) error
-	// Publish stages an event and its deliveries in this transaction. An enqueue error requires rollback.
+	// Publish stages an event in this transaction. An enqueue error requires rollback.
 	Publish(topic string, message Message) error
-	// Rows is the relational surface used by generated table handles.
-	Rows() Rows
 }
 
 // Rows executes statements built by the store package within the transaction.

@@ -156,7 +156,7 @@ func Project[V any](tx platform.Tx, table string, event Event, project func(curr
 }
 
 // Read returns a read model's current value.
-func Read[V any](tx platform.Tx, table string, key string) (V, int64, error) {
+func Read[V any](tx platform.ReadTx, table string, key string) (V, int64, error) {
 	var stored view
 	var value V
 	if _, err := tx.Get(table, key, &stored); err != nil {

@@ -1,0 +1,70 @@
+-- +goose Up
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
+
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_contracts_owner') THEN
+        BEGIN
+            CREATE ROLE service_contracts_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN
+            NULL;
+        END;
+    END IF;
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_contracts_app') THEN
+        BEGIN
+            CREATE ROLE service_contracts_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+        EXCEPTION WHEN duplicate_object OR unique_violation THEN
+            NULL;
+        END;
+    END IF;
+    IF EXISTS (
+        SELECT FROM pg_roles
+        WHERE rolname IN ('service_contracts_owner', 'service_contracts_app')
+          AND (rolsuper OR rolbypassrls)
+    ) THEN
+        RAISE EXCEPTION 'service contract roles must obey row-level security';
+    END IF;
+END;
+$$;
+-- +goose StatementEnd
+
+GRANT USAGE, CREATE ON SCHEMA public TO service_contracts_owner;
+GRANT USAGE ON SCHEMA public TO service_contracts_app;
+GRANT SELECT ON public.goose_db_version TO service_contracts_app;
+SET LOCAL ROLE service_contracts_owner;
+
+-- +goose StatementBegin
+CREATE FUNCTION public.tenant_table(target regclass) RETURNS void
+LANGUAGE plpgsql AS $$
+BEGIN
+    EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', target);
+    EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', target);
+    EXECUTE format($policy$
+        CREATE POLICY tenant_scope ON %s
+        USING (tenant = current_setting('app.tenant', true) OR current_setting('app.tenant', true) = '*')
+        WITH CHECK (tenant = current_setting('app.tenant', true))
+    $policy$, target);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO service_contracts_app', target);
+END;
+$$;
+-- +goose StatementEnd
+
+REVOKE EXECUTE ON FUNCTION public.tenant_table(regclass) FROM PUBLIC;
+
+CREATE TABLE public.documents (
+    tenant text NOT NULL DEFAULT current_setting('app.tenant', true) CHECK (tenant NOT IN ('', '*')),
+    name text NOT NULL,
+    key text NOT NULL,
+    version bigint NOT NULL DEFAULT 1,
+    doc jsonb NOT NULL,
+    PRIMARY KEY (tenant, name, key)
+);
+
+SELECT public.tenant_table('public.documents');
+RESET ROLE;
+
+-- +goose Down
+DROP TABLE public.documents;
+DROP FUNCTION public.tenant_table(regclass);
+REVOKE SELECT ON public.goose_db_version FROM service_contracts_app;

@@ -64,6 +64,11 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		defer starting.Done()
 		defer cancel()
 
+		if store, ok := deps.Store.(interface{ CheckSessionMode(context.Context) error }); ok {
+			if err := store.CheckSessionMode(startContext); err != nil {
+				return err
+			}
+		}
 		if err := runtime.Recover(startContext); err != nil {
 			return err
 		}

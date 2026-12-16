@@ -1,0 +1,99 @@
+// Package postgres implements the platform store on PostgreSQL.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Store implements the platform store using an application connection pool.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+var _ platform.Store = (*Store)(nil)
+
+// New wraps an application pool. The caller owns the pool's lifetime.
+func New(pool *pgxpool.Pool) *Store {
+	return &Store{pool: pool}
+}
+
+// Transaction runs work atomically with a database-enforced tenant scope.
+func (store *Store) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	if options.Tenant == "" {
+		return fmt.Errorf("%w: transaction requires a tenant scope", platform.ErrRejected)
+	}
+	switch options.Isolation {
+	case "", platform.ReadCommitted, platform.RepeatableRead, platform.Serializable:
+	default:
+		return fmt.Errorf("%w: unknown transaction isolation %q", platform.ErrRejected, options.Isolation)
+	}
+	isolation := options.Isolation
+	if isolation == "" {
+		isolation = platform.ReadCommitted
+	}
+	nativeOptions := pgx.TxOptions{IsoLevel: pgx.TxIsoLevel(isolation), AccessMode: pgx.ReadWrite}
+	if options.ReadOnly || options.Tenant == platform.EveryTenant {
+		nativeOptions.AccessMode = pgx.ReadOnly
+	}
+	return mapError(pgx.BeginTxFunc(ctx, store.pool, nativeOptions, func(native pgx.Tx) error {
+		if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
+			return err
+		}
+		return work(&transaction{ctx: ctx, native: native})
+	}))
+}
+
+type transaction struct {
+	ctx    context.Context
+	native pgx.Tx
+}
+
+var _ platform.Tx = (*transaction)(nil)
+
+func mapError(err error) error {
+	var databaseError *pgconn.PgError
+	var connectionError *pgconn.ConnectError
+	var networkError net.Error
+	var kind error
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded), pgconn.Timeout(err):
+		kind = platform.ErrTimeout
+	case errors.Is(err, pgx.ErrNoRows):
+		kind = platform.ErrNotFound
+	case errors.As(err, &databaseError):
+		switch databaseError.Code {
+		case "23503", "23514", "23502", "25006":
+			kind = platform.ErrRejected
+		case "23505":
+			kind = platform.ErrConflict
+		case "40001", "40P01":
+			kind = platform.ErrRetryTransaction
+		case "57014":
+			kind = platform.ErrTimeout
+		case "57P01", "57P02", "57P03":
+			kind = platform.ErrUnavailable
+		default:
+			if strings.HasPrefix(databaseError.Code, "08") {
+				kind = platform.ErrUnavailable
+			}
+		}
+	case errors.As(err, &connectionError), errors.As(err, &networkError), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		kind = platform.ErrUnavailable
+	}
+	if kind == nil || errors.Is(err, kind) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", kind, err)
+}

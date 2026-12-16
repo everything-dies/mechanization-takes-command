@@ -83,6 +83,28 @@ func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 				fmt.Sprintf("import %q is not allowed", path), standard, serviceContractsModule, local)
 		})
 	}
+	test.Run("disallowed import in helper.go", func(test *testing.T) {
+		root := test.TempDir()
+		feature(test, root, "payment", spec, good)
+		helper := filepath.Join(root, "features", "payment", "helper.go")
+		if err := os.WriteFile(filepath.Clean(helper), []byte("package pay\nimport _ \"net/http\"\n"), 0o600); err != nil {
+			test.Fatal(err)
+		}
+		expect(test, run(test, root), filepath.Join("payment", "helper.go"), `import "net/http" is not allowed`)
+	})
+	test.Run("test and generated files are skipped", func(test *testing.T) {
+		root := test.TempDir()
+		feature(test, root, "payment", spec, good)
+		for _, name := range []string{"helper_test.go", "zz_generated.go"} {
+			filename := filepath.Join(root, "features", "payment", name)
+			if err := os.WriteFile(filepath.Clean(filename), []byte("package pay\nimport _ \"net/http\"\n"), 0o600); err != nil {
+				test.Fatal(err)
+			}
+		}
+		if err := run(test, root); err != nil {
+			test.Fatal(err)
+		}
+	})
 	for _, fixture := range []struct {
 		name  string
 		paths []string

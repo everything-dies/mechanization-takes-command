@@ -54,8 +54,8 @@ type Tx interface {
 	Lock(table string, key string) error
 	// Scan calls each for every row whose key starts with prefix, in key order, until each returns false.
 	Scan(table string, prefix string, each func(key string, raw json.RawMessage) bool) error
-	// Publish sends a message after the transaction commits, and never if it rolls back (an outbox).
-	Publish(topic string, message Message)
+	// Publish stages an event and its deliveries in this transaction. An enqueue error requires rollback.
+	Publish(topic string, message Message) error
 	// Rows is the relational surface used by generated table handles.
 	Rows() Rows
 }

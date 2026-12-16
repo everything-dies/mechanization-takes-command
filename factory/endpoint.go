@@ -187,7 +187,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: traced{raw, ctx, identity.Tenant}, Caller: identity, Services: services}
+		env := Env{Tx: raw, Caller: identity, Services: services}
 		var resource R
 		var current int64
 		if source := endpoint.Resource; source != nil {
@@ -262,7 +262,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			return Fail(writer, endpoint.stale(err))
 		}
 	} else {
-		err = runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: identity.Tenant}, func(tx platform.Tx) error {
+		err = runtime.transaction(ctx, identity.Tenant, func(tx platform.Tx) error {
 			var answer any
 			var workError error
 			status, answer, workError = work(tx)
@@ -328,8 +328,8 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	err := runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: item.caller.Tenant}, func(tx platform.Tx) error {
-		return endpoint.Process(ctx, Env{Tx: traced{tx, ctx, item.caller.Tenant}, Caller: item.caller, Services: services}, item.input)
+	err := runtime.transaction(ctx, item.caller.Tenant, func(tx platform.Tx) error {
+		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services}, item.input)
 	})
 	status, _ := Answer(err)
 	runtime.Log(ctx, endpoint.Name+" (work)", item.caller.Tenant, status, map[string]any{"caller": item.caller.UserID})
@@ -404,7 +404,7 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
 			tenant, _ := ctx.Value(tenantContext{}).(string)
-			output, err := endpoint.Finish(ctx, Env{Tx: traced{tx, ctx, tenant}, Caller: platform.Identity{Tenant: tenant}, Services: services}, id, state)
+			output, err := endpoint.Finish(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: tenant}, Services: services}, id, state)
 			return endpoint.Status, output, err
 		}})
 	if err != nil {
@@ -518,7 +518,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if json.Unmarshal(message.Body, &event) != nil {
 				return ErrMalformed
 			}
-			return subscriber.Handle(ctx, Env{Tx: traced{tx, ctx, message.Tenant}, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
+			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
 		},
 		Poison: poison(subscriber.Poison),
 	}))

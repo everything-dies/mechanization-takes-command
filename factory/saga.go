@@ -370,7 +370,7 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	var status int
 	var answer json.RawMessage
 	ctx = context.WithValue(ctx, tenantContext{}, record.Tenant)
-	err = runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: record.Tenant}, func(tx platform.Tx) error {
+	err = runner.runtime.transaction(ctx, record.Tenant, func(tx platform.Tx) error {
 		code, body, finishError := runner.saga.Finish(ctx, tx, record.ID, state)
 		if finishError != nil {
 			return finishError

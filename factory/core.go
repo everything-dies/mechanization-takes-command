@@ -33,6 +33,19 @@ func New(deps platform.Dependencies) *Runtime {
 	return &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
 }
 
+func (runtime *Runtime) transaction(ctx context.Context, tenant string, work func(platform.Tx) error) error {
+	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(raw platform.Tx) error {
+		tx := &traced{Tx: raw, ctx: ctx, tenant: tenant}
+		err := work(tx)
+		tx.publishMutex.Lock()
+		defer tx.publishMutex.Unlock()
+		if tx.firstPublishError != nil {
+			return tx.firstPublishError
+		}
+		return err
+	})
+}
+
 // ---- Errors that carry their answer -------------------------------------------------------------------------
 
 // Status is an error that knows its HTTP status. Its message is safe to show (rule 20).
@@ -213,7 +226,7 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 	}
 	var status int
 	var body json.RawMessage
-	err := runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {
+	err := runtime.transaction(ctx, tenant, func(tx platform.Tx) error {
 		name := operation + "/" + key
 		if err := tx.Lock("idempotency", name); err != nil {
 			return err

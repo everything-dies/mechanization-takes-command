@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -39,18 +40,19 @@ func (env Env) Publish(topic string, body any) error {
 	if err != nil {
 		return err
 	}
-	env.Tx.Publish(topic, platform.Message{Body: encoded})
-	return nil
+	return env.Tx.Publish(topic, platform.Message{Body: encoded})
 }
 
-// traced is a transaction whose messages carry an id, their topic and the trace id.
+// traced adds message metadata and remembers the first enqueue error.
 type traced struct {
 	platform.Tx
-	ctx    context.Context
-	tenant string
+	ctx               context.Context
+	tenant            string
+	publishMutex      sync.Mutex
+	firstPublishError error
 }
 
-func (tx traced) Publish(topic string, message platform.Message) {
+func (tx *traced) Publish(topic string, message platform.Message) error {
 	if message.ID == "" {
 		message.ID = NewID()
 	}
@@ -59,7 +61,13 @@ func (tx traced) Publish(topic string, message platform.Message) {
 	}
 	message.Topic = topic
 	message.Tenant = tx.tenant
-	tx.Tx.Publish(topic, message)
+	tx.publishMutex.Lock()
+	defer tx.publishMutex.Unlock()
+	err := tx.Tx.Publish(topic, message)
+	if tx.firstPublishError == nil {
+		tx.firstPublishError = err
+	}
+	return err
 }
 
 // ---- Policies per dependency ----------------------------------------------------------------------------------

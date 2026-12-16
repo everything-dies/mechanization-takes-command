@@ -76,7 +76,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `list-customer-orders` | a route that reads a projection's view |
 | `place-order` | a saga: `Begin`, steps, undos, `Finish` |
 
-**Imports in `contracts.go`.** The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature folders.** The generator checks the imports of each `.go` file in the feature folder and skips `_test.go` files and `zz_generated.go`. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -110,7 +110,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.Provider`, `env.Carrier`, `env.Catalogue`, `env.Fraud`, `env.Inventory` | the other services. Every call already has its timeout, its retries and its circuit breaker. |
 | `env.NewID()` | a new id |
-| `env.Publish(topic, body)` | sends an event when the transaction commits. The build adds the id, the trace id and the tenant. |
+| `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. A failed enqueue returns an error and forces a rollback. |
 
 **`factory.Services`** holds the clock and the five services, without the transaction. `Optional` and the saga's steps get it.
 

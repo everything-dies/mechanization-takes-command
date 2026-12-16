@@ -302,10 +302,8 @@ func parse(dir string) (*declared, error) {
 		if err != nil {
 			return nil, err
 		}
-		if name == "contracts.go" {
-			if err := checkContractImports(filename, file.Imports); err != nil {
-				return nil, err
-			}
+		if err := checkContractImports(filename, file.Imports); err != nil {
+			return nil, err
 		}
 		found.files++
 		found.pkg = file.Name.Name

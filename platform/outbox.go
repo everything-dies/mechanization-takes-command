@@ -35,12 +35,6 @@ type Sinks interface {
 	Lookup(name string) (Sink, bool)
 }
 
-// OutboxTx stages events and replays within the same transaction as the business write.
-type OutboxTx interface {
-	Enqueue(ctx context.Context, event Outbound, destinations []string) error
-	Replay(ctx context.Context, deliveryIDs []string) error
-}
-
 // DeliveryState is the recorded status of a delivery.
 type DeliveryState struct {
 	DeliveryID string

@@ -48,7 +48,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 	if consumer.Identify != nil {
 		id = consumer.Identify(message)
 	}
-	err := runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: message.Tenant}, func(tx platform.Tx) error {
+	err := runtime.transaction(ctx, message.Tenant, func(tx platform.Tx) error {
 		name := consumer.Topic + "/" + id
 		if err := tx.Lock("handled", name); err != nil {
 			return err

@@ -18,6 +18,8 @@ type TxOptions struct {
 	Tenant    string
 	Isolation Isolation
 	ReadOnly  bool
+	// Scan is the maximum row count per Find. Zero selects 1000.
+	Scan int
 }
 
 // EveryTenant is the reserved scope for a read-only transaction across the region.

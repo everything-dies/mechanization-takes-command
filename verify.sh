@@ -69,10 +69,11 @@ diff -u go.mod "$scratch/first/go.mod"
 diff -u go.sum "$scratch/first/go.sum"
 echo "Module files are tidy."
 
-# Separate copies start without any generated wiring.
+# Separate copies start without generated schema or feature files.
 for copy in first second; do
     find "$scratch/$copy" -type f -name zz_generated.go -delete
-    (cd "$scratch/$copy" && GOFLAGS=-mod=mod go generate .)
+    find "$scratch/$copy/store/tables" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
+    (cd "$scratch/$copy" && go generate .)
 done
 diff -r "$scratch/first" "$scratch/second"
 

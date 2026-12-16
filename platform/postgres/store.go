@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"strings"
 
@@ -29,6 +30,9 @@ func New(pool *pgxpool.Pool) *Store {
 
 // Transaction runs work atomically with a database-enforced tenant scope.
 func (store *Store) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	if options.Scan < 0 || options.Scan == math.MaxInt {
+		return fmt.Errorf("%w: invalid scan limit %d", platform.ErrRejected, options.Scan)
+	}
 	if options.Tenant == "" {
 		return fmt.Errorf("%w: transaction requires a tenant scope", platform.ErrRejected)
 	}
@@ -49,13 +53,18 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 		if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
 			return err
 		}
-		return work(&transaction{ctx: ctx, native: native})
+		scan := options.Scan
+		if scan == 0 {
+			scan = 1000
+		}
+		return work(&transaction{ctx: ctx, native: native, scan: scan})
 	}))
 }
 
 type transaction struct {
 	ctx    context.Context
 	native pgx.Tx
+	scan   int
 }
 
 var _ platform.Tx = (*transaction)(nil)

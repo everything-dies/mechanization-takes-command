@@ -76,7 +76,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `list-customer-orders` | a route that reads a projection's view |
 | `place-order` | a saga: `Begin`, steps, undos, `Finish` |
 
-**Imports in feature folders.** The generator checks the imports of each `.go` file in the feature folder and skips `_test.go` files and `zz_generated.go`. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature folders.** The generator checks the imports of each `.go` file in the feature folder and skips `_test.go` files and `zz_generated.go`. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -126,6 +126,19 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 Keys are only the feature's own keys, such as `"o1"`. The build adds the tenant.
 
 **`factory.ReadEnv`** gives snapshots a `platform.ReadTx` with `Get` and `Scan`. PostgreSQL enforces the read-only transaction.
+
+**Relational rows.** Import `store/tables` for the six parking tables. Each handle uses the current transaction. For example, `tables.Tariffs.Find(ctx, env.Tx, tables.Tariffs.C.Status.Is("active"), tables.Tariffs.C.Name.Up())` finds active tariffs in name order. SQL and joins belong in the store schema and query packages.
+
+| Method | What it does |
+|---|---|
+| `Get(ctx, tx, id)` | Reads one row, with `platform.ErrNotFound` if it is missing. |
+| `Put(ctx, tx, row, expected)` | Inserts with `platform.Absent`, upserts with `platform.Any`, or updates an expected version. Returns the stored row with its new version. |
+| `Delete(ctx, tx, id)`, `DeleteWhere(ctx, tx, filter)` | Remove matching rows within the transaction scope. |
+| `Find(ctx, tx, filter, order...)` | Returns matching rows or `store.ErrScanLimit` if the result exceeds the transaction's limit (1000 by default). |
+| `Each(ctx, tx, filter, each, order...)` | Visits matches until the callback returns false. The callback runs with the result open. |
+| `Count(ctx, tx, filter)` | Counts matching rows. |
+
+Use columns to build `Is`, `Not`, `In`, `Above`, `From`, `Below`, `Until` and `Missing` filters, or `Up` and `Down` sort orders. Text columns also offer literal `Starts` and case-insensitive `Has`. Compose predicates with `store.All`, `store.Either` and `store.Except`. Use `store.All()` for every row in scope. PostgreSQL supplies `Tenant` and the stored version, and rejects broken foreign keys with `platform.ErrRejected`.
 
 ### 1.5 The types that you declare
 

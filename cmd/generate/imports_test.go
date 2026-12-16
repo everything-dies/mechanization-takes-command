@@ -64,7 +64,7 @@ func TestGeneratedImportsUseServiceContractsModule(test *testing.T) {
 
 func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 	const standard = "bytes, cmp, context, errors, fmt, iter, maps, math, regexp, slices, sort, strconv, strings, time, unicode, unicode/utf8"
-	const local = "platform, factory, store, tables, flags, services/..., lib/..."
+	const local = "platform, factory, store, store/tables, flags, services/..., lib/..."
 	withImports := func(paths ...string) string {
 		var imports strings.Builder
 		for _, path := range paths {
@@ -74,7 +74,7 @@ func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 	}
 	for _, path := range []string{
 		"net/http", "database/sql", "os", "sync", "example.com/other/module",
-		serviceContractsModule + "/platform/memory", serviceContractsModule + "/services-other/client",
+		serviceContractsModule + "/tables", serviceContractsModule + "/platform/memory", serviceContractsModule + "/services-other/client",
 	} {
 		test.Run(path, func(test *testing.T) {
 			root := test.TempDir()
@@ -112,7 +112,7 @@ func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 		// The context, factory and platform imports are already in good.
 		{"allowed standard packages", []string{"bytes", "cmp", "errors", "fmt", "iter", "maps", "math", "regexp",
 			"slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8"}},
-		{"allowed module paths", []string{serviceContractsModule + "/store", serviceContractsModule + "/tables",
+		{"allowed module paths", []string{serviceContractsModule + "/store", serviceContractsModule + "/store/tables",
 			serviceContractsModule + "/flags", serviceContractsModule + "/services/customers/client", serviceContractsModule + "/lib/money"}},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {

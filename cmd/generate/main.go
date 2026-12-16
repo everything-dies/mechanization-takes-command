@@ -30,7 +30,15 @@ import (
 
 func main() {
 	slots := flag.Bool("slots", false, "print the vocabulary manifest without generating files")
+	schema := flag.String("tables", "", "generate table handles from the store directory")
 	flag.Parse()
+	if *schema != "" {
+		if err := generateTables(*schema); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	features, service := "features", "service"
 	if flag.NArg() > 0 {
 		features = flag.Arg(0)

@@ -16,7 +16,7 @@ var allowedStandardImports = []string{
 	"regexp", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8",
 }
 
-var allowedModuleImports = []string{"platform", "factory", "store", "tables", "flags", "services/...", "lib/..."}
+var allowedModuleImports = []string{"platform", "factory", "store", "store/tables", "flags", "services/...", "lib/..."}
 
 func checkContractImports(filename string, imports []*ast.ImportSpec) error {
 	for _, imported := range imports {

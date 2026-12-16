@@ -1,0 +1,24 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries: queries
+    gen:
+      go:
+        package: tables
+        out: tables
+        sql_package: pgx/v5
+        emit_db_tags: true
+        output_models_file_name: zz_models.go
+        output_db_file_name: zz_queries.go
+        overrides:
+          - column: public.zones.boundary
+            go_struct_tag: 'fieldopt:"noexpand"'
+            go_type:
+              import: github.com/fernandocamargo/contracts-experiment/service-contracts/platform
+              type: Area
+        rename:
+          daily_coverage: DailyCoverageRow
+      json:
+        out: tables
+        filename: zz_catalog.json

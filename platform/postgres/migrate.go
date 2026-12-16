@@ -15,6 +15,9 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 )
 
+// The two bootstrap migrations give River its roles and schema.
+const bootstrapVersion = 2
+
 func migrationProvider(database *sql.DB) (*goose.Provider, error) {
 	return goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
 		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
@@ -38,8 +41,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if providerError != nil {
 		return providerError
 	}
-	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("service migrations: %w", mapError(err))
+	if _, err := provider.UpTo(ctx, bootstrapVersion); err != nil {
+		return fmt.Errorf("bootstrap migrations: %w", mapError(err))
 	}
 
 	config := pool.Config()
@@ -65,8 +68,13 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := migrator.Migrate(ctx, rivermigrate.DirectionUp, nil); err != nil {
 		return fmt.Errorf("apply River migrations: %w", mapError(err))
 	}
-	_, err := owner.Exec(ctx, "GRANT SELECT ON public.river_migration TO service_contracts_app")
-	return mapError(err)
+	if _, err := owner.Exec(ctx, "GRANT SELECT ON public.river_migration TO service_contracts_app"); err != nil {
+		return mapError(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("service migrations: %w", mapError(err))
+	}
+	return nil
 }
 
 // Pending lists unapplied service migration files and River versions.
@@ -81,7 +89,15 @@ func (store *Store) Pending(ctx context.Context) ([]string, error) {
 	if err := store.pool.QueryRow(ctx, "SELECT to_regclass('public.goose_db_version') IS NOT NULL").Scan(&tracked); err != nil {
 		return nil, mapError(err)
 	}
-	var pending []string
+	var pending, service []string
+	add := func(source *goose.Source) {
+		name := path.Base(source.Path)
+		if source.Version <= bootstrapVersion {
+			pending = append(pending, name)
+		} else {
+			service = append(service, name)
+		}
+	}
 	if tracked {
 		statuses, err := provider.Status(ctx)
 		if err != nil {
@@ -89,12 +105,12 @@ func (store *Store) Pending(ctx context.Context) ([]string, error) {
 		}
 		for _, status := range statuses {
 			if status.State == goose.StatePending {
-				pending = append(pending, path.Base(status.Source.Path))
+				add(status.Source)
 			}
 		}
 	} else {
 		for _, source := range provider.ListSources() {
-			pending = append(pending, path.Base(source.Path))
+			add(source)
 		}
 	}
 
@@ -115,5 +131,5 @@ func (store *Store) Pending(ctx context.Context) ([]string, error) {
 			pending = append(pending, fmt.Sprintf("river/%03d_%s", migration.Version, migration.Name))
 		}
 	}
-	return pending, nil
+	return append(pending, service...), nil
 }

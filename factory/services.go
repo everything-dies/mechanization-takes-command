@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
@@ -54,6 +55,11 @@ type traced struct {
 	tenant            string
 	publishMutex      sync.Mutex
 	firstPublishError error
+}
+
+// RelationalRows forwards the internal backend through the transaction wrapper.
+func (tx *traced) RelationalRows(access relational.Access) relational.Rows {
+	return relational.Open(tx.Tx, access)
 }
 
 func (tx *traced) Publish(topic string, message platform.Message) error {

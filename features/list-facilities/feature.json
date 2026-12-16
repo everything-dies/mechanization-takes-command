@@ -1,0 +1,14 @@
+{
+  "route": "GET /cities/{city}/facilities",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "read",
+  "work": "list",
+  "list": {
+    "row": "facilities",
+    "sorts": {"name": ["name"], "newest": ["-updated_at"]},
+    "sort": "name",
+    "size": 50,
+    "max": 200,
+    "count": true
+  }
+}

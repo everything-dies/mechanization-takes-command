@@ -65,14 +65,6 @@ type Tx interface {
 	Publish(topic string, message Message) error
 }
 
-// Rows executes statements built by the store package within the transaction.
-type Rows interface {
-	Query(ctx context.Context, into any, sql string, args ...any) error
-	Each(ctx context.Context, row any, each func() bool, sql string, args ...any) error
-	Exec(ctx context.Context, sql string, args ...any) (affected int64, err error)
-	Copy(ctx context.Context, table string, columns []string, rows [][]any) (int64, error)
-}
-
 // Point is a WGS 84 point in longitude, latitude order.
 type Point struct {
 	Lon, Lat float64

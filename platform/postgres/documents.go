@@ -66,9 +66,7 @@ func (transaction *transaction) Delete(table string, key string) error {
 
 // Lock holds a tenant's document key until this transaction ends.
 func (transaction *transaction) Lock(table string, key string) error {
-	_, err := transaction.native.Exec(transaction.ctx, `
-		SELECT pg_advisory_xact_lock(hashtextextended(
-			jsonb_build_array($1::text, $2::text, $3::text)::text, 0))`, transaction.tenant, table, key)
+	_, err := transaction.native.Exec(transaction.ctx, "SELECT pg_advisory_xact_lock("+documentLockKey+")", transaction.tenant, table, key)
 	return mapError(err)
 }
 

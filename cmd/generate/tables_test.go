@@ -51,6 +51,7 @@ func TestTableGeneratorRejectsBrokenSchemas(test *testing.T) {
 		{name: "unique_constraint", diagnostic: "unique constraint (status) must include tenant"},
 		{name: "unique_column", diagnostic: "unique constraint (status) must include tenant"},
 		{name: "unique_index", diagnostic: "unique index tariffs_status must include tenant"},
+		{name: "exclusion_constraint", diagnostic: "exclusion constraint tariffs_status_exclusion must include tenant"},
 		{name: "shared_tenant", diagnostic: "shared table declares a tenant column", shared: []string{"tariffs"}},
 		{name: "geometry_srid", diagnostic: "geometry column status requires SRID 4326"},
 		{name: "geometry_index", diagnostic: "geometry column status requires a GiST index"},
@@ -219,5 +220,40 @@ func copyFixture(test *testing.T, source, destination string) {
 	}
 	if err := os.WriteFile(destination, readFixture(test, source), 0o600); err != nil {
 		test.Fatal(err)
+	}
+}
+
+// TestTablePackageHidesQuerySurface checks the compiled public table package.
+func TestTablePackageHidesQuerySurface(test *testing.T) {
+	tableImport, _, configuration := tableTypeChecker(test)
+	tables, err := configuration.Importer.Import(tableImport)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, name := range []string{"DBTX", "New", "Queries", "ZoneBoundaryParams"} {
+		if tables.Scope().Lookup(name) != nil {
+			test.Errorf("store/tables exposes %s", name)
+		}
+	}
+}
+
+// TestTenantExclusionIncludesTenantColumn requires a direct tenant column in inline exclusions.
+func TestTenantExclusionIncludesTenantColumn(test *testing.T) {
+	for _, columns := range []string{"tenant WITH =, status WITH =", "status WITH =", "(lower(tenant)) WITH =, status WITH ="} {
+		test.Run(columns, func(test *testing.T) {
+			migrations := "CREATE TABLE public.tariffs (tenant text, status text, CONSTRAINT tariff_exclusion EXCLUDE USING gist (" + columns + "));"
+			tables, err := tableSchema(migrations)
+			if err != nil {
+				test.Fatal(err)
+			}
+			err = tables["tariffs"].checkTenantUniqueness()
+			if strings.HasPrefix(columns, "tenant ") {
+				if err != nil {
+					test.Fatal(err)
+				}
+			} else {
+				expect(test, err, "exclusion constraint tariff_exclusion must include tenant")
+			}
+		})
 	}
 }

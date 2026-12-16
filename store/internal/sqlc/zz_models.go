@@ -2,7 +2,7 @@
 // versions:
 //   sqlc v1.31.1
 
-package tables
+package sqlc
 
 import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"

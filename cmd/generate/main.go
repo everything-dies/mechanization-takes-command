@@ -85,7 +85,10 @@ type Feature struct {
 	Scan             int               `json:"scan"`
 	Flags            []string          `json:"flags"`
 	Restrict         bool              `json:"restrict"`
-	Work             string            `json:"work"` // steps (the default), apply, claim, process
+	Work             string            `json:"work"` // steps (the default), apply, claim, process, list
+	List             *List             `json:"list"`
+	Isolation        string            `json:"isolation"`
+	Retries          *int              `json:"retries"`
 	Idempotent       bool              `json:"idempotent"`
 	Optional         bool              `json:"optional"`
 	Allowance        *Allowance        `json:"allowance"`
@@ -190,6 +193,12 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		case field == "capacity" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
+		case field == "list" && feature.Work != "list":
+			add("field %q only applies to work %q", field, "list")
+		case field == "isolation" && feature.Isolation != "serializable":
+			add("isolation must be serializable")
+		case field == "retries" && (feature.Isolation == "" || feature.Retries == nil || *feature.Retries < 0):
+			add("retries requires serializable isolation and a nonnegative integer")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
 		}
@@ -244,7 +253,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		add("%s", problem)
 	}
 	if feature.Permission == "read" && (feature.Kind == "saga" ||
-		feature.Kind == "http" && (feature.Work != "steps" || !feature.readOnly() || feature.Idempotent)) {
+		feature.Kind == "http" && (!feature.readOnly() || feature.Idempotent || (feature.Work != "steps" && feature.Work != "list"))) {
 		add("a writing route cannot require only read permission")
 	}
 	flags := map[string]bool{}
@@ -259,9 +268,20 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("scan must be a positive row limit")
 		}
 		switch feature.Work {
-		case "steps", "apply", "claim", "process":
+		case "steps", "apply", "claim", "process", "list":
 		default:
-			add("work must be steps, apply, claim or process, not %q", feature.Work)
+			add("work must be steps, apply, claim, process or list, not %q", feature.Work)
+		}
+		if feature.Work == "list" {
+			if err := feature.List.check(); err != nil {
+				add("%s", err)
+			}
+			if feature.Resource != nil || feature.Idempotent || feature.Optional {
+				add("work \"list\" takes no resource, idempotent or optional")
+			}
+		}
+		if feature.Isolation != "" && (slices.Contains(fields, "calls") || feature.Optional || feature.Work == "process" || feature.Work == "list") {
+			add("isolation cannot be combined with calls, optional, process or list")
 		}
 		if (feature.Work == "apply" || feature.Work == "claim") && (feature.Resource == nil || (feature.Resource.Table == "" && feature.Resource.Row == "")) {
 			add("work %q changes a resource: supply resource.table or resource.row and resource.param", feature.Work)
@@ -345,6 +365,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 }
 
 func (feature *Feature) readOnly() bool {
+	if feature.Work == "list" {
+		return true
+	}
 	if feature.ReadOnly != nil {
 		return *feature.ReadOnly
 	}
@@ -598,6 +621,10 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, rowError))
 			continue
 		}
+		if listError := feature.List.checkSchema(root); listError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, listError))
+			continue
+		}
 		for _, flag := range feature.Flags {
 			if _, ok := registry[flag]; !ok {
 				failures = append(failures, fmt.Sprintf("%s: unknown flag %q", path, flag))
@@ -706,6 +733,7 @@ func imports(code string) string {
 		{"context", "context"}, {"errors", "errors"}, {"http", "net/http"}, {"time", "time"},
 		{"factory", "github.com/fernandocamargo/contracts-experiment/service-contracts/factory"},
 		{"platform", serviceContractsModule + "/platform"},
+		{"store", serviceContractsModule + "/store"},
 		{"tables", serviceContractsModule + "/store/tables"},
 	}
 	text := []byte("import (\n")
@@ -886,6 +914,13 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.Scan > 0 {
 			text += fmt.Sprintf("Scan: %d,\n", feature.Scan)
 		}
+		if feature.Isolation == "serializable" {
+			retries := 3
+			if feature.Retries != nil {
+				retries = *feature.Retries
+			}
+			text += fmt.Sprintf("Isolation: platform.Serializable,\nRetries: %d,\n", retries)
+		}
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict")
 		if feature.Resource != nil {
 			text += "Authorize: Authorize,\n"
@@ -899,6 +934,8 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			text += optional("Optional")
 		}
 		switch feature.Work {
+		case "list":
+			body = listWiring(text, feature.List)
 		case "apply":
 			text += "Apply: Apply,\n"
 		case "claim":
@@ -912,7 +949,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 				text += "Steps: func(ctx context.Context, env factory.Env, _ struct{}, input Input) (Output, error) { return Steps(ctx, env, input) },\n"
 			}
 		}
-		body = fmt.Sprintf("return factory.Serve(runtime, service, factory.Endpoint[Input, %s, %s]{\n%s})\n", resource, output, text)
+		if feature.Work != "list" {
+			body = fmt.Sprintf("return factory.Serve(runtime, service, factory.Endpoint[Input, %s, %s]{\n%s})\n", resource, output, text)
+		}
 	}
 	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n", body) +
 		"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
@@ -926,6 +965,11 @@ func stub(pkg string, feature *Feature, kinds []kind, contracts []contract) stri
 		if each.name == "Resource" && feature.Resource.Row != "" {
 			_, model := tableNames(feature.Resource.Row)
 			code = fmt.Appendf(code, "// %s\ntype Resource = tables.%s\n\n", each.doc, model)
+			continue
+		}
+		if each.name == "Row" {
+			_, model := tableNames(feature.List.Row)
+			code = fmt.Appendf(code, "// %s\ntype Row = tables.%s\n\n", each.doc, model)
 			continue
 		}
 		code = fmt.Appendf(code, "// %s\ntype %s struct{}\n\n", each.doc, each.name)

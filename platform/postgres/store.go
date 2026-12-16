@@ -49,7 +49,13 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 	if options.ReadOnly || options.Tenant == platform.EveryTenant {
 		nativeOptions.AccessMode = pgx.ReadOnly
 	}
-	return mapError(pgx.BeginTxFunc(ctx, store.pool, nativeOptions, func(native pgx.Tx) error {
+	var database interface {
+		BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+	} = store.pool
+	if connection, ok := ctx.Value(lockedConnection{store}).(*pgx.Conn); ok {
+		database = connection
+	}
+	return mapError(pgx.BeginTxFunc(ctx, database, nativeOptions, func(native pgx.Tx) error {
 		if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
 			return err
 		}

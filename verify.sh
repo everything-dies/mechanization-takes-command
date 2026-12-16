@@ -95,7 +95,7 @@ echo "Module files are tidy."
 # Separate copies start without generated schema or feature files.
 for copy in first second; do
     find "$scratch/$copy" -type f -name zz_generated.go -delete
-    find "$scratch/$copy/store/tables" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
+    find "$scratch/$copy/store/tables" "$scratch/$copy/store/internal/sqlc" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
     (cd "$scratch/$copy" && go generate .)
 done
 diff -r "$scratch/first" "$scratch/second"

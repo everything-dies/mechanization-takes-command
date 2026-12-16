@@ -202,13 +202,7 @@ func (table Table[Row, Columns]) Find(ctx context.Context, transaction platform.
 		return nil, err
 	}
 	limit := rows.ScanLimit()
-	statement, arguments := table.selectRows(filter, order).Limit(limit + 1).Build()
-	var found []Row
-	err = rows.Query(ctx, func(rows pgx.Rows) error {
-		var readError error
-		found, readError = pgx.CollectRows(rows, pgx.RowToStructByName[Row])
-		return readError
-	}, statement, arguments...)
+	found, err := readRows[Row](ctx, rows, table.selectRows(filter, order).Limit(limit+1))
 	if err != nil {
 		return nil, err
 	}

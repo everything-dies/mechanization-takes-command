@@ -66,7 +66,7 @@ type Capacity struct {
 
 // Endpoint is one HTTP feature. I is the input, R the resource (struct{} when there is none), O the output. The
 // build fills the settings from feature.json and the functions from contracts.go. Exactly one of Steps, Apply,
-// Claim and Process is set.
+// Claim, Process and the list reader is set.
 type Endpoint[I, R, O any] struct {
 	Name         string
 	Route        string // "POST /tariff-approvals/{id}"
@@ -80,6 +80,8 @@ type Endpoint[I, R, O any] struct {
 	Row          *RowSource[R]
 	ReadOnly     bool
 	Scan         int
+	Isolation    platform.Isolation
+	Retries      int
 	Flags        []string
 	Idempotent   bool
 	Policies     map[string]Policy
@@ -98,6 +100,7 @@ type Endpoint[I, R, O any] struct {
 	Claim     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
 	Process   func(ctx context.Context, env Env, input I) error
 	Optional  func(ctx context.Context, services Services, resource R, input I, output *O) error
+	list      func(*http.Request) (readList[I, O], error)
 }
 
 // ErrStale means the caller's version is not the current one (rule 7).
@@ -142,14 +145,14 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 
 func (endpoint Endpoint[I, R, O]) check() error {
 	works := 0
-	for _, set := range []bool{endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, endpoint.Process != nil} {
+	for _, set := range []bool{endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, endpoint.Process != nil, endpoint.list != nil} {
 		if set {
 			works++
 		}
 	}
 	switch {
 	case works != 1:
-		return errors.New("exactly one of Steps, Apply, Claim and Process is needed")
+		return errors.New("exactly one of Steps, Apply, Claim, Process and list is needed")
 	case endpoint.Validate == nil || endpoint.Authorize == nil:
 		return errors.New("the Validate and Authorize contracts are needed")
 	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || endpoint.Process != nil || endpoint.Idempotent):
@@ -158,8 +161,14 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("to change a resource with Apply or Claim, feature.json needs a document or row resource")
 	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent):
 		return errors.New("a Process endpoint needs a capacity, and no resource or idempotency")
+	case endpoint.list != nil && (endpoint.Resource != nil || endpoint.Idempotent || endpoint.Optional != nil):
+		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:
 		return errors.New("an idempotent feature stores its answer, so it cannot leave optional parts out")
+	case endpoint.Isolation == platform.Serializable && (endpoint.Policies != nil || endpoint.Optional != nil || endpoint.Process != nil):
+		return errors.New("serializable isolation takes no calls, optional or process")
+	case endpoint.Retries < 0:
+		return errors.New("retries must be nonnegative")
 	case endpoint.Row != nil && (endpoint.Resource == nil || endpoint.Resource.Table != "" || endpoint.Resource.View != ""):
 		return errors.New("a row resource needs its own path parameter")
 	case endpoint.Scan < 0:
@@ -176,7 +185,8 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		return Fail(writer, err)
 	}
 	scope := featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
-		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan}
+		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan,
+		isolation: endpoint.Isolation, retries: endpoint.Retries}
 	ctx = scope.context(ctx)
 	identity := *caller
 	var err error
@@ -225,6 +235,13 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		}
 		Reply(writer, http.StatusAccepted, map[string]bool{"accepted": true})
 		return http.StatusAccepted
+	}
+	var list readList[I, O]
+	if endpoint.list != nil {
+		list, err = endpoint.list(request)
+		if err != nil {
+			return Fail(writer, err)
+		}
 	}
 	var expected int64
 	if endpoint.Apply != nil {
@@ -283,6 +300,10 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 				return endpoint.Status, result, nil
 			}
 		}
+		if list != nil {
+			page, listError := list(ctx, raw, identity, input)
+			return endpoint.Status, page, listError
+		}
 		result, stepsError := endpoint.Steps(ctx, env, loaded, input)
 		if stepsError != nil {
 			return 0, nil, stepsError
@@ -330,10 +351,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if endpoint.Resource != nil && (endpoint.Resource.Table != "" || endpoint.Row != nil) && version > 0 {
 		writer.Header().Set("ETag", strconv.Quote(strconv.FormatInt(version, 10)))
 	}
-	writer.Header().Set("Content-Type", "application/json")
-	writer.WriteHeader(status)
-	// The status is already committed, so a write failure cannot change the answer.
-	_, _ = writer.Write(append(body, '\n'))
+	Reply(writer, status, body)
 	return status
 }
 

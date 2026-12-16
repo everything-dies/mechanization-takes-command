@@ -52,6 +52,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "apply", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "process"},
+	{Kind: "http", Work: "list", List: &List{Row: "facilities"}},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
@@ -88,6 +89,13 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `environments` |", "field environments"},
 		{"| `regionSwitch` |", "field regionSwitch"},
 		{"| `skipMissingQueue` |", "field skipMissingQueue"},
+		{"func Filter(caller platform.Identity, input Input) store.Filter[Row]", "signature func Filter(caller platform.Identity, input Input) store.Filter[Row]"},
+		{"func Show(row Row) Output", "signature func Show(row Row) Output"},
+		{"| `Row` |", "type Row"},
+		{"| `list.sorts` |", "field list.sorts"},
+		{"| `list.count` |", "field list.count"},
+		{"| `isolation` |", "field isolation"},
+		{"| `retries` |", "field retries"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {
 			lines := strings.Split(reference, "\n")
@@ -151,7 +159,9 @@ func declarationSettingPaths(structure reflect.Type, prefix string) []string {
 				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".")...)
 			}
 		case reflect.Map:
-			paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".<service>.")...)
+			if field.Type.Elem().Kind() == reflect.Struct {
+				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".<service>.")...)
+			}
 		case reflect.Slice:
 			if field.Type.Elem().Kind() == reflect.Struct {
 				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+"[].")...)

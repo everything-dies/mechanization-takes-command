@@ -21,10 +21,12 @@ type TenantSource struct {
 const regionalTenant = "\x1fregional"
 
 type featureScope struct {
-	regional bool
-	shared   []string
-	readOnly bool
-	scan     int
+	regional  bool
+	shared    []string
+	readOnly  bool
+	scan      int
+	isolation platform.Isolation
+	retries   int
 }
 
 type featureScopeKey struct{}

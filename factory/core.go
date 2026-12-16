@@ -32,19 +32,25 @@ type Runtime struct {
 	keys              map[string]*sync.Mutex
 	flagDefaults      atomic.Int64
 	flagDefaultMetric metric.Int64Counter
+	storeRetryMetric  metric.Int64Counter
 }
 
 // New returns a runtime over the platform's dependencies.
 func New(deps platform.Dependencies) *Runtime {
 	runtime := &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
 	if deps.Meter != nil {
-		counter, err := deps.Meter.Int64Counter("flag_defaults_total")
-		if err != nil {
-			otel.Handle(err)
-		}
-		runtime.flagDefaultMetric = counter
+		runtime.flagDefaultMetric = counter(deps.Meter, "flag_defaults_total")
+		runtime.storeRetryMetric = counter(deps.Meter, "store_retries_total")
 	}
 	return runtime
+}
+
+func counter(meter metric.Meter, name string) metric.Int64Counter {
+	instrument, err := meter.Int64Counter(name)
+	if err != nil {
+		otel.Handle(err)
+	}
+	return instrument
 }
 
 func validTenant(tenant string) bool {
@@ -58,16 +64,23 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	if !validTenant(tenant) && (tenant != "" || !scope.regional) {
 		return errReservedTenant
 	}
-	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan}, func(raw platform.Tx) error {
-		tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
-		err := work(tx)
-		tx.publishMutex.Lock()
-		defer tx.publishMutex.Unlock()
-		if tx.firstPublishError != nil {
-			return tx.firstPublishError
-		}
-		return err
-	})
+	options := platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan, Isolation: scope.isolation}
+	attempt := func() error {
+		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
+			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
+			err := work(tx)
+			tx.publishMutex.Lock()
+			defer tx.publishMutex.Unlock()
+			if tx.firstPublishError != nil {
+				return tx.firstPublishError
+			}
+			return err
+		})
+	}
+	if scope.isolation == platform.Serializable {
+		return runtime.retrySerializable(ctx, scope.retries, attempt)
+	}
+	return attempt()
 }
 
 // ---- Errors that carry their answer -------------------------------------------------------------------------
@@ -282,6 +295,7 @@ func (runtime *Runtime) prepareReplay(ctx context.Context, caller platform.Ident
 		return ctx, nil
 	}
 	scope.readOnly = true
+	scope.isolation = ""
 	err := runtime.transaction(scope.context(ctx), caller.Tenant, func(tx *traced) error {
 		var record struct {
 			Principal string `json:"principal"`
@@ -307,39 +321,50 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 	}
 	var status int
 	var body json.RawMessage
-	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
-		name := operation + "/" + key
-		if err := tx.raw.Lock(idempotencyTable, name); err != nil {
-			return err
-		}
-		var previous stored
-		if _, err := tx.raw.Get(idempotencyTable, name, &previous); err == nil {
-			if ownerError := checkReplayPrincipal(ctx, previous.Principal); ownerError != nil {
-				return ownerError
+	name := operation + "/" + key
+	execute := func(ctx context.Context) error {
+		return runtime.transaction(ctx, tenant, func(tx *traced) error {
+			if err := tx.raw.Lock(idempotencyTable, name); err != nil {
+				return err
 			}
-			if previous.Fingerprint != fingerprint {
-				return ErrDifferentRequest
+			var previous stored
+			if _, err := tx.raw.Get(idempotencyTable, name, &previous); err == nil {
+				if ownerError := checkReplayPrincipal(ctx, previous.Principal); ownerError != nil {
+					return ownerError
+				}
+				if previous.Fingerprint != fingerprint {
+					return ErrDifferentRequest
+				}
+				status, body = previous.Status, previous.Body
+				if previous.BodyJSON != "" {
+					body = json.RawMessage(previous.BodyJSON)
+				}
+				return nil
+			} else if !errors.Is(err, platform.ErrNotFound) {
+				return err
 			}
-			status, body = previous.Status, previous.Body
-			if previous.BodyJSON != "" {
-				body = json.RawMessage(previous.BodyJSON)
+			code, answer, err := work(tx)
+			if err != nil {
+				return err
 			}
-			return nil
-		} else if !errors.Is(err, platform.ErrNotFound) {
+			encoded, err := json.Marshal(answer)
+			if err != nil {
+				return err
+			}
+			status, body = code, encoded
+			principal, _ := ctx.Value(replayPrincipalKey{}).(string)
+			_, err = tx.raw.Put(idempotencyTable, name, stored{Principal: principal, Fingerprint: fingerprint, Status: code, BodyJSON: string(encoded)}, platform.Absent)
 			return err
-		}
-		code, answer, err := work(tx)
-		if err != nil {
-			return err
-		}
-		encoded, err := json.Marshal(answer)
-		if err != nil {
-			return err
-		}
-		status, body = code, encoded
-		principal, _ := ctx.Value(replayPrincipalKey{}).(string)
-		_, err = tx.raw.Put(idempotencyTable, name, stored{Principal: principal, Fingerprint: fingerprint, Status: code, BodyJSON: string(encoded)}, platform.Absent)
-		return err
+		})
+	}
+	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+	locker, canPin := runtime.Deps.Store.(interface {
+		WithDocumentLock(context.Context, string, string, string, func(context.Context) error) error
 	})
+	if scope.isolation == platform.Serializable && canPin {
+		err := locker.WithDocumentLock(ctx, scope.storageTenant(tenant), idempotencyTable, name, execute)
+		return status, body, err
+	}
+	err := execute(ctx)
 	return status, body, err
 }

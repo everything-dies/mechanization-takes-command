@@ -15,6 +15,16 @@ type Resource struct {
 	Param string `json:"param"`
 }
 
+// List selects the relation, allowed orders, page sizes and optional count.
+type List struct {
+	Row   string              `json:"row"`
+	Sorts map[string][]string `json:"sorts"`
+	Sort  string              `json:"sort"`
+	Size  int                 `json:"size"`
+	Max   int                 `json:"max"`
+	Count bool                `json:"count"`
+}
+
 func (resource Resource) describe() string {
 	if resource.Row != "" {
 		return "row of " + resource.Row
@@ -148,7 +158,9 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	}
 	// HTTP.
 	kinds := []kind{{"Input", "Input is the request: its JSON body, and its path and query parameters (tags path:\"name\" and query:\"name\")."}}
-	if feature.Work != "process" {
+	if feature.Work == "list" {
+		kinds = append(kinds, kind{"Output", "Output is one item in the page."})
+	} else if feature.Work != "process" {
 		kinds = append(kinds, kind{"Output", "Output is the answer."})
 	}
 	authorize := contract{name: "Authorize", params: []param{callerParam, inputParam}, results: []string{"error"}, required: true,
@@ -178,6 +190,13 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 		return append([]param{params[0], params[1], resourceParam}, params[2:]...)
 	}
 	switch feature.Work {
+	case "list":
+		kinds = append(kinds, kind{"Row", "Row is the model of the table selected by list.row."})
+		list = append(list,
+			contract{name: "Filter", params: []param{callerParam, inputParam}, results: []string{"store.Filter[Row]"}, required: true,
+				doc: "Filter selects the rows for the caller's request within the city.", stub: "return store.All[Row]()"},
+			contract{name: "Show", params: []param{p("row", "Row")}, results: []string{"Output"}, required: true,
+				doc: "Show returns the public fields of one row.", stub: "return Output{}"})
 	case "apply":
 		list = append(list, contract{name: "Apply", params: []param{ctxParam, envParam, resourceParam, inputParam}, results: []string{"Resource", "Output", "error"}, required: true,
 			doc: "Apply returns the resource after the change, and the answer. The build checks If-Match first (412 when stale) and writes the resource with its version.", stub: "return resource, Output{}, errors.New(\"not decided yet\")"})
@@ -201,7 +220,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},

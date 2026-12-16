@@ -113,6 +113,13 @@ func (table *tableDefinition) checkTenantUniqueness() error {
 		}
 	}
 	for _, constraint := range table.constraints {
+		if constraint.GetContype() == pgquery.ConstrType_CONSTR_EXCLUSION &&
+			!slices.ContainsFunc(constraint.GetExclusions(), func(element *pgquery.Node) bool {
+				parts := element.GetList().GetItems()
+				return len(parts) != 0 && parts[0].GetIndexElem().GetName() == "tenant"
+			}) {
+			return fmt.Errorf("exclusion constraint %s must include tenant", constraint.Conname)
+		}
 		if constraint.GetContype() != pgquery.ConstrType_CONSTR_UNIQUE || slices.Contains(sqlNames(constraint.Keys), "tenant") {
 			continue
 		}

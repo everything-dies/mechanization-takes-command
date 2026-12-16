@@ -1,0 +1,7 @@
+{
+  "route": "PUT /cities/{city}/assignment-rules/order",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "isolation": "serializable",
+  "retries": 3
+}

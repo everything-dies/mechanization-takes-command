@@ -151,6 +151,7 @@ Declare the types that the build names, with these exact names. Their fields are
 |---|---|---|
 | `Input` | HTTP, saga | the request: the JSON body, and the path and query parameters |
 | `Output` | HTTP (not `process`), saga | the answer, as JSON |
+| `Row` | HTTP `list` | an alias for the model selected by `list.row` |
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
 | `State` | saga | what the steps know and remember |
 | `Event` | consumer, projection | the body of one message |
@@ -213,7 +214,16 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
-| `work` | `steps` (the default), `apply`, `claim` or `process`. It decides the function that does the work. |
+| `work` | `steps` (the default), `apply`, `claim`, `process` or `list`. It selects the contracts that do the work. |
+| `list` | selects the table, sort orders, page sizes and optional count for `work: list`. |
+| `list.row` | a relational table in `store/tables`. Declare its model as `Row`. |
+| `list.sorts` | named lists of columns. A leading `-` means descending. Each order uses one direction and non-null columns, with `id` last. The runtime appends `id` when omitted. |
+| `list.sort` | the default name from `list.sorts`. |
+| `list.size` | the default positive page size. |
+| `list.max` | the maximum permitted page size. |
+| `list.count` | set to true to include the total number of rows matching the filter. |
+| `isolation` | set to `serializable` to retry an HTTP transaction on SQLSTATE `40001`. Incompatible with `calls`, `optional`, `process` and `list`. |
+| `retries` | the number of retries after the first serializable attempt. Defaults to 3. Set to 0 for one attempt. |
 | `idempotent` | the request takes an `Idempotency-Key` header. Adds `Same`. |
 | `optional` | parts of the answer can be left out. Adds `Optional`. |
 | `allowance` | the rate limit for each feature, city and caller on one replica. The regional limit is the configured limit times the number of replicas. |
@@ -494,6 +504,21 @@ func Transient(err error) bool {
 - Write `Transient` only when the default does not fit.
 
 ---
+
+### 2.12 `Filter` and `Show` (`"work": "list"`)
+
+```go
+func Filter(caller platform.Identity, input Input) store.Filter[Row]
+func Show(row Row) Output
+```
+
+`Filter` selects which rows the caller sees within the resolved city. `Show` projects one row into an item without reading data. The list answer contains `items`, plus `next` when another page exists and `total` when `list.count` is enabled.
+
+The query accepts `sort`, `size` and `after`. Pass the opaque `next` value as `after` with the same sort. Invalid values return 400. Each page uses a read-only repeatable-read transaction so the items and total share a snapshot. Later pages read a new snapshot and continue strictly after the last key. The total counts the filter before the cursor.
+
+### 2.13 Serializable writes
+
+Each retry reruns the transactional work in a fresh transaction. Failed attempts roll back their writes and staged events. An exhausted serialization failure returns 409. The `store_retries_total` counter increases for each retry. Keep external effects out of the transactional work.
 
 ## Part 3. Sagas (`"kind": "saga"`)
 

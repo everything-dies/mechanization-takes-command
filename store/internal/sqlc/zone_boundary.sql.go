@@ -3,7 +3,7 @@
 //   sqlc v1.31.1
 // source: zone_boundary.sql
 
-package tables
+package sqlc
 
 import (
 	"context"

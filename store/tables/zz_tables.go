@@ -5,8 +5,36 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/internal/sqlc"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// AssignmentRule is the generated database row model.
+type AssignmentRule = sqlc.AssignmentRule
+
+// DailyCoverageRow is the generated database row model.
+type DailyCoverageRow = sqlc.DailyCoverageRow
+
+// Document is the generated database row model.
+type Document = sqlc.Document
+
+// Facility is the generated database row model.
+type Facility = sqlc.Facility
+
+// OutboxMessage is the generated database row model.
+type OutboxMessage = sqlc.OutboxMessage
+
+// RateBand is the generated database row model.
+type RateBand = sqlc.RateBand
+
+// Tariff is the generated database row model.
+type Tariff = sqlc.Tariff
+
+// Tenant is the generated database row model.
+type Tenant = sqlc.Tenant
+
+// Zone is the generated database row model.
+type Zone = sqlc.Zone
 
 type assignmentRulesColumns struct {
 	// Tenant filters and sorts by tenant.

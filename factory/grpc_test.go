@@ -17,6 +17,7 @@ func TestMapGRPCError(test *testing.T) {
 		code codes.Code
 		want error
 	}{
+		{codes.OK, nil},
 		{codes.AlreadyExists, platform.ErrConflict},
 		{codes.Unavailable, platform.ErrUnavailable},
 		{codes.ResourceExhausted, platform.ErrUnavailable},
@@ -25,7 +26,14 @@ func TestMapGRPCError(test *testing.T) {
 		{codes.NotFound, platform.ErrNotFound},
 		{codes.InvalidArgument, platform.ErrRejected},
 		{codes.PermissionDenied, platform.ErrRejected},
+		{codes.Canceled, platform.ErrRejected},
+		{codes.Unknown, platform.ErrRejected},
+		{codes.FailedPrecondition, platform.ErrRejected},
+		{codes.OutOfRange, platform.ErrRejected},
+		{codes.Unauthenticated, platform.ErrRejected},
 		{codes.Internal, platform.ErrRejected},
+		{codes.DataLoss, platform.ErrRejected},
+		{codes.Unimplemented, platform.ErrRejected},
 	} {
 		test.Run(fixture.code.String(), func(test *testing.T) {
 			if got := MapGRPCError(status.Error(fixture.code, "downstream message")); !errors.Is(got, fixture.want) {

@@ -122,6 +122,29 @@ func TestOptimizerRefreshesCredentialsOnceAfterUnauthorized(test *testing.T) {
 	}
 }
 
+func TestWarehouseUsesTheGeneratedServicePolicyWrapper(test *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/occupancy/central" {
+			test.Errorf("warehouse path=%q", request.URL.Path)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(writer, `{"occupied_spaces":7,"capacity":20}`)
+	}))
+	defer server.Close()
+	handle, err := NewWarehouse(server.URL)
+	if err != nil {
+		test.Fatal(err)
+	}
+	services := (Services{Warehouse: handle}).WithPolicies(map[string]Policy{"warehouse": {Attempts: 1, Timeout: 2 * time.Second}})
+	if services.Warehouse.policy.Attempts != 1 || services.Warehouse.policy.Timeout != 2*time.Second || services.Warehouse.policy.Dependency != "warehouse" {
+		test.Fatalf("warehouse policy = %+v", services.Warehouse.policy)
+	}
+	result, err := services.Warehouse.GetOccupancy(context.Background(), "central")
+	if err != nil || result.OccupiedSpaces != 7 || result.Capacity != 20 {
+		test.Fatalf("warehouse occupancy=%+v, error=%v", result, err)
+	}
+}
+
 func TestFeatureCallsOverrideTheGeneratedServicePolicy(test *testing.T) {
 	handle, err := NewOptimizer("http://localhost", platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {

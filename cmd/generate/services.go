@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"go/format"
 	"go/types"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -23,6 +25,7 @@ import (
 type serviceConfig struct {
 	Protocol string `json:"protocol"`
 	Contract string `json:"contract"`
+	Client   string `json:"client"`
 	Auth     struct {
 		Audience string `json:"audience"`
 	} `json:"auth"`
@@ -43,8 +46,10 @@ type servicePackage struct {
 	key        string
 	name       string
 	field      string
+	protocol   string
 	clientPath string
 	clientPkg  *packages.Package
+	clientType string
 	config     serviceConfig
 }
 
@@ -84,8 +89,11 @@ func generateServices(root string) error {
 		if decodeError := decoder.Decode(&config); decodeError != nil {
 			return fmt.Errorf("%s: %w", path, decodeError)
 		}
-		if config.Protocol != "http" || config.Contract == "" {
-			return fmt.Errorf("%s: this build accepts http services with a contract", path)
+		if !slices.Contains([]string{"http", "grpc", "go"}, config.Protocol) || config.Contract == "" {
+			return fmt.Errorf("%s: protocol must be http, grpc or go, with a contract", path)
+		}
+		if config.Protocol == "grpc" && config.Auth.Audience == "" {
+			return fmt.Errorf("%s: gRPC services must declare an auth audience", path)
 		}
 		if config.Calls.Attempts < 1 || config.Calls.Failures < 1 {
 			return fmt.Errorf("%s: calls.attempts and calls.failures must be positive", path)
@@ -102,31 +110,64 @@ func generateServices(root string) error {
 			return fmt.Errorf("%s: contract must stay inside its service folder", path)
 		}
 		output := filepath.Join(folder, "client")
-		if removeError := os.RemoveAll(output); removeError != nil {
-			return removeError
+		if config.Protocol != "go" {
+			if removeError := os.RemoveAll(output); removeError != nil {
+				return removeError
+			}
 		}
 		packageName := strings.ReplaceAll(filepath.Base(folder), "-", "")
-		options := gen.Options{Generator: gen.GenerateOptions{GoVersion: "1.27.5"}}
-		contractData, readError := options.SetLocation(contract, gen.RemoteOptions{})
-		if readError != nil {
-			return fmt.Errorf("read %s contract: %w", folder, readError)
-		}
-		spec, parseError := ogen.Parse(contractData)
-		if parseError != nil {
-			return fmt.Errorf("parse %s contract: %w", folder, parseError)
-		}
-		generator, generationError := gen.NewGenerator(spec, options)
-		if generationError != nil {
-			return fmt.Errorf("build %s client: %w", folder, generationError)
-		}
-		if err := os.MkdirAll(output, 0o750); err != nil {
-			return err
-		}
-		if generationError := generator.WriteSource(genfs.FormattedSource{Root: output}, packageName); generationError != nil {
-			return fmt.Errorf("generate %s client: %w", folder, generationError)
-		}
-		if err := addGeneratedPackageComment(output, packageName); err != nil {
-			return err
+		clientType := "Client"
+		switch config.Protocol {
+		case "grpc":
+			clientType = exportedServiceName(filepath.Base(folder)) + "Client"
+			plugins := `{"version":"v2","plugins":[{"local":["go","tool","protoc-gen-go"],"out":"client","opt":["paths=source_relative"]},{"local":["go","tool","protoc-gen-go-grpc"],"out":"client","opt":["paths=source_relative"]}]}`
+			command := exec.CommandContext(context.Background(), "go", "tool", "-modfile=../../tools/proto/go.mod", "buf", "generate", "--template", plugins)
+			command.Dir = folder
+			bufCache, cacheError := os.MkdirTemp("", "service-contracts-buf-")
+			if cacheError != nil {
+				return cacheError
+			}
+			command.Env = append(os.Environ(), "BUF_CACHE_DIR="+bufCache)
+			if result, commandError := command.CombinedOutput(); commandError != nil {
+				return errors.Join(fmt.Errorf("generate %s gRPC client: %w\n%s", folder, commandError, result), os.RemoveAll(bufCache))
+			}
+			if removeError := os.RemoveAll(bufCache); removeError != nil {
+				return removeError
+			}
+			if commentError := addGeneratedPackageCommentFile(output, filepath.Base(contract[:len(contract)-len(filepath.Ext(contract))])+".pb.go", packageName, "generated gRPC client"); commentError != nil {
+				return commentError
+			}
+		case "go":
+			clientType = config.Client
+			if clientType == "" {
+				return fmt.Errorf("%s: go services must name their client type", path)
+			}
+			if _, statError := os.Stat(contract); statError != nil {
+				return fmt.Errorf("%s: read Go client contract: %w", path, statError)
+			}
+		default:
+			options := gen.Options{Generator: gen.GenerateOptions{GoVersion: "1.27.5"}}
+			contractData, readError := options.SetLocation(contract, gen.RemoteOptions{})
+			if readError != nil {
+				return fmt.Errorf("read %s contract: %w", folder, readError)
+			}
+			spec, parseError := ogen.Parse(contractData)
+			if parseError != nil {
+				return fmt.Errorf("parse %s contract: %w", folder, parseError)
+			}
+			generator, generationError := gen.NewGenerator(spec, options)
+			if generationError != nil {
+				return fmt.Errorf("build %s client: %w", folder, generationError)
+			}
+			if err := os.MkdirAll(output, 0o750); err != nil {
+				return err
+			}
+			if generationError := generator.WriteSource(genfs.FormattedSource{Root: output}, packageName); generationError != nil {
+				return fmt.Errorf("generate %s client: %w", folder, generationError)
+			}
+			if err := addGeneratedPackageComment(output, packageName); err != nil {
+				return err
+			}
 		}
 		loaded, loadError := packages.Load(&packages.Config{Dir: root, Mode: packages.NeedName | packages.NeedTypes}, "./"+filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client")))
 		if loadError != nil || len(loaded) != 1 || len(loaded[0].Errors) != 0 {
@@ -134,24 +175,34 @@ func generateServices(root string) error {
 			return fmt.Errorf("load generated client %s: %w", folder, errors.Join(loadErrors...))
 		}
 		name := exportedServiceName(filepath.Base(folder))
-		services = append(services, servicePackage{key: filepath.Base(folder), name: name, field: name, clientPath: filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client")), clientPkg: loaded[0], config: config})
+		services = append(services, servicePackage{key: filepath.Base(folder), name: name, field: name, protocol: config.Protocol, clientPath: filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client")), clientPkg: loaded[0], clientType: clientType, config: config})
 	}
 	return writeServiceHandles(root, services)
 }
 
 func addGeneratedPackageComment(output, packageName string) error {
+	return addGeneratedPackageCommentFile(output, "oas_interfaces_gen.go", packageName, "generated HTTP client")
+}
+
+func addGeneratedPackageCommentFile(output, filename, packageName, description string) error {
 	clientRoot, err := os.OpenRoot(output)
 	if err != nil {
 		return err
 	}
-	file, err := clientRoot.ReadFile("oas_interfaces_gen.go")
+	file, err := clientRoot.ReadFile(filename)
 	if err != nil {
 		return errors.Join(err, clientRoot.Close())
 	}
-	comment := []byte("// Package " + packageName + " contains the generated HTTP client.\n")
-	updated := comment
-	updated = append(updated, file...)
-	return errors.Join(clientRoot.WriteFile("oas_interfaces_gen.go", updated, 0o600), clientRoot.Close())
+	packageLine := bytes.Index(file, []byte("\npackage "))
+	if packageLine < 0 {
+		return errors.Join(fmt.Errorf("%s has no package clause", filename), clientRoot.Close())
+	}
+	comment := []byte("// Package " + packageName + " contains the " + description + ".\n")
+	updated := append([]byte(nil), file[:packageLine+1]...)
+	updated = append(updated, '\n')
+	updated = append(updated, comment...)
+	updated = append(updated, file[packageLine+1:]...)
+	return errors.Join(clientRoot.WriteFile(filename, updated, 0o600), clientRoot.Close())
 }
 
 func packageErrors(loaded []*packages.Package) []error {
@@ -189,6 +240,9 @@ import (
 	"time"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 `)
+	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.protocol == "grpc" }) {
+		source.WriteString("\t\"crypto/tls\"\n\t\"google.golang.org/grpc\"\n\t\"google.golang.org/grpc/credentials\"\n")
+	}
 	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.config.Auth.Audience != "" }) {
 		source.WriteString("\t\"errors\"\n")
 	}
@@ -211,17 +265,35 @@ import (
 	source.WriteString("\treturn services\n}\n")
 	for index := range services {
 		service := &services[index]
-		clientType := service.clientPkg.Types.Scope().Lookup("Client")
+		clientType := service.clientPkg.Types.Scope().Lookup(service.clientType)
 		if clientType == nil {
 			return fmt.Errorf("%s: generated client has no Client type", service.name)
 		}
-		fmt.Fprintf(&source, "\n// %s calls the %s service with its generated client.\ntype %s struct { client *%s.Client; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, service.clientPkg.Name)
+		clientDeclaration := service.clientPkg.Name + "." + service.clientType
+		if service.protocol != "grpc" {
+			clientDeclaration = "*" + clientDeclaration
+		}
+		if service.protocol == "grpc" {
+			fmt.Fprintf(&source, "\n// %s calls the %s service with its gRPC client.\ntype %s struct { client %s; connection *grpc.ClientConn; credentials *grpcServiceCredentials; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, clientDeclaration)
+		} else {
+			fmt.Fprintf(&source, "\n// %s calls the %s service with its client.\ntype %s struct { client %s; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, clientDeclaration)
+		}
 		parameters, authSetup := "", ""
 		if service.config.Auth.Audience != "" {
 			parameters = ", credentials ...platform.Credentials"
 			authSetup = fmt.Sprintf("if len(credentials) == 0 || credentials[0] == nil { return nil, errors.New(%q) }; serviceHTTPClient := ServiceHTTPClientForCredentials(credentials[0], %q);\n\t", service.key+" requires credentials", service.config.Auth.Audience)
 		}
-		fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n", service.name, service.name, service.name, parameters, service.name, authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience), service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
+		switch service.protocol {
+		case "grpc":
+			parameters = ", credentialSource platform.Credentials, tlsConfig *tls.Config, dialOptions ...grpc.DialOption"
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n", service.name, service.name, service.name, parameters, service.name)
+			source.WriteString("\tif credentialSource == nil { return nil, errors.New(\"service requires credentials\") }\n\tif tlsConfig == nil { tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12} } else { tlsConfig = tlsConfig.Clone(); if tlsConfig.MinVersion == 0 { tlsConfig.MinVersion = tls.VersionTLS12 } }\n\toptions := append([]grpc.DialOption(nil), dialOptions...)\n\toptions = append(options, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithUnaryInterceptor(GRPCTraceUnaryClientInterceptor))\n\tconnection, err := grpc.NewClient(serverURL, options...)\n\tif err != nil { return nil, err }\n")
+			fmt.Fprintf(&source, "\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: %s.New%sClient(connection), connection: connection, credentials: newGRPCServiceCredentials(credentialSource, %q), breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n\n// Close closes the connection to %s.\nfunc (handle *%s) Close() error { return handle.connection.Close() }\n", service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name, service.clientPkg.Name, service.name, service.config.Auth.Audience, service.name, service.name)
+		case "go":
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string) (*%s, error) {\n\tclient, err := %s.NewClient(serverURL)\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n", service.name, service.name, service.name, service.name, service.clientPkg.Name, service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
+		default:
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil\n}\n", service.name, service.name, service.name, parameters, service.name, authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience), service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
+		}
 		fmt.Fprintf(&source, "\n// With%sPolicy returns a handle that uses the feature's call policy.\nfunc (handle *%s) With%sPolicy(policy Policy) *%s {\n\tcopy := *handle\n\tpolicy.Dependency = %q\n\tcopy.policy = mergePolicy(handle.policy, policy)\n\treturn &copy\n}\n", service.name, service.name, service.name, service.name, service.key)
 		if err := writeServiceMethods(&source, service); err != nil {
 			return err
@@ -242,8 +314,11 @@ func serviceHTTPClient(audience string) string {
 }
 
 func writeServiceMethods(source *strings.Builder, service *servicePackage) error {
-	clientType := service.clientPkg.Types.Scope().Lookup("Client").Type()
+	clientType := service.clientPkg.Types.Scope().Lookup(service.clientType).Type()
 	methods := types.NewMethodSet(types.NewPointer(clientType))
+	if _, ok := clientType.Underlying().(*types.Interface); ok {
+		methods = types.NewMethodSet(clientType)
+	}
 	known := map[string]bool{}
 	for index := 0; index < methods.Len(); index++ {
 		method := methods.At(index).Obj()
@@ -264,12 +339,21 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			if i == 0 {
 				name = "ctx"
 			}
-			params[i] = name + " " + types.TypeString(args.At(i).Type(), func(pkg *types.Package) string {
+			argumentType := args.At(i).Type()
+			variadic := signature.Variadic() && i == args.Len()-1
+			if variadic {
+				argumentType = argumentType.(*types.Slice).Elem()
+			}
+			parameterType := types.TypeString(argumentType, func(pkg *types.Package) string {
 				if pkg.Path() == service.clientPkg.PkgPath {
 					return service.clientPkg.Name
 				}
 				return pkg.Name()
 			})
+			if variadic {
+				parameterType = "..." + parameterType
+			}
+			params[i] = name + " " + parameterType
 			callArgs[i] = name
 		}
 		callArgs[0] = "executionContext"
@@ -280,7 +364,19 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			}
 			return pkg.Name()
 		})
-		fmt.Fprintf(source, "\n// %s calls %s.%s with the generated client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunService(ctx, handle.policy, handle.breaker, %t, func(executionContext context.Context) (%s, error) {\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return nil, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, operation, strings.Join(callArgs, ", "))
+		if service.protocol == "grpc" {
+			if !signature.Variadic() || args.Len() < 3 {
+				return fmt.Errorf("%s.%s: gRPC method must accept call options", service.name, operation)
+			}
+			callOptions := callArgs[len(callArgs)-1]
+			if typeName(args.At(args.Len()-1).Type().(*types.Slice).Elem()) != "grpc.CallOption" {
+				return fmt.Errorf("%s.%s: gRPC method options must use grpc.CallOption", service.name, operation)
+			}
+			callArgs[len(callArgs)-1] = "append(append([]grpc.CallOption(nil), " + callOptions + "...), grpc.PerRPCCredentials(tokenSource))..."
+			fmt.Fprintf(source, "\n// %s calls %s.%s with the gRPC client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunGRPCService(ctx, handle.policy, handle.breaker, %t, handle.credentials, func(executionContext context.Context, tokenSource *grpcTokenSource) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "))
+		} else {
+			fmt.Fprintf(source, "\n// %s calls %s.%s with the client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunService(ctx, handle.policy, handle.breaker, %t, func(executionContext context.Context) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "))
+		}
 		writeResultMappings(source, service, resultType)
 		source.WriteString("\t\treturn result, nil\n\t})\n}\n")
 	}

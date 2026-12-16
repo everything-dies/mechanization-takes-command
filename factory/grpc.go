@@ -2,13 +2,74 @@ package factory
 
 import (
 	"context"
+	"errors"
+	"sync"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"golang.org/x/oauth2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
+
+type grpcTokenSource struct{ source oauth2.TokenSource }
+
+func (source grpcTokenSource) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	if source.source == nil {
+		return nil, errors.New("gRPC credentials are missing")
+	}
+	token, err := source.source.Token()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"authorization": "Bearer " + token.AccessToken}, nil
+}
+
+func (grpcTokenSource) RequireTransportSecurity() bool { return true }
+
+type grpcServiceCredentials struct {
+	credentials platform.Credentials
+	audience    string
+	mutex       sync.Mutex
+	source      *grpcTokenSource
+}
+
+func newGRPCServiceCredentials(credentials platform.Credentials, audience string) *grpcServiceCredentials {
+	return &grpcServiceCredentials{
+		credentials: credentials,
+		audience:    audience,
+		source:      &grpcTokenSource{source: credentials.For(audience)},
+	}
+}
+
+func (credentials *grpcServiceCredentials) tokenSource(rejected *grpcTokenSource) *grpcTokenSource {
+	credentials.mutex.Lock()
+	defer credentials.mutex.Unlock()
+	// A late rejection must not replace the source another call already refreshed.
+	if rejected == credentials.source {
+		credentials.source = &grpcTokenSource{source: credentials.credentials.For(credentials.audience)}
+	}
+	return credentials.source
+}
+
+// RunGRPCService applies the handle policy, refreshes credentials once after authentication failure, and maps gRPC errors.
+func RunGRPCService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, credentials *grpcServiceCredentials, call func(context.Context, *grpcTokenSource) (T, error)) (T, error) {
+	refreshed := false
+	return RunService(ctx, policy, breaker, repeatable, func(callContext context.Context) (T, error) {
+		if credentials == nil {
+			var zero T
+			return zero, platform.ErrRejected
+		}
+		source := credentials.tokenSource(nil)
+		result, err := call(callContext, source)
+		if !refreshed && status.Code(err) == codes.Unauthenticated {
+			refreshed = true
+			result, err = call(callContext, credentials.tokenSource(source))
+		}
+		return result, MapGRPCError(err)
+	})
+}
 
 // MapGRPCError maps a gRPC status to the shared platform error vocabulary.
 func MapGRPCError(err error) error {

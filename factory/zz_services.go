@@ -4,9 +4,14 @@ package factory
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/warehouse/client"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"time"
 )
 
@@ -16,19 +21,84 @@ type Services struct {
 	Clock platform.Clock
 	// Logger writes runtime events.
 	Logger platform.Logger
+	// Occupancy is the generated handle for Occupancy.
+	Occupancy *Occupancy
 	// Optimizer is the generated handle for Optimizer.
 	Optimizer *Optimizer
+	// Warehouse is the generated handle for Warehouse.
+	Warehouse *Warehouse
 }
 
 // WithPolicies returns service handles with the feature's call overrides.
 func (services Services) WithPolicies(policies map[string]Policy) Services {
+	if services.Occupancy != nil {
+		services.Occupancy = services.Occupancy.WithOccupancyPolicy(policies["occupancy"])
+	}
 	if services.Optimizer != nil {
 		services.Optimizer = services.Optimizer.WithOptimizerPolicy(policies["optimizer"])
+	}
+	if services.Warehouse != nil {
+		services.Warehouse = services.Warehouse.WithWarehousePolicy(policies["warehouse"])
 	}
 	return services
 }
 
-// Optimizer calls the Optimizer service with its generated client.
+// Occupancy calls the Occupancy service with its gRPC client.
+type Occupancy struct {
+	client      occupancy.OccupancyClient
+	connection  *grpc.ClientConn
+	credentials *grpcServiceCredentials
+	breaker     *Breaker
+	policy      Policy
+}
+
+// NewOccupancy creates the typed handle for Occupancy.
+func NewOccupancy(serverURL string, credentialSource platform.Credentials, tlsConfig *tls.Config, dialOptions ...grpc.DialOption) (*Occupancy, error) {
+	if credentialSource == nil {
+		return nil, errors.New("service requires credentials")
+	}
+	if tlsConfig == nil {
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else {
+		tlsConfig = tlsConfig.Clone()
+		if tlsConfig.MinVersion == 0 {
+			tlsConfig.MinVersion = tls.VersionTLS12
+		}
+	}
+	options := append([]grpc.DialOption(nil), dialOptions...)
+	options = append(options, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithUnaryInterceptor(GRPCTraceUnaryClientInterceptor))
+	connection, err := grpc.NewClient(serverURL, options...)
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "occupancy", Attempts: 2, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	return &Occupancy{client: occupancy.NewOccupancyClient(connection), connection: connection, credentials: newGRPCServiceCredentials(credentialSource, "parking-occupancy"), breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil
+}
+
+// Close closes the connection to Occupancy.
+func (handle *Occupancy) Close() error { return handle.connection.Close() }
+
+// WithOccupancyPolicy returns a handle that uses the feature's call policy.
+func (handle *Occupancy) WithOccupancyPolicy(policy Policy) *Occupancy {
+	copy := *handle
+	policy.Dependency = "occupancy"
+	copy.policy = mergePolicy(handle.policy, policy)
+	return &copy
+}
+
+// GetOccupancy calls Occupancy.GetOccupancy with the gRPC client.
+func (handle *Occupancy) GetOccupancy(ctx context.Context, argument1 *occupancy.GetOccupancyRequest, argument2 ...grpc.CallOption) (*occupancy.GetOccupancyResponse, error) {
+	return RunGRPCService(ctx, handle.policy, handle.breaker, true, handle.credentials, func(executionContext context.Context, tokenSource *grpcTokenSource) (*occupancy.GetOccupancyResponse, error) {
+		var zeroResult *occupancy.GetOccupancyResponse
+		result, err := handle.client.GetOccupancy(executionContext, argument1, append(append([]grpc.CallOption(nil), argument2...), grpc.PerRPCCredentials(tokenSource))...)
+		if err != nil {
+			return zeroResult, err
+		}
+		return result, nil
+	})
+}
+
+// Optimizer calls the Optimizer service with its client.
 type Optimizer struct {
 	client  *optimizer.Client
 	breaker *Breaker
@@ -57,12 +127,13 @@ func (handle *Optimizer) WithOptimizerPolicy(policy Policy) *Optimizer {
 	return &copy
 }
 
-// EstimateRates calls Optimizer.EstimateRates with the generated client.
+// EstimateRates calls Optimizer.EstimateRates with the client.
 func (handle *Optimizer) EstimateRates(ctx context.Context, argument1 *optimizer.EstimateRequest) (optimizer.EstimateRatesRes, error) {
 	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (optimizer.EstimateRatesRes, error) {
+		var zeroResult optimizer.EstimateRatesRes
 		result, err := handle.client.EstimateRates(executionContext, argument1)
 		if err != nil {
-			return nil, err
+			return zeroResult, err
 		}
 		switch result.(type) {
 		case *optimizer.EstimateRatesBadGateway:
@@ -94,12 +165,13 @@ func (handle *Optimizer) EstimateRates(ctx context.Context, argument1 *optimizer
 	})
 }
 
-// UpdateRates calls Optimizer.UpdateRates with the generated client.
+// UpdateRates calls Optimizer.UpdateRates with the client.
 func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.EstimateRequest) (optimizer.UpdateRatesRes, error) {
 	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (optimizer.UpdateRatesRes, error) {
+		var zeroResult optimizer.UpdateRatesRes
 		result, err := handle.client.UpdateRates(executionContext, argument1)
 		if err != nil {
-			return nil, err
+			return zeroResult, err
 		}
 		switch result.(type) {
 		case *optimizer.UpdateRatesBadGateway:
@@ -126,6 +198,43 @@ func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.E
 			return nil, MapServiceStatus(401)
 		case *optimizer.UpdateRatesUnprocessableEntity:
 			return nil, MapServiceStatus(422)
+		}
+		return result, nil
+	})
+}
+
+// Warehouse calls the Warehouse service with its client.
+type Warehouse struct {
+	client  *client.Client
+	breaker *Breaker
+	policy  Policy
+}
+
+// NewWarehouse creates the typed handle for Warehouse.
+func NewWarehouse(serverURL string) (*Warehouse, error) {
+	client, err := client.NewClient(serverURL)
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "warehouse", Attempts: 2, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	return &Warehouse{client: client, breaker: NewBreaker(policy.Failures, policy.Cooldown), policy: policy}, nil
+}
+
+// WithWarehousePolicy returns a handle that uses the feature's call policy.
+func (handle *Warehouse) WithWarehousePolicy(policy Policy) *Warehouse {
+	copy := *handle
+	policy.Dependency = "warehouse"
+	copy.policy = mergePolicy(handle.policy, policy)
+	return &copy
+}
+
+// GetOccupancy calls Warehouse.GetOccupancy with the client.
+func (handle *Warehouse) GetOccupancy(ctx context.Context, argument1 string) (client.Occupancy, error) {
+	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (client.Occupancy, error) {
+		var zeroResult client.Occupancy
+		result, err := handle.client.GetOccupancy(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
 		}
 		return result, nil
 	})

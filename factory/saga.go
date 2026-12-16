@@ -212,8 +212,7 @@ func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fin
 	lock.Lock()
 	defer lock.Unlock()
 	var record sagaRecord
-	err := runner.runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		tx := platform.Scoped(raw, tenant)
+	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {
 		if err := tx.Lock(sagaTable, name); err != nil {
 			return err
 		}
@@ -371,8 +370,7 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	var status int
 	var answer json.RawMessage
 	ctx = context.WithValue(ctx, tenantContext{}, record.Tenant)
-	err = runner.runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		tx := platform.Scoped(raw, record.Tenant)
+	err = runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: record.Tenant}, func(tx platform.Tx) error {
 		code, body, finishError := runner.saga.Finish(ctx, tx, record.ID, state)
 		if finishError != nil {
 			return finishError
@@ -447,8 +445,8 @@ func (runner *Runner[S]) compensate(ctx context.Context, record *sagaRecord, ans
 
 // save stores the run, scoped to its tenant.
 func (runner *Runner[S]) save(ctx context.Context, record *sagaRecord) error {
-	return runner.runtime.Deps.Store.Transaction(context.WithoutCancel(ctx), func(raw platform.Tx) error {
-		_, err := platform.Scoped(raw, record.Tenant).Put(sagaTable, record.Saga+"/"+record.Key, *record, platform.Any)
+	return runner.runtime.Deps.Store.Transaction(context.WithoutCancel(ctx), platform.TxOptions{Tenant: record.Tenant}, func(tx platform.Tx) error {
+		_, err := tx.Put(sagaTable, record.Saga+"/"+record.Key, *record, platform.Any)
 		return err
 	})
 }
@@ -456,7 +454,7 @@ func (runner *Runner[S]) save(ctx context.Context, record *sagaRecord) error {
 // ---- Recovery (rule 27) ------------------------------------------------------------------------------------------
 
 // Recover finishes or undoes every saga run that a crash stopped, for every tenant. A run whose deadline has passed
-// is undone. Wire it as platform.Service.Recover. Running it again changes nothing.
+// is undone. The service runs recovery during Start.
 func (runtime *Runtime) Recover(ctx context.Context) error {
 	runtime.mutex.Lock()
 	names := make([]string, 0, len(runtime.sagas))
@@ -480,8 +478,8 @@ func (runtime *Runtime) Recover(ctx context.Context) error {
 func (runner *Runner[S]) recover(ctx context.Context) error {
 	var unfinished []sagaRecord
 	// The one read across tenants: it only finds the runs. Every change below is scoped to the run's tenant.
-	err := runner.runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		return raw.Scan(sagaTable, "", func(_ string, encoded json.RawMessage) bool {
+	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: platform.EveryTenant, ReadOnly: true}, func(tx platform.Tx) error {
+		return tx.Scan(sagaTable, "", func(_ string, encoded json.RawMessage) bool {
 			var record sagaRecord
 			if json.Unmarshal(encoded, &record) == nil && record.Saga == runner.saga.Name &&
 				(record.Status == sagaRunning || record.Status == sagaCompensating) {
@@ -507,8 +505,8 @@ func (runner *Runner[S]) resume(ctx context.Context, found sagaRecord) error {
 	lock.Lock()
 	defer lock.Unlock()
 	var record sagaRecord
-	err := runner.runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		_, err := platform.Scoped(raw, found.Tenant).Get(sagaTable, name, &record)
+	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: found.Tenant}, func(tx platform.Tx) error {
+		_, err := tx.Get(sagaTable, name, &record)
 		return err
 	})
 	if err != nil {

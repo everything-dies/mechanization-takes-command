@@ -104,3 +104,36 @@ func TestWorkersRefuseWhenFullAndLoseNothingAccepted(test *testing.T) {
 		test.Fatalf("accepted %d, done %d, refused %d", accepted, done.Load(), refused)
 	}
 }
+
+func TestServiceStartsAndDrainsWorkers(test *testing.T) {
+	release := make(chan struct{})
+	workers := newWorkers(1, 1, func(context.Context, struct{}) error {
+		<-release
+		return nil
+	})
+	service, err := Build(platform.Dependencies{}, func(_ *Runtime, service *Service) error {
+		service.workers = append(service.workers, workers)
+		return nil
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := workers.Submit(struct{}{}); err == nil {
+		test.Fatal("accepted work before Start")
+	}
+	if err := service.Start(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	if err := workers.Submit(struct{}{}); err != nil {
+		test.Fatal(err)
+	}
+	expired, cancel := context.WithDeadline(test.Context(), time.Time{})
+	defer cancel()
+	if err := service.Stop(expired); !errors.Is(err, context.DeadlineExceeded) {
+		test.Errorf("Stop returned %v while accepted work was blocked", err)
+	}
+	close(release)
+	if err := service.Stop(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+}

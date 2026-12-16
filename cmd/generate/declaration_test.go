@@ -10,7 +10,7 @@ func TestClosedDeclarations(test *testing.T) {
 	cases := []struct {
 		name, declaration, contracts, file, problem string
 	}{
-		{"duplicate key", `{"route":"GET /x","calls":{"provider":{"attempts":1,"attempts":2}}}`, "", "feature.json", `duplicate JSON key "attempts"`},
+		{"duplicate key", `{"route":"GET /x","calls":{"upstream":{"attempts":1,"attempts":2}}}`, "", "feature.json", `duplicate JSON key "attempts"`},
 		{"trailing data", spec + " {}", "", "feature.json", "trailing data after the JSON object"},
 		{"trailing garbage", spec + " garbage", "", "feature.json", "trailing data after the JSON object"},
 		{"irrelevant field", `{"kind":"consumer","topic":"events","status":0}`, "", "feature.json", `field "status" does not apply to kind "consumer"`},

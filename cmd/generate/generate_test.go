@@ -116,7 +116,7 @@ func TestEveryMistakeInFeatureJSONIsListedAtOnce(test *testing.T) {
 	feature(test, root, "bad-two", `{"route": "GET /x", "colour": "red"}`, "")
 	expect(test, run(test, root), `unknown field "colour"`)
 	root = test.TempDir()
-	feature(test, root, "bad-saga", `{"kind": "saga", "route": "POST /o", "steps": [{"name": "pay", "after": ["ship"], "calls": "provider"}]}`, "")
+	feature(test, root, "bad-saga", `{"kind": "saga", "route": "POST /o", "steps": [{"name": "pay", "after": ["ship"]}]}`, "")
 	expect(test, run(test, root), "a saga needs a deadline", `step "pay" comes after "ship", which is not a step`)
 }
 
@@ -133,7 +133,7 @@ func TestTwoFeaturesCannotShareARouteOrATopic(test *testing.T) {
 
 func TestANewFeatureGetsAStubOfEveryContract(test *testing.T) {
 	root := test.TempDir()
-	feature(test, root, "place-order", `{"kind": "saga", "route": "POST /orders", "deadline": "5s", "steps": [{"name": "authorize", "calls": "provider", "undo": true}]}`, "")
+	feature(test, root, "place-order", `{"kind": "saga", "route": "POST /orders", "deadline": "5s", "steps": [{"name": "authorize", "undo": true}]}`, "")
 	if err := run(test, root); err != nil {
 		test.Fatal(err)
 	}

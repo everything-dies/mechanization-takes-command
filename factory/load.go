@@ -77,21 +77,33 @@ var ErrFull = Status{503, "the service is busy; send it again later"}
 // Workers process items in the background, with a buffer of a fixed size. Submit never waits: a full buffer
 // refuses the item at once. Stop waits until every accepted item is processed.
 type Workers[T any] struct {
-	items   chan T
-	group   sync.WaitGroup
-	once    sync.Once
-	process func(context.Context, T) error
-	mutex   sync.Mutex
-	Errors  []error
+	items     chan T
+	group     sync.WaitGroup
+	count     int
+	process   func(context.Context, T) error
+	mutex     sync.Mutex
+	accepting bool
+	closed    bool
+	Errors    []error
 }
 
 // NewWorkers starts count workers with a buffer of capacity items.
 func NewWorkers[T any](capacity int, count int, process func(context.Context, T) error) *Workers[T] {
-	workers := &Workers[T]{items: make(chan T, capacity), process: process}
-	for index := 0; index < max(count, 1); index++ {
-		workers.group.Add(1)
-		go func() {
-			defer workers.group.Done()
+	workers := newWorkers(capacity, count, process)
+	workers.start()
+	return workers
+}
+
+func newWorkers[T any](capacity int, count int, process func(context.Context, T) error) *Workers[T] {
+	return &Workers[T]{items: make(chan T, capacity), count: max(count, 1), process: process}
+}
+
+func (workers *Workers[T]) start() {
+	workers.mutex.Lock()
+	defer workers.mutex.Unlock()
+	workers.accepting = true
+	for range workers.count {
+		workers.group.Go(func() {
 			for item := range workers.items {
 				if err := workers.process(context.Background(), item); err != nil {
 					workers.mutex.Lock()
@@ -99,18 +111,17 @@ func NewWorkers[T any](capacity int, count int, process func(context.Context, T)
 					workers.mutex.Unlock()
 				}
 			}
-		}()
+		})
 	}
-	return workers
 }
 
 // Submit accepts an item, or refuses it with ErrFull.
-func (workers *Workers[T]) Submit(item T) (err error) {
-	defer func() {
-		if recover() != nil {
-			err = errors.New("the workers are stopped")
-		}
-	}()
+func (workers *Workers[T]) Submit(item T) error {
+	workers.mutex.Lock()
+	defer workers.mutex.Unlock()
+	if !workers.accepting {
+		return errors.New("the workers are stopped")
+	}
 	select {
 	case workers.items <- item:
 		return nil
@@ -121,6 +132,18 @@ func (workers *Workers[T]) Submit(item T) (err error) {
 
 // Stop processes every accepted item, then ends the workers.
 func (workers *Workers[T]) Stop() {
-	workers.once.Do(func() { close(workers.items) })
-	workers.group.Wait()
+	workers.close()
+	workers.wait()
 }
+
+func (workers *Workers[T]) close() {
+	workers.mutex.Lock()
+	defer workers.mutex.Unlock()
+	if !workers.closed {
+		workers.accepting = false
+		workers.closed = true
+		close(workers.items)
+	}
+}
+
+func (workers *Workers[T]) wait() { workers.group.Wait() }

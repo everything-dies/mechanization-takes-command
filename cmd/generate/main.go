@@ -128,7 +128,6 @@ var (
 	routePattern  = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/[A-Za-z0-9_./{}-]*)$`)
 	paramPattern  = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 	namePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	dependencies  = map[string]bool{"provider": true, "carrier": true, "catalogue": true, "fraud": true, "inventory": true}
 	errorsInFiles = errors.New("the build stopped")
 )
 
@@ -243,7 +242,7 @@ func (feature *Feature) check(fields []string) []string {
 				add("steps %q and %q share generated name %q", first, step.Name, generatedName)
 			}
 			generatedNames[generatedName] = step.Name
-			if step.Calls != "" && !dependencies[step.Calls] {
+			if step.Calls != "" {
 				add("step %q calls %q, which is not a dependency", step.Name, step.Calls)
 			}
 		}
@@ -259,9 +258,7 @@ func (feature *Feature) check(fields []string) []string {
 		}
 	}
 	for dependency, policy := range feature.Calls {
-		if !dependencies[dependency] {
-			add("calls names %q, which is not a dependency (provider, carrier, catalogue, fraud, inventory)", dependency)
-		}
+		add("calls names %q, which is not a dependency", dependency)
 		for _, each := range []string{policy.Base, policy.Max, policy.Timeout, policy.Cooldown} {
 			if each == "" {
 				continue
@@ -721,7 +718,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		body = fmt.Sprintf("return factory.Serve(runtime, service, factory.Endpoint[Input, %s, %s]{\n%s})\n", resource, output, text)
 	}
 	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n", body) +
-		"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) platform.Service {\nreturn factory.Build(deps, Mount)\n}\n"
+		"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 	return header + "package " + pkg + "\n\n" + imports(code) + code
 }
 
@@ -815,7 +812,7 @@ func writeService(serviceDir string, mounted []mount) error {
 		imported = fmt.Appendf(imported, "\t%s %q\n", alias, modulePath+"/"+filepath.ToSlash(relative))
 		list = fmt.Appendf(list, "\t\t%s.Mount,\n", alias)
 	}
-	code := header + "// Package service is the checkout service: every feature, on one runtime.\npackage service\n\n" + string(imported) + ")\n\n" +
-		"// NewService returns the service with every feature.\nfunc NewService(deps platform.Dependencies) platform.Service {\n\treturn factory.Build(deps,\n" + string(list) + "\t)\n}\n"
+	code := header + "// Package service mounts every feature on one runtime.\npackage service\n\n" + string(imported) + ")\n\n" +
+		"// NewService returns the service with every feature.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\n\treturn factory.Build(deps,\n" + string(list) + "\t)\n}\n"
 	return write(filepath.Join(serviceDir, "zz_generated.go"), code)
 }

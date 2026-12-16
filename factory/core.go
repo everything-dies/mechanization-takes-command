@@ -104,8 +104,8 @@ func (runtime *Runtime) Identify(request *http.Request) (platform.Identity, erro
 	if token == "" {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
 	}
-	identity, ok := runtime.Deps.Tokens.Lookup(token)
-	if !ok {
+	identity, err := runtime.Deps.Tokens.Verify(request.Context(), token)
+	if err != nil {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
 	}
 	return identity, nil
@@ -213,8 +213,7 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 	}
 	var status int
 	var body json.RawMessage
-	err := runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		tx := platform.Scoped(raw, tenant)
+	err := runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {
 		name := operation + "/" + key
 		if err := tx.Lock("idempotency", name); err != nil {
 			return err

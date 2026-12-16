@@ -13,55 +13,20 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-// ---- The service ------------------------------------------------------------------------------------------------
-
-// Service collects what the features register: routes, consumers, and work to stop.
-type Service struct {
-	Mux       *http.ServeMux
-	Consumers map[string]platform.Handler
-	routes    map[string]bool
-	stops     []func()
-}
-
-// Mount is what the build writes for each feature: it adds the feature to the service.
-type Mount func(runtime *Runtime, service *Service) error
-
-// Build makes the service from features. One runtime serves them all, so breakers and rate limits are shared by
-// the whole service. A feature that cannot register is a mistake in feature.json, so Build panics at start.
-func Build(deps platform.Dependencies, mounts ...Mount) platform.Service {
-	runtime := New(deps)
-	service := &Service{Mux: http.NewServeMux(), Consumers: map[string]platform.Handler{}, routes: map[string]bool{}}
-	for _, mount := range mounts {
-		if err := mount(runtime, service); err != nil {
-			panic(err)
-		}
-	}
-	return platform.Service{
-		HTTP:      service.Mux,
-		Consumers: service.Consumers,
-		Stop: func() {
-			for _, stop := range service.stops {
-				stop()
-			}
-		},
-		Recover: runtime.Recover,
-	}
-}
-
 func (service *Service) route(route string, handler http.HandlerFunc) error {
 	if service.routes[route] {
 		return fmt.Errorf("two features answer %s", route)
 	}
 	service.routes[route] = true
-	service.Mux.HandleFunc(route, handler)
+	service.mux.HandleFunc(route, handler)
 	return nil
 }
 
 func (service *Service) consume(topic string, handler platform.Handler) error {
-	if service.Consumers[topic] != nil {
+	if _, exists := service.Subscriptions[topic]; exists {
 		return fmt.Errorf("two features consume %s", topic)
 	}
-	service.Consumers[topic] = handler
+	service.Subscriptions[topic] = platform.Subscription{Topic: topic, Handler: handler}
 	return nil
 }
 
@@ -129,13 +94,13 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := runtime.resilient(endpoint.Policies, endpoint.Transient)
+	services := Services{Clock: runtime.Deps.Clock}
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil {
-		workers = NewWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
+		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
 			return endpoint.process(runtime, services, item)
 		})
-		service.stops = append(service.stops, workers.Stop)
+		service.workers = append(service.workers, workers)
 	}
 	return service.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
 		ctx := Trace(request.Context(), request)
@@ -222,7 +187,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: traced{raw, ctx}, Caller: identity, Services: services}
+		env := Env{Tx: traced{raw, ctx, identity.Tenant}, Caller: identity, Services: services}
 		var resource R
 		var current int64
 		if source := endpoint.Resource; source != nil {
@@ -297,10 +262,10 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			return Fail(writer, endpoint.stale(err))
 		}
 	} else {
-		err = runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
+		err = runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: identity.Tenant}, func(tx platform.Tx) error {
 			var answer any
 			var workError error
-			status, answer, workError = work(platform.Scoped(raw, identity.Tenant))
+			status, answer, workError = work(tx)
 			if workError != nil {
 				return workError
 			}
@@ -363,9 +328,8 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	err := runtime.Deps.Store.Transaction(ctx, func(raw platform.Tx) error {
-		tx := platform.Scoped(raw, item.caller.Tenant)
-		return endpoint.Process(ctx, Env{Tx: traced{tx, ctx}, Caller: item.caller, Services: services}, item.input)
+	err := runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: item.caller.Tenant}, func(tx platform.Tx) error {
+		return endpoint.Process(ctx, Env{Tx: traced{tx, ctx, item.caller.Tenant}, Caller: item.caller, Services: services}, item.input)
 	})
 	status, _ := Answer(err)
 	runtime.Log(ctx, endpoint.Name+" (work)", item.caller.Tenant, status, map[string]any{"caller": item.caller.UserID})
@@ -419,7 +383,7 @@ type SagaEndpoint[I, S, O any] struct {
 func SagaStep[S any](runtime *Runtime, name string, after []string, dependency string, policies map[string]Policy, transient Transient,
 	do func(ctx context.Context, services Services, key string, state *S) error,
 	undo func(ctx context.Context, services Services, key string, state S) error) Step[S] {
-	services := runtime.plain()
+	services := Services{Clock: runtime.Deps.Clock}
 	step := Step[S]{Name: name, After: after, Policy: policyOf(policies, dependency), Transient: transient,
 		Do: func(ctx context.Context, state *S) error { return do(ctx, services, StepKey(ctx), state) }}
 	if undo != nil {
@@ -436,11 +400,11 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusCreated
 	}
-	services := runtime.plain()
+	services := Services{Clock: runtime.Deps.Clock}
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
 			tenant, _ := ctx.Value(tenantContext{}).(string)
-			output, err := endpoint.Finish(ctx, Env{Tx: traced{tx, ctx}, Caller: platform.Identity{Tenant: tenant}, Services: services}, id, state)
+			output, err := endpoint.Finish(ctx, Env{Tx: traced{tx, ctx, tenant}, Caller: platform.Identity{Tenant: tenant}, Services: services}, id, state)
 			return endpoint.Status, output, err
 		}})
 	if err != nil {
@@ -538,7 +502,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	if subscriber.Identify == nil || subscriber.Handle == nil {
 		return fmt.Errorf("%s: Identify and Handle are needed", subscriber.Name)
 	}
-	services := runtime.resilient(subscriber.Policies, subscriber.Transient)
+	services := Services{Clock: runtime.Deps.Clock}
 	return service.consume(subscriber.Topic, runtime.Handler(Consumer{
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,
@@ -554,7 +518,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if json.Unmarshal(message.Body, &event) != nil {
 				return ErrMalformed
 			}
-			return subscriber.Handle(ctx, Env{Tx: traced{tx, ctx}, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
+			return subscriber.Handle(ctx, Env{Tx: traced{tx, ctx, message.Tenant}, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
 		},
 		Poison: poison(subscriber.Poison),
 	}))

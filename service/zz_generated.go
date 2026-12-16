@@ -5,10 +5,15 @@ package service
 
 import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	changetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-tariff"
+	createtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/create-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // NewService returns the service with every feature.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps)
+	return factory.Build(deps,
+		changetariff.Mount,
+		createtariff.Mount,
+	)
 }

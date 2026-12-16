@@ -99,22 +99,7 @@ func TestTableGeneratorRejectsBrokenSchemas(test *testing.T) {
 }
 
 func TestGeneratedColumnRequiresItsType(test *testing.T) {
-	tableImport := serviceContractsModule + "/store/tables"
-	command := exec.CommandContext(test.Context(), "go", "list", "-deps", "-export", "-f", "{{.ImportPath}} {{.Export}}", tableImport)
-	output, err := command.Output()
-	if err != nil {
-		test.Fatalf("list package exports: %v", err)
-	}
-	exports := map[string]string{}
-	for line := range strings.SplitSeq(string(output), "\n") {
-		if name, filename, ok := strings.Cut(line, " "); ok {
-			exports[name] = filename
-		}
-	}
-	files := token.NewFileSet()
-	configuration := types.Config{Importer: importer.ForCompiler(files, "gc", func(name string) (io.ReadCloser, error) {
-		return os.Open(filepath.Clean(exports[name]))
-	})}
+	tableImport, files, configuration := tableTypeChecker(test)
 	for _, fixture := range []struct {
 		argument, diagnostic string
 	}{
@@ -134,6 +119,68 @@ func TestGeneratedColumnRequiresItsType(test *testing.T) {
 		} else if err == nil || !strings.Contains(err.Error(), fixture.diagnostic) {
 			test.Errorf("invalid integer argument: got %v, want %q", err, fixture.diagnostic)
 		}
+	}
+}
+
+func TestGeneratedFiltersAndOrdersBelongToTheirTable(test *testing.T) {
+	tableImport, files, configuration := tableTypeChecker(test)
+	for _, fixture := range []struct {
+		name, table, diagnostic string
+	}{
+		{name: "own filter", table: `tables.Tariffs.Find(nil, nil, tables.Tariffs.C.ID.Is("central"))`},
+		{name: "foreign filter", table: `tables.Tariffs.Find(nil, nil, tables.RateBands.C.ID.Is("central"))`, diagnostic: "store.Filter"},
+		{name: "own order", table: `tables.Tariffs.Find(nil, nil, tables.Tariffs.C.ID.Is("central"), tables.Tariffs.C.ID.Up())`},
+		{name: "foreign order", table: `tables.Tariffs.Find(nil, nil, tables.Tariffs.C.ID.Is("central"), tables.RateBands.C.ID.Up())`, diagnostic: "store.Order"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			source := fmt.Sprintf("package contract\nimport %q\nvar _, _ = %s\n", tableImport, fixture.table)
+			file, err := parser.ParseFile(files, "contracts.go", source, 0)
+			if err != nil {
+				test.Fatal(err)
+			}
+			_, err = configuration.Check("contract", files, []*ast.File{file}, nil)
+			if fixture.diagnostic == "" {
+				if err != nil {
+					test.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), fixture.diagnostic) {
+				test.Fatalf("type checking: got %v, want %q", err, fixture.diagnostic)
+			}
+		})
+	}
+}
+
+func tableTypeChecker(test *testing.T) (string, *token.FileSet, types.Config) {
+	test.Helper()
+	tableImport := serviceContractsModule + "/store/tables"
+	command := exec.CommandContext(test.Context(), "go", "list", "-deps", "-export", "-f", "{{.ImportPath}} {{.Export}}", tableImport)
+	output, err := command.Output()
+	if err != nil {
+		test.Fatalf("list package exports: %v", err)
+	}
+	exports := map[string]string{}
+	for line := range strings.SplitSeq(string(output), "\n") {
+		if name, filename, ok := strings.Cut(line, " "); ok {
+			exports[name] = filename
+		}
+	}
+	files := token.NewFileSet()
+	configuration := types.Config{Importer: importer.ForCompiler(files, "gc", func(name string) (io.ReadCloser, error) {
+		return os.Open(filepath.Clean(exports[name]))
+	})}
+	return tableImport, files, configuration
+}
+
+func TestTableGeneratorRejectsSharedReferencesToTenantTables(test *testing.T) {
+	for _, definition := range []string{
+		`CREATE TABLE region_tariffs (tariff_id text REFERENCES public.tariffs);`,
+		`CREATE TABLE region_tariffs (city text, tariff_id text, FOREIGN KEY (city, tariff_id) REFERENCES public.tariffs(tenant, id));`,
+		`CREATE TABLE region_tariffs (city text, tariff_id text); ALTER TABLE region_tariffs ADD FOREIGN KEY (city, tariff_id) REFERENCES public.tariffs(tenant, id);`,
+	} {
+		const catalog = `{"catalog":{"schemas":[]}}`
+		migrations := "CREATE TABLE public.tariffs (tenant text, id text, PRIMARY KEY (tenant, id)); " + definition
+		_, err := renderTables([]byte(catalog), []byte("package tables"), migrations, []string{"region_tariffs"})
+		expect(test, err, `table region_tariffs: shared table cannot reference tenant table "tariffs"`)
 	}
 }
 

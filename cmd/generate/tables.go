@@ -130,6 +130,13 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 	if err != nil {
 		return nil, err
 	}
+	for _, name := range shared {
+		if definition := schema[name]; definition != nil {
+			if foreignKeyError := definition.checkSharedForeignKeys(schema, shared); foreignKeyError != nil {
+				return nil, fmt.Errorf("table %s: %w", name, foreignKeyError)
+			}
+		}
+	}
 	modelFile, err := parser.ParseFile(token.NewFileSet(), "zz_models.go", models, 0)
 	if err != nil {
 		return nil, err
@@ -174,11 +181,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if err := checkTable(table, schema[name], tenant); err != nil {
 				return nil, fmt.Errorf("table %s: %w", name, err)
 			}
-			handle := pascal(strings.ReplaceAll(name, "_", "-"))
-			model := pascal(strings.ReplaceAll(inflection.Singular(name), "_", "-"))
-			if model == handle {
-				model += "Row"
-			}
+			handle, model := tableNames(name)
 			fields, err := modelColumns(modelFile, model, modelImports, imports)
 			if err != nil {
 				return nil, err
@@ -203,6 +206,41 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 		return nil, err
 	}
 	return format.Source(generated.Bytes())
+}
+
+func tableNames(name string) (string, string) {
+	handle := pascal(strings.ReplaceAll(name, "_", "-"))
+	model := pascal(strings.ReplaceAll(inflection.Singular(name), "_", "-"))
+	if model == handle {
+		model += "Row"
+	}
+	return handle, model
+}
+
+func (feature *Feature) checkRowResource(root string) error {
+	if feature.Resource == nil || feature.Resource.Row == "" {
+		return nil
+	}
+	name := feature.Resource.Row
+	if tableNamePattern.MatchString(name) {
+		filename := filepath.Join(root, "store", "tables", "zz_tables.go")
+		file, err := parser.ParseFile(token.NewFileSet(), filename, nil, 0)
+		if err != nil {
+			return fmt.Errorf("resource.row %q: %w", name, err)
+		}
+		handle, _ := tableNames(name)
+		if object := file.Scope.Lookup(handle); object != nil && object.Kind == ast.Var {
+			value, _ := object.Decl.(*ast.ValueSpec)
+			if value != nil && len(value.Values) == 1 {
+				if call, ok := value.Values[0].(*ast.CallExpr); ok && len(call.Args) > 1 {
+					if table, ok := call.Args[1].(*ast.BasicLit); ok && table.Value == strconv.Quote(name) {
+						return nil
+					}
+				}
+			}
+		}
+	}
+	return fmt.Errorf("resource.row %q does not name a table in store/tables", name)
 }
 
 func modelColumns(file *ast.File, model string, modelImports, imports map[string]string) (map[string]tableColumn, error) {
@@ -259,15 +297,16 @@ import (
 )
 {{end}}
 {{range .Tables}}
+{{$model := .Model}}
 type {{.ColumnType}} struct {
 	{{range .Columns}}// {{.Field}} filters and sorts by {{.Name}}.
-	{{.Field}} {{if eq .Type "string"}}store.Text{{else}}store.Column[{{.Type}}]{{end}}
+	{{.Field}} {{if eq .Type "string"}}store.Text[{{$model}}]{{else}}store.Column[{{.Type}}, {{$model}}]{{end}}
 	{{end}}
 }
 
 // {{.Handle}} is the typed handle for the {{.Name}} table.
 var {{.Handle}} = store.NewTable[{{.Model}}](relational.Key(), {{printf "%q" .Name}}, {{.Tenant}}, {{.ColumnType}}{
-	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text{Column: {{end}}store.NewColumn[{{.Type}}](relational.Key(), {{printf "%q" .Name}}){{if eq .Type "string"}}}{{end}},
+	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text[{{$model}}]{Column: {{end}}store.NewColumn[{{.Type}}, {{$model}}](relational.Key(), {{printf "%q" .Name}}){{if eq .Type "string"}}}{{end}},
 	{{end}}
 })
 {{end}}`))

@@ -23,7 +23,7 @@ var allowedStandardImports = []string{
 
 var allowedModuleImports = []string{"platform", "factory", "store", "store/tables", "flags", "services/...", "lib/..."}
 
-func checkHelperImports(root string, sharedTables []string) error {
+func checkHelperImports(root string, sharedTables []string, registry flagRegistry) error {
 	for _, name := range []string{"lib", "services"} {
 		directory := filepath.Join(root, name)
 		err := filepath.WalkDir(directory, func(filename string, entry fs.DirEntry, err error) error {
@@ -45,6 +45,9 @@ func checkHelperImports(root string, sharedTables []string) error {
 				return err
 			}
 			if err := checkContractImports(filename, file.Imports); err != nil {
+				return err
+			}
+			if err := registry.checkReads(positions, file, nil); err != nil {
 				return err
 			}
 			return checkSharedWrites(positions, file, sharedTables, nil)

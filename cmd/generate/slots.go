@@ -96,7 +96,11 @@ func slotsManifest(paths []string) ([]manifestFolder, error) {
 			}
 		}
 		if feature.Kind == "http" && feature.Idempotent && feature.Resource != nil {
-			entry.Groups[1], entry.Groups[2] = entry.Groups[2], entry.Groups[1]
+			authorization := 1
+			if feature.Restrict {
+				authorization++
+			}
+			entry.Groups[authorization], entry.Groups[authorization+1] = entry.Groups[authorization+1], entry.Groups[authorization]
 		}
 		manifest = append(manifest, entry)
 	}

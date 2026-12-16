@@ -1,0 +1,7 @@
+{
+  "route": "PUT /cities/{city}/tariffs/{id}",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "resource": {"row": "tariffs", "param": "id"},
+  "work": "apply"
+}

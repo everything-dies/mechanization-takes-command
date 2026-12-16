@@ -45,6 +45,7 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 
 var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "steps"},
+	{Kind: "http", Work: "apply", Resource: &Resource{Row: "tariffs", Param: "id"}, Restrict: true},
 	{Kind: "http", Work: "steps", Resource: &Resource{Table: "t", Param: "id"}, Idempotent: true},
 	{Kind: "http", Work: "steps", Optional: true},
 	{Kind: "http", Work: "steps", Optional: true, Resource: &Resource{Table: "t", Param: "id"}},
@@ -71,6 +72,12 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 	for _, fixture := range []struct{ removed, diagnostic string }{
 		{"func Order(event Event) (string, int64)", "signature func Order(event Event) (string, int64)"},
 		{"| `Input` |", "type Input"},
+		{"func Restrict(flags factory.Flags, input Input) error", "signature func Restrict(flags factory.Flags, input Input) error"},
+		{"| `resource.row` |", "field resource.row"},
+		{"| `readonly` |", "field readonly"},
+		{"| `scan` |", "field scan"},
+		{"| `flags` |", "field flags"},
+		{"| `restrict` |", "field restrict"},
 		{"| `calls.<service>.timeout` |", "field calls.<service>.timeout"},
 		{"| `tenant` |", "field tenant"},
 		{"| `tenant.from` |", "field tenant.from"},
@@ -140,7 +147,9 @@ func declarationSettingPaths(structure reflect.Type, prefix string) []string {
 		paths = append(paths, setting)
 		switch field.Type.Kind() {
 		case reflect.Pointer:
-			paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".")...)
+			if field.Type.Elem().Kind() == reflect.Struct {
+				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".")...)
+			}
 		case reflect.Map:
 			paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".<service>.")...)
 		case reflect.Slice:

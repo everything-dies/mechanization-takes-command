@@ -45,15 +45,6 @@ type Change struct {
 	Detail  map[string]any
 }
 
-// BoolFlag is the name of a generated boolean flag.
-type BoolFlag string
-
-// TextFlag is the name of a generated text flag.
-type TextFlag string
-
-// NumberFlag is the name of a generated integer flag.
-type NumberFlag string
-
 // Flags reads values from the flag dataset revision selected for one unit of work.
 type Flags interface {
 	On(flag BoolFlag) bool

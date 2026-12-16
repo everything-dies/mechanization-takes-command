@@ -9,11 +9,11 @@ import (
 )
 
 func TestFiltersAndOrders(test *testing.T) {
-	status := Text{Column: NewColumn[string](relational.Key(), "status")}
-	position := NewColumn[int64](relational.Key(), "position")
+	status := Text[struct{}]{Column: NewColumn[string, struct{}](relational.Key(), "status")}
+	position := NewColumn[int64, struct{}](relational.Key(), "position")
 	for _, fixture := range []struct {
 		name      string
-		filter    Filter
+		filter    Filter[struct{}]
 		predicate string
 		arguments []any
 	}{
@@ -28,9 +28,9 @@ func TestFiltersAndOrders(test *testing.T) {
 		{"missing", position.Missing(), `"position" IS NULL`, nil},
 		{"prefix", status.Starts(`50%_\`), `"status" LIKE $1`, []any{`50\%\_\\%`}},
 		{"contains", status.Has(`50%_\`), `"status" ILIKE $1`, []any{`%50\%\_\\%`}},
-		{"all", All(), "TRUE", nil},
-		{"either empty", Either(), "FALSE", nil},
-		{"zero", Filter{}, "TRUE", nil},
+		{"all", All[struct{}](), "TRUE", nil},
+		{"either empty", Either[struct{}](), "FALSE", nil},
+		{"zero", Filter[struct{}]{}, "TRUE", nil},
 		{"except", Except(status.Is("draft")), `NOT ("status" = $1)`, []any{"draft"}},
 		{"nested", All(position.From(1), Either(status.Is("active"), Except(status.Is("draft")))),
 			`("position" >= $1 AND ("status" = $2 OR NOT ("status" = $3)))`, []any{int64(1), "active", "draft"}},

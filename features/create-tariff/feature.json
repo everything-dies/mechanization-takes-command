@@ -1,0 +1,8 @@
+{
+  "route": "POST /cities/{city}/tariffs",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "status": 201,
+  "flags": ["event-surcharge"],
+  "restrict": true
+}

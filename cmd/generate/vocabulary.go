@@ -7,6 +7,24 @@ import (
 
 // The vocabulary: every contract the build can ask for. One table feeds the checks, the stubs and the reference.
 
+// Resource selects the stored value and its path key.
+type Resource struct {
+	Row   string `json:"row"`
+	Table string `json:"table"`
+	View  string `json:"view"`
+	Param string `json:"param"`
+}
+
+func (resource Resource) describe() string {
+	if resource.Row != "" {
+		return "row of " + resource.Row
+	}
+	if resource.View != "" {
+		return "view " + resource.View
+	}
+	return "row of " + resource.Table
+}
+
 type param struct {
 	name string
 	typ  string
@@ -143,8 +161,12 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	list := []contract{
 		{name: "Validate", params: []param{inputParam}, results: []string{"error"}, required: true,
 			doc: "Validate returns a platform.FieldError for the first wrong argument. The build answers 400.", stub: "return nil"},
-		authorize,
 	}
+	if feature.Restrict {
+		list = append(list, contract{name: "Restrict", params: []param{p("flags", "factory.Flags"), inputParam}, results: []string{"error"}, required: true,
+			doc: "Restrict returns a platform.FieldError for an argument disallowed by the city's flags. The build answers 400.", stub: "return nil"})
+	}
+	list = append(list, authorize)
 	if feature.Idempotent {
 		list = append(list, contract{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
 			doc: "Same returns what makes two requests the same operation. A repeat with the same Idempotency-Key gets the first answer; a different request with that key gets 422.", stub: "return input"})
@@ -179,8 +201,8 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
-	"consumer":   {"kind", "topic", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
+	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 }

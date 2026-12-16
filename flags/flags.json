@@ -1,0 +1,7 @@
+{
+  "event-surcharge": {
+    "type": "bool",
+    "default": false,
+    "note": "Tariffs can have an event surcharge."
+  }
+}

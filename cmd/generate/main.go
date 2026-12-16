@@ -17,6 +17,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -78,6 +79,10 @@ type Feature struct {
 	Roles            []string          `json:"roles"`
 	Status           int               `json:"status"`
 	Resource         *Resource         `json:"resource"`
+	ReadOnly         *bool             `json:"readonly"`
+	Scan             int               `json:"scan"`
+	Flags            []string          `json:"flags"`
+	Restrict         bool              `json:"restrict"`
 	Work             string            `json:"work"` // steps (the default), apply, claim, process
 	Idempotent       bool              `json:"idempotent"`
 	Optional         bool              `json:"optional"`
@@ -103,19 +108,6 @@ type Feature struct {
 type TenantSource struct {
 	From  string `json:"from"`
 	Param string `json:"param"`
-}
-
-type Resource struct {
-	Table string `json:"table"`
-	View  string `json:"view"`
-	Param string `json:"param"`
-}
-
-func (resource Resource) describe() string {
-	if resource.View != "" {
-		return "view " + resource.View
-	}
-	return "row of " + resource.Table
 }
 
 type Allowance struct {
@@ -246,14 +238,24 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	for _, problem := range feature.tenantProblems(params) {
 		add("%s", problem)
 	}
+	flags := map[string]bool{}
+	for _, name := range feature.Flags {
+		if flags[name] {
+			add("flag %q is listed more than once", name)
+		}
+		flags[name] = true
+	}
 	if feature.Kind == "http" {
+		if slices.Contains(fields, "scan") && (feature.Scan < 1 || feature.Scan == math.MaxInt) {
+			add("scan must be a positive row limit")
+		}
 		switch feature.Work {
 		case "steps", "apply", "claim", "process":
 		default:
 			add("work must be steps, apply, claim or process, not %q", feature.Work)
 		}
-		if (feature.Work == "apply" || feature.Work == "claim") && (feature.Resource == nil || feature.Resource.Table == "") {
-			add("work %q changes a resource: add \"resource\": {\"table\": ..., \"param\": ...}", feature.Work)
+		if (feature.Work == "apply" || feature.Work == "claim") && (feature.Resource == nil || (feature.Resource.Table == "" && feature.Resource.Row == "")) {
+			add("work %q changes a resource: supply resource.table or resource.row and resource.param", feature.Work)
 		}
 		if feature.Work == "process" && (feature.Capacity == nil || feature.Capacity.Waiting < 1 || feature.Capacity.Workers < 1) {
 			add("work \"process\" needs \"capacity\": {\"waiting\": n, \"workers\": n}")
@@ -266,11 +268,15 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		}
 	}
 	if resource := feature.Resource; resource != nil {
-		if (feature.Work == "apply" || feature.Work == "claim") && slices.Contains(sharedTables, resource.Table) && !shared[resource.Table] {
-			add("write to shared table %q requires a shared declaration", resource.Table)
+		sources := []string{resource.Table, resource.Row, resource.View}
+		sources = slices.DeleteFunc(sources, func(name string) bool { return name == "" })
+		if len(sources) != 1 {
+			add("resource needs exactly one of table, row or view")
 		}
-		if (resource.Table == "") == (resource.View == "") {
-			add("resource needs a table or a view, not both")
+		for _, table := range []string{resource.Table, resource.Row} {
+			if (feature.Work == "apply" || feature.Work == "claim") && slices.Contains(sharedTables, table) && !shared[table] {
+				add("write to shared table %q requires a shared declaration", table)
+			}
 		}
 		if !params[resource.Param] {
 			add("resource.param %q is not a parameter of the route", resource.Param)
@@ -377,7 +383,7 @@ type declared struct {
 	positions *token.FileSet
 }
 
-func parse(dir string, sharedTables []string, declaredShared []string) (*declared, error) {
+func parse(dir string, sharedTables []string, feature *Feature, registry flagRegistry) (*declared, error) {
 	found := &declared{functions: map[string]*ast.FuncDecl{}, types: map[string]*ast.TypeSpec{}}
 	entries, err := os.ReadDir(filepath.Clean(dir))
 	if err != nil {
@@ -398,7 +404,10 @@ func parse(dir string, sharedTables []string, declaredShared []string) (*declare
 		if err := checkContractImports(filename, file.Imports); err != nil {
 			return nil, err
 		}
-		if err := checkSharedWrites(files, file, sharedTables, declaredShared); err != nil {
+		if err := checkSharedWrites(files, file, sharedTables, feature.Shared); err != nil {
+			return nil, err
+		}
+		if err := registry.checkReads(files, file, feature.Flags); err != nil {
 			return nil, err
 		}
 		found.files++
@@ -517,7 +526,11 @@ func generate(featuresDir string, serviceDir string) error {
 	if err != nil {
 		return err
 	}
-	if importError := checkHelperImports(root, sharedTables); importError != nil {
+	registry, err := generateFlags(filepath.Join(root, "flags"))
+	if err != nil {
+		return err
+	}
+	if importError := checkHelperImports(root, sharedTables, registry); importError != nil {
 		return importError
 	}
 	paths, err := filepath.Glob(filepath.Clean(filepath.Join(featuresDir, "*", "feature.json")))
@@ -527,6 +540,7 @@ func generate(featuresDir string, serviceDir string) error {
 	sort.Strings(paths)
 	var failures []string
 	var mounted []mount
+	usedFlags := map[string]bool{}
 	topics, routes := map[string]string{}, map[string]string{}
 	generatedNames := map[string]string{}
 	for _, path := range paths {
@@ -549,12 +563,27 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, feature.Topic))
 		}
 		routes[feature.Route], topics[feature.Topic] = feature.name, feature.name
-		pkg, err := build(dir, feature, sharedTables)
+		if rowError := feature.checkRowResource(root); rowError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, rowError))
+			continue
+		}
+		for _, flag := range feature.Flags {
+			if _, ok := registry[flag]; !ok {
+				failures = append(failures, fmt.Sprintf("%s: unknown flag %q", path, flag))
+			}
+			usedFlags[flag] = true
+		}
+		pkg, err := build(dir, feature, sharedTables, registry)
 		if err != nil {
 			failures = append(failures, err.Error())
 			continue
 		}
 		mounted = append(mounted, mount{dir: dir, pkg: pkg})
+	}
+	for _, key := range slices.Sorted(maps.Keys(registry)) {
+		if !usedFlags[key] {
+			failures = append(failures, fmt.Sprintf("flags.json: flag %q is not listed by any feature", key))
+		}
 	}
 	if len(failures) > 0 {
 		return fmt.Errorf("%w:\n%s", errorsInFiles, strings.Join(failures, "\n"))
@@ -568,9 +597,9 @@ type mount struct {
 }
 
 // build checks one feature's contracts and writes its zz_generated.go. Without contracts, it writes the stub.
-func build(dir string, feature *Feature, sharedTables []string) (string, error) {
+func build(dir string, feature *Feature, sharedTables []string, registry flagRegistry) (string, error) {
 	kinds, contracts := feature.contracts()
-	found, err := parse(dir, sharedTables, feature.Shared)
+	found, err := parse(dir, sharedTables, feature, registry)
 	if err != nil {
 		return "", err
 	}
@@ -579,7 +608,7 @@ func build(dir string, feature *Feature, sharedTables []string) (string, error) 
 		if writeError := write(filepath.Join(dir, "contracts.go"), stub(found.pkg, feature, kinds, contracts)); writeError != nil {
 			return "", writeError
 		}
-		if found, err = parse(dir, sharedTables, feature.Shared); err != nil {
+		if found, err = parse(dir, sharedTables, feature, registry); err != nil {
 			return "", err
 		}
 	}
@@ -645,7 +674,8 @@ func imports(code string) string {
 	all := []struct{ name, path string }{
 		{"context", "context"}, {"errors", "errors"}, {"http", "net/http"}, {"time", "time"},
 		{"factory", "github.com/fernandocamargo/contracts-experiment/service-contracts/factory"},
-		{"platform", "github.com/fernandocamargo/contracts-experiment/service-contracts/platform"},
+		{"platform", serviceContractsModule + "/platform"},
+		{"tables", serviceContractsModule + "/store/tables"},
 	}
 	text := []byte("import (\n")
 	local := false
@@ -760,6 +790,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		return ""
 	}
+	if len(feature.Flags) != 0 {
+		settings += "Flags: " + stringList(feature.Flags, "string") + ",\n"
+	}
 	switch feature.Kind {
 	case "consumer":
 		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%sIdentify: Identify,\nHandle: Handle,\n%s%s})\n",
@@ -800,9 +833,13 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		text := common(feature) + settings
 		if source := feature.Resource; source != nil {
-			if source.Table != "" {
+			switch {
+			case source.Row != "":
+				handle, _ := tableNames(source.Row)
+				text += fmt.Sprintf("Resource: &factory.Source{Param: %q},\nRow: factory.RowResource(tables.%s, func(row Resource) (string, int64) { return row.ID, row.Version }),\n", source.Param, handle)
+			case source.Table != "":
 				text += fmt.Sprintf("Resource: &factory.Source{Table: %q, Param: %q},\n", source.Table, source.Param)
-			} else {
+			default:
 				text += fmt.Sprintf("Resource: &factory.Source{View: %q, Param: %q},\n", source.View, source.Param)
 			}
 		}
@@ -812,7 +849,17 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if capacity := feature.Capacity; capacity != nil {
 			text += fmt.Sprintf("Capacity: &factory.Capacity{Waiting: %d, Workers: %d},\n", capacity.Waiting, capacity.Workers)
 		}
-		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n"
+		readOnly := strings.HasPrefix(feature.Route, "GET ")
+		if feature.ReadOnly != nil {
+			readOnly = *feature.ReadOnly
+		}
+		if readOnly {
+			text += "ReadOnly: true,\n"
+		}
+		if feature.Scan > 0 {
+			text += fmt.Sprintf("Scan: %d,\n", feature.Scan)
+		}
+		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict")
 		if feature.Resource != nil {
 			text += "Authorize: Authorize,\n"
 		} else {
@@ -849,6 +896,11 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 func stub(pkg string, feature *Feature, kinds []kind, contracts []contract) string {
 	var code []byte
 	for _, each := range kinds {
+		if each.name == "Resource" && feature.Resource.Row != "" {
+			_, model := tableNames(feature.Resource.Row)
+			code = fmt.Appendf(code, "// %s\ntype Resource = tables.%s\n\n", each.doc, model)
+			continue
+		}
 		code = fmt.Appendf(code, "// %s\ntype %s struct{}\n\n", each.doc, each.name)
 	}
 	for _, each := range contracts {

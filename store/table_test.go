@@ -83,7 +83,7 @@ func TestTableFilterScanAndIteration(test *testing.T) {
 				test.Fatalf("upsert insert = %+v, %v", stored, err)
 			}
 		}
-		if found, err := tariffs.Find(ctx, transaction, store.All()); !errors.Is(err, store.ErrScanLimit) || found != nil {
+		if found, err := tariffs.Find(ctx, transaction, store.All[tables.Tariff]()); !errors.Is(err, store.ErrScanLimit) || found != nil {
 			test.Fatalf("over limit = %+v, %v", found, err)
 		}
 		filter := tariffs.C.Name.Has("50%")
@@ -96,7 +96,7 @@ func TestTableFilterScanAndIteration(test *testing.T) {
 			test.Fatalf("at limit in descending order = %+v, %v", found, err)
 		}
 		var visited []string
-		if eachError := tariffs.Each(ctx, transaction, store.All(), func(row tables.Tariff) bool {
+		if eachError := tariffs.Each(ctx, transaction, store.All[tables.Tariff](), func(row tables.Tariff) bool {
 			visited = append(visited, row.ID)
 			return len(visited) < 2
 		}, tariffs.C.ID.Down()); eachError != nil || !slices.Equal(visited, []string{"c", "b"}) {
@@ -105,7 +105,7 @@ func TestTableFilterScanAndIteration(test *testing.T) {
 		if deleteError := tariffs.DeleteWhere(ctx, transaction, filter); deleteError != nil {
 			return deleteError
 		}
-		count, err := tariffs.Count(ctx, transaction, store.All())
+		count, err := tariffs.Count(ctx, transaction, store.All[tables.Tariff]())
 		if err != nil || count != 2 {
 			test.Fatalf("count after delete = %d, %v", count, err)
 		}
@@ -165,5 +165,39 @@ func run(test *testing.T, database platform.Store, options platform.TxOptions, w
 	test.Helper()
 	if err := database.Transaction(test.Context(), options, work); err != nil {
 		test.Fatal(err)
+	}
+}
+
+func TestTariffDeleteCascadesOnlyInItsCity(test *testing.T) {
+	database := postgres.New(storetest.New(test))
+	ctx := test.Context()
+	for _, city := range []string{"lisbon", "porto"} {
+		run(test, database, platform.TxOptions{Tenant: city}, func(transaction platform.Tx) error {
+			if _, err := tables.Tariffs.Put(ctx, transaction, tariff("central", city), platform.Absent); err != nil {
+				return err
+			}
+			_, err := tables.RateBands.Put(ctx, transaction, tables.RateBand{
+				ID: "morning", TariffID: "central", Hourly: 400,
+				StartsAt: pgtype.Time{Valid: true}, EndsAt: pgtype.Time{Microseconds: time.Hour.Microseconds(), Valid: true},
+			}, platform.Absent)
+			return err
+		})
+	}
+	run(test, database, platform.TxOptions{Tenant: "lisbon"}, func(transaction platform.Tx) error {
+		return tables.Tariffs.Delete(ctx, transaction, "central")
+	})
+	for _, city := range []string{"lisbon", "porto"} {
+		run(test, database, platform.TxOptions{Tenant: city, ReadOnly: true}, func(transaction platform.Tx) error {
+			parent, parentError := tables.Tariffs.Get(ctx, transaction, "central")
+			child, childError := tables.RateBands.Get(ctx, transaction, "morning")
+			if city == "lisbon" {
+				if !errors.Is(parentError, platform.ErrNotFound) || !errors.Is(childError, platform.ErrNotFound) {
+					test.Fatalf("deleted parent and child = %v, %v", parentError, childError)
+				}
+			} else if parentError != nil || childError != nil || parent.Tenant != city || child.Tenant != city || child.TariffID != parent.ID {
+				test.Fatalf("surviving parent and child = %+v, %+v, %v, %v", parent, child, parentError, childError)
+			}
+			return nil
+		})
 	}
 }

@@ -3,11 +3,14 @@ package factory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"sync/atomic"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/flagsgoff"
+	"github.com/open-feature/go-sdk/openfeature"
 )
 
 // Service exposes the HTTP handler and pull subscriptions for a host to serve after Start.
@@ -23,6 +26,7 @@ type Service struct {
 	mux      *http.ServeMux
 	workers  []serviceWorkers
 	features []featureMount
+	hasFlags bool
 }
 
 type serviceWorkers interface {
@@ -60,6 +64,7 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 	var cancelStart context.CancelFunc
 	var stopped, jobsAttempted bool
 	var stopError error
+	var flagClient *flagsgoff.Client
 	drained := make(chan struct{})
 	service.Start = func(ctx context.Context) (err error) {
 		mutex.Lock()
@@ -91,6 +96,21 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		active, skippedTopics, err := activateFeatures(startContext, deps, service.features)
 		if err != nil {
 			return err
+		}
+		if active.hasFlags {
+			if runtime.Deps.Flags == nil {
+				if deps.Files == nil {
+					return errors.New("flags require an OpenFeature client or the flags file bucket")
+				}
+				flagClient, err = flagsgoff.Open(startContext, deps.Files, deps.Intervals["flags"])
+				if err != nil {
+					return fmt.Errorf("load flag dataset: %w", err)
+				}
+				runtime.Deps.Flags = flagClient
+			}
+			if runtime.Deps.Flags.State() != openfeature.ReadyState {
+				return errors.New("the feature flag provider is not ready")
+			}
 		}
 		if err := runtime.Recover(startContext); err != nil {
 			return err
@@ -139,6 +159,9 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 				}
 				for _, workers := range service.workers {
 					workers.wait()
+				}
+				if flagClient != nil {
+					stopError = errors.Join(stopError, flagClient.Close(context.WithoutCancel(ctx)))
 				}
 				close(drained)
 			}()

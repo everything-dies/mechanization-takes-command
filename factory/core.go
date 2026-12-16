@@ -14,24 +14,37 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Runtime holds the state that lives as long as the service: breakers and rate limits are shared by all requests.
 type Runtime struct {
-	Deps     platform.Dependencies
-	mutex    sync.Mutex
-	breakers map[string]*Breaker
-	limiters map[string]*Limiter
-	sagas    map[string]recoverer
-	keys     map[string]*sync.Mutex
+	Deps              platform.Dependencies
+	mutex             sync.Mutex
+	breakers          map[string]*Breaker
+	limiters          map[string]*Limiter
+	sagas             map[string]recoverer
+	keys              map[string]*sync.Mutex
+	flagDefaults      atomic.Int64
+	flagDefaultMetric metric.Int64Counter
 }
 
 // New returns a runtime over the platform's dependencies.
 func New(deps platform.Dependencies) *Runtime {
-	return &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
+	runtime := &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
+	if deps.Meter != nil {
+		counter, err := deps.Meter.Int64Counter("flag_defaults_total")
+		if err != nil {
+			otel.Handle(err)
+		}
+		runtime.flagDefaultMetric = counter
+	}
+	return runtime
 }
 
 func validTenant(tenant string) bool {
@@ -45,7 +58,7 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	if !validTenant(tenant) && (tenant != "" || !scope.regional) {
 		return errReservedTenant
 	}
-	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: scope.storageTenant(tenant)}, func(raw platform.Tx) error {
+	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan}, func(raw platform.Tx) error {
 		tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
 		err := work(tx)
 		tx.publishMutex.Lock()

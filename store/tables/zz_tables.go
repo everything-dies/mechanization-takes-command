@@ -10,156 +10,159 @@ import (
 
 type assignmentRulesColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[AssignmentRule]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[AssignmentRule]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, AssignmentRule]
 	// FacilityID filters and sorts by facility_id.
-	FacilityID store.Text
+	FacilityID store.Text[AssignmentRule]
 	// TariffID filters and sorts by tariff_id.
-	TariffID store.Text
+	TariffID store.Text[AssignmentRule]
 	// Position filters and sorts by position.
-	Position store.Column[int64]
+	Position store.Column[int64, AssignmentRule]
 }
 
 // AssignmentRules is the typed handle for the assignment_rules table.
 var AssignmentRules = store.NewTable[AssignmentRule](relational.Key(), "assignment_rules", true, assignmentRulesColumns{
-	Tenant:     store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:         store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:    store.NewColumn[int64](relational.Key(), "version"),
-	FacilityID: store.Text{Column: store.NewColumn[string](relational.Key(), "facility_id")},
-	TariffID:   store.Text{Column: store.NewColumn[string](relational.Key(), "tariff_id")},
-	Position:   store.NewColumn[int64](relational.Key(), "position"),
+	Tenant:     store.Text[AssignmentRule]{Column: store.NewColumn[string, AssignmentRule](relational.Key(), "tenant")},
+	ID:         store.Text[AssignmentRule]{Column: store.NewColumn[string, AssignmentRule](relational.Key(), "id")},
+	Version:    store.NewColumn[int64, AssignmentRule](relational.Key(), "version"),
+	FacilityID: store.Text[AssignmentRule]{Column: store.NewColumn[string, AssignmentRule](relational.Key(), "facility_id")},
+	TariffID:   store.Text[AssignmentRule]{Column: store.NewColumn[string, AssignmentRule](relational.Key(), "tariff_id")},
+	Position:   store.NewColumn[int64, AssignmentRule](relational.Key(), "position"),
 })
 
 type dailyCoverageColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[DailyCoverageRow]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[DailyCoverageRow]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, DailyCoverageRow]
 	// FacilityID filters and sorts by facility_id.
-	FacilityID store.Text
+	FacilityID store.Text[DailyCoverageRow]
 	// TariffID filters and sorts by tariff_id.
-	TariffID store.Text
+	TariffID store.Text[DailyCoverageRow]
 	// Day filters and sorts by day.
-	Day store.Column[pgtype.Date]
+	Day store.Column[pgtype.Date, DailyCoverageRow]
 }
 
 // DailyCoverage is the typed handle for the daily_coverage table.
 var DailyCoverage = store.NewTable[DailyCoverageRow](relational.Key(), "daily_coverage", true, dailyCoverageColumns{
-	Tenant:     store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:         store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:    store.NewColumn[int64](relational.Key(), "version"),
-	FacilityID: store.Text{Column: store.NewColumn[string](relational.Key(), "facility_id")},
-	TariffID:   store.Text{Column: store.NewColumn[string](relational.Key(), "tariff_id")},
-	Day:        store.NewColumn[pgtype.Date](relational.Key(), "day"),
+	Tenant:     store.Text[DailyCoverageRow]{Column: store.NewColumn[string, DailyCoverageRow](relational.Key(), "tenant")},
+	ID:         store.Text[DailyCoverageRow]{Column: store.NewColumn[string, DailyCoverageRow](relational.Key(), "id")},
+	Version:    store.NewColumn[int64, DailyCoverageRow](relational.Key(), "version"),
+	FacilityID: store.Text[DailyCoverageRow]{Column: store.NewColumn[string, DailyCoverageRow](relational.Key(), "facility_id")},
+	TariffID:   store.Text[DailyCoverageRow]{Column: store.NewColumn[string, DailyCoverageRow](relational.Key(), "tariff_id")},
+	Day:        store.NewColumn[pgtype.Date, DailyCoverageRow](relational.Key(), "day"),
 })
 
 type facilitiesColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[Facility]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[Facility]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, Facility]
 	// ZoneID filters and sorts by zone_id.
-	ZoneID store.Text
+	ZoneID store.Text[Facility]
 	// Name filters and sorts by name.
-	Name store.Text
+	Name store.Text[Facility]
 	// Kind filters and sorts by kind.
-	Kind store.Text
+	Kind store.Text[Facility]
 	// UpdatedAt filters and sorts by updated_at.
-	UpdatedAt store.Column[pgtype.Timestamptz]
+	UpdatedAt store.Column[pgtype.Timestamptz, Facility]
 }
 
 // Facilities is the typed handle for the facilities table.
 var Facilities = store.NewTable[Facility](relational.Key(), "facilities", true, facilitiesColumns{
-	Tenant:    store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:        store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:   store.NewColumn[int64](relational.Key(), "version"),
-	ZoneID:    store.Text{Column: store.NewColumn[string](relational.Key(), "zone_id")},
-	Name:      store.Text{Column: store.NewColumn[string](relational.Key(), "name")},
-	Kind:      store.Text{Column: store.NewColumn[string](relational.Key(), "kind")},
-	UpdatedAt: store.NewColumn[pgtype.Timestamptz](relational.Key(), "updated_at"),
+	Tenant:    store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "tenant")},
+	ID:        store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "id")},
+	Version:   store.NewColumn[int64, Facility](relational.Key(), "version"),
+	ZoneID:    store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "zone_id")},
+	Name:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "name")},
+	Kind:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "kind")},
+	UpdatedAt: store.NewColumn[pgtype.Timestamptz, Facility](relational.Key(), "updated_at"),
 })
 
 type rateBandsColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[RateBand]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[RateBand]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, RateBand]
 	// TariffID filters and sorts by tariff_id.
-	TariffID store.Text
+	TariffID store.Text[RateBand]
 	// StartsAt filters and sorts by starts_at.
-	StartsAt store.Column[pgtype.Time]
+	StartsAt store.Column[pgtype.Time, RateBand]
 	// EndsAt filters and sorts by ends_at.
-	EndsAt store.Column[pgtype.Time]
+	EndsAt store.Column[pgtype.Time, RateBand]
 	// Hourly filters and sorts by hourly.
-	Hourly store.Column[int64]
+	Hourly store.Column[int64, RateBand]
 }
 
 // RateBands is the typed handle for the rate_bands table.
 var RateBands = store.NewTable[RateBand](relational.Key(), "rate_bands", true, rateBandsColumns{
-	Tenant:   store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:       store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:  store.NewColumn[int64](relational.Key(), "version"),
-	TariffID: store.Text{Column: store.NewColumn[string](relational.Key(), "tariff_id")},
-	StartsAt: store.NewColumn[pgtype.Time](relational.Key(), "starts_at"),
-	EndsAt:   store.NewColumn[pgtype.Time](relational.Key(), "ends_at"),
-	Hourly:   store.NewColumn[int64](relational.Key(), "hourly"),
+	Tenant:   store.Text[RateBand]{Column: store.NewColumn[string, RateBand](relational.Key(), "tenant")},
+	ID:       store.Text[RateBand]{Column: store.NewColumn[string, RateBand](relational.Key(), "id")},
+	Version:  store.NewColumn[int64, RateBand](relational.Key(), "version"),
+	TariffID: store.Text[RateBand]{Column: store.NewColumn[string, RateBand](relational.Key(), "tariff_id")},
+	StartsAt: store.NewColumn[pgtype.Time, RateBand](relational.Key(), "starts_at"),
+	EndsAt:   store.NewColumn[pgtype.Time, RateBand](relational.Key(), "ends_at"),
+	Hourly:   store.NewColumn[int64, RateBand](relational.Key(), "hourly"),
 })
 
 type tariffsColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[Tariff]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[Tariff]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, Tariff]
 	// Name filters and sorts by name.
-	Name store.Text
+	Name store.Text[Tariff]
 	// Status filters and sorts by status.
-	Status store.Text
+	Status store.Text[Tariff]
 	// DailyCap filters and sorts by daily_cap.
-	DailyCap store.Column[pgtype.Int8]
+	DailyCap store.Column[pgtype.Int8, Tariff]
 	// UpdatedAt filters and sorts by updated_at.
-	UpdatedAt store.Column[pgtype.Timestamptz]
+	UpdatedAt store.Column[pgtype.Timestamptz, Tariff]
+	// EventSurcharge filters and sorts by event_surcharge.
+	EventSurcharge store.Column[int64, Tariff]
 }
 
 // Tariffs is the typed handle for the tariffs table.
 var Tariffs = store.NewTable[Tariff](relational.Key(), "tariffs", true, tariffsColumns{
-	Tenant:    store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:        store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:   store.NewColumn[int64](relational.Key(), "version"),
-	Name:      store.Text{Column: store.NewColumn[string](relational.Key(), "name")},
-	Status:    store.Text{Column: store.NewColumn[string](relational.Key(), "status")},
-	DailyCap:  store.NewColumn[pgtype.Int8](relational.Key(), "daily_cap"),
-	UpdatedAt: store.NewColumn[pgtype.Timestamptz](relational.Key(), "updated_at"),
+	Tenant:         store.Text[Tariff]{Column: store.NewColumn[string, Tariff](relational.Key(), "tenant")},
+	ID:             store.Text[Tariff]{Column: store.NewColumn[string, Tariff](relational.Key(), "id")},
+	Version:        store.NewColumn[int64, Tariff](relational.Key(), "version"),
+	Name:           store.Text[Tariff]{Column: store.NewColumn[string, Tariff](relational.Key(), "name")},
+	Status:         store.Text[Tariff]{Column: store.NewColumn[string, Tariff](relational.Key(), "status")},
+	DailyCap:       store.NewColumn[pgtype.Int8, Tariff](relational.Key(), "daily_cap"),
+	UpdatedAt:      store.NewColumn[pgtype.Timestamptz, Tariff](relational.Key(), "updated_at"),
+	EventSurcharge: store.NewColumn[int64, Tariff](relational.Key(), "event_surcharge"),
 })
 
 type zonesColumns struct {
 	// Tenant filters and sorts by tenant.
-	Tenant store.Text
+	Tenant store.Text[Zone]
 	// ID filters and sorts by id.
-	ID store.Text
+	ID store.Text[Zone]
 	// Version filters and sorts by version.
-	Version store.Column[int64]
+	Version store.Column[int64, Zone]
 	// Name filters and sorts by name.
-	Name store.Text
+	Name store.Text[Zone]
 	// Boundary filters and sorts by boundary.
-	Boundary store.Column[platform.Area]
+	Boundary store.Column[platform.Area, Zone]
 }
 
 // Zones is the typed handle for the zones table.
 var Zones = store.NewTable[Zone](relational.Key(), "zones", true, zonesColumns{
-	Tenant:   store.Text{Column: store.NewColumn[string](relational.Key(), "tenant")},
-	ID:       store.Text{Column: store.NewColumn[string](relational.Key(), "id")},
-	Version:  store.NewColumn[int64](relational.Key(), "version"),
-	Name:     store.Text{Column: store.NewColumn[string](relational.Key(), "name")},
-	Boundary: store.NewColumn[platform.Area](relational.Key(), "boundary"),
+	Tenant:   store.Text[Zone]{Column: store.NewColumn[string, Zone](relational.Key(), "tenant")},
+	ID:       store.Text[Zone]{Column: store.NewColumn[string, Zone](relational.Key(), "id")},
+	Version:  store.NewColumn[int64, Zone](relational.Key(), "version"),
+	Name:     store.Text[Zone]{Column: store.NewColumn[string, Zone](relational.Key(), "name")},
+	Boundary: store.NewColumn[platform.Area, Zone](relational.Key(), "boundary"),
 })

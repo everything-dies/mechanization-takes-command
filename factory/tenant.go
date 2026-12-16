@@ -23,6 +23,8 @@ const regionalTenant = "\x1fregional"
 type featureScope struct {
 	regional bool
 	shared   []string
+	readOnly bool
+	scan     int
 }
 
 type featureScopeKey struct{}

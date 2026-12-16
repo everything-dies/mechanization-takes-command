@@ -30,7 +30,7 @@ func (service *Service) route(route string, handler http.HandlerFunc) (err error
 	return nil
 }
 
-func (service *Service) consume(name string, topic string, regionSwitch bool, skipMissingQueue bool, handler platform.Handler) error {
+func (service *Service) consume(name string, topic string, regionSwitch bool, skipMissingQueue bool, hasFlags bool, handler platform.Handler) error {
 	if topic == "" {
 		return fmt.Errorf("feature %q needs a topic", name)
 	}
@@ -38,12 +38,12 @@ func (service *Service) consume(name string, topic string, regionSwitch bool, sk
 		return fmt.Errorf("two features consume %s", topic)
 	}
 	service.Subscriptions[topic] = platform.Subscription{Topic: topic, Handler: handler}
-	return service.declare(featureMount{name: name, topic: topic, regionSwitch: regionSwitch, skipMissingQueue: skipMissingQueue})
+	return service.declare(featureMount{name: name, topic: topic, regionSwitch: regionSwitch, skipMissingQueue: skipMissingQueue, hasFlags: hasFlags})
 }
 
 // ---- Settings from feature.json ----------------------------------------------------------------------------------
 
-// Source is the resource a request acts on: a row of a table, or a read model, whose key is a path parameter.
+// Source supplies the path key and the document table or projection, when applicable.
 type Source struct {
 	Table string
 	View  string
@@ -77,6 +77,10 @@ type Endpoint[I, R, O any] struct {
 	Permission   string
 	Shared       []string
 	Resource     *Source
+	Row          *RowSource[R]
+	ReadOnly     bool
+	Scan         int
+	Flags        []string
 	Idempotent   bool
 	Policies     map[string]Policy
 	Capacity     *Capacity
@@ -85,6 +89,7 @@ type Endpoint[I, R, O any] struct {
 
 	Bind      func(input *I, request *http.Request) error // path and query parameters
 	Validate  func(input I) error
+	Restrict  func(flags Flags, input I) error
 	Authorize func(caller platform.Identity, resource R, input I) error
 	Same      func(input I) any
 	Transient Transient
@@ -125,7 +130,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 	}
 	return service.declare(featureMount{
-		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch, hasFlags: len(endpoint.Flags) != 0,
 		mount: func(active *Service) error {
 			if workers != nil {
 				active.workers = append(active.workers, workers)
@@ -147,12 +152,16 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("exactly one of Steps, Apply, Claim and Process is needed")
 	case endpoint.Validate == nil || endpoint.Authorize == nil:
 		return errors.New("the Validate and Authorize contracts are needed")
-	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || endpoint.Resource.Table == ""):
-		return errors.New("to change a resource with Apply or Claim, feature.json needs a resource with a table")
+	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
+		return errors.New("to change a resource with Apply or Claim, feature.json needs a document or row resource")
 	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent):
 		return errors.New("a Process endpoint needs a capacity, and no resource or idempotency")
 	case endpoint.Optional != nil && endpoint.Idempotent:
 		return errors.New("an idempotent feature stores its answer, so it cannot leave optional parts out")
+	case endpoint.Row != nil && (endpoint.Resource == nil || endpoint.Resource.Table != "" || endpoint.Resource.View != ""):
+		return errors.New("a row resource needs its own path parameter")
+	case endpoint.Scan < 0:
+		return errors.New("scan must be positive")
 	case endpoint.Resource != nil && endpoint.Resource.Param == "":
 		return errors.New("the resource needs the path parameter that holds its key")
 	}
@@ -164,7 +173,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}).context(ctx)
+	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
 	identity := *caller
 	var err error
 	if limiter != nil {
@@ -186,6 +195,12 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if validationError := endpoint.Validate(input); validationError != nil {
 		return Fail(writer, validationError)
 	}
+	flagValues := runtime.flags(ctx, identity.Tenant, endpoint.Flags)
+	if endpoint.Restrict != nil {
+		if restrictionError := endpoint.Restrict(flagValues, input); restrictionError != nil {
+			return Fail(writer, restrictionError)
+		}
+	}
 	if endpoint.Resource == nil {
 		var none R
 		if authorizationError := endpoint.Authorize(identity, none, input); authorizationError != nil {
@@ -193,7 +208,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		}
 	}
 	if workers != nil {
-		if submissionError := workers.Submit(job[I]{traceID: platform.TraceID(ctx), caller: identity, input: input}); submissionError != nil {
+		if submissionError := workers.Submit(job[I]{traceID: platform.TraceID(ctx), caller: identity, input: input, flags: flagValues}); submissionError != nil {
 			return Fail(writer, submissionError)
 		}
 		Reply(writer, http.StatusAccepted, map[string]bool{"accepted": true})
@@ -209,22 +224,10 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: raw, Caller: identity, Services: services}
-		var resource R
-		var current int64
+		env := Env{Tx: raw, Caller: identity, Services: services, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {
 			key := request.PathValue(source.Param)
-			if endpoint.Claim != nil {
-				if lockError := raw.Lock(source.Table, key); lockError != nil {
-					return 0, nil, lockError
-				}
-			}
-			var loadError error
-			if source.Table != "" {
-				current, loadError = raw.Get(source.Table, key, &resource)
-			} else {
-				resource, current, loadError = Read[R](raw, source.View, key)
-			}
+			resource, current, loadError := endpoint.loadResource(ctx, raw, key)
 			if errors.Is(loadError, platform.ErrNotFound) {
 				return 0, nil, NotFound("not found")
 			} else if loadError != nil {
@@ -244,7 +247,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 					return 0, nil, applyError
 				}
 				var writeError error
-				if version, writeError = raw.Put(source.Table, key, next, current); errors.Is(writeError, platform.ErrConflict) {
+				if version, writeError = endpoint.putResource(ctx, raw, key, next, current); errors.Is(writeError, platform.ErrConflict) {
 					return 0, nil, ErrStale
 				} else if writeError != nil {
 					return 0, nil, writeError
@@ -256,15 +259,19 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 				if claimError != nil {
 					return 0, nil, claimError
 				}
+				expectedVersion := platform.Any
+				if endpoint.Row != nil {
+					expectedVersion = current
+				}
 				var writeError error
-				if version, writeError = raw.Put(source.Table, key, next, platform.Any); writeError != nil {
+				if version, writeError = endpoint.putResource(ctx, raw, key, next, expectedVersion); writeError != nil {
 					return 0, nil, writeError
 				}
 				output = result
 				return endpoint.Status, result, nil
 			}
 		}
-		result, stepsError := endpoint.Steps(ctx, env, resource, input)
+		result, stepsError := endpoint.Steps(ctx, env, loaded, input)
 		if stepsError != nil {
 			return 0, nil, stepsError
 		}
@@ -309,7 +316,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			return Fail(writer, err)
 		}
 	}
-	if endpoint.Resource != nil && endpoint.Resource.Table != "" && version > 0 {
+	if endpoint.Resource != nil && (endpoint.Resource.Table != "" || endpoint.Row != nil) && version > 0 {
 		writer.Header().Set("ETag", strconv.Quote(strconv.FormatInt(version, 10)))
 	}
 	writer.Header().Set("Content-Type", "application/json")
@@ -346,13 +353,14 @@ type job[I any] struct {
 	traceID string
 	caller  platform.Identity
 	input   I
+	flags   Flags
 }
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}).context(ctx)
+	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
-		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services}, item.input)
+		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
 	})
 	status, _ := Answer(err)
 	runtime.Log(ctx, endpoint.Name+" (work)", item.caller.Tenant, status, map[string]any{"caller": item.caller.UserID})
@@ -526,6 +534,7 @@ func DefaultPoison(err error) bool {
 
 // Subscriber is one queue consumer. E is the event in the message's body.
 type Subscriber[E any] struct {
+	Flags            []string
 	Name             string
 	Topic            string
 	Attempts         int
@@ -563,11 +572,11 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if err != nil {
 				return ErrMalformed
 			}
-			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services}, event)
+			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}, event)
 		},
 		Poison: poison(subscriber.Poison),
 	})
-	return service.consume(subscriber.Name, subscriber.Topic, subscriber.RegionSwitch, subscriber.SkipMissingQueue, handler)
+	return service.consume(subscriber.Name, subscriber.Topic, subscriber.RegionSwitch, subscriber.SkipMissingQueue, len(subscriber.Flags) != 0, handler)
 }
 
 func decodeEvent[E any](body json.RawMessage) (E, error) {
@@ -649,5 +658,5 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 		},
 		Poison: poison(projection.Poison),
 	})
-	return service.consume(projection.Name, projection.Topic, projection.RegionSwitch, projection.SkipMissingQueue, handler)
+	return service.consume(projection.Name, projection.Topic, projection.RegionSwitch, projection.SkipMissingQueue, false, handler)
 }

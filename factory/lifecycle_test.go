@@ -17,6 +17,8 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/service"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/open-feature/go-sdk/openfeature/isolated"
+	"github.com/open-feature/go-sdk/openfeature/memprovider"
 )
 
 func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
@@ -36,7 +38,7 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 
 	// HTTP: list, ask, restriction, audit, upload and download.
 	var (
-		_ func(caller platform.Identity, input Input) store.Filter
+		_ func(caller platform.Identity, input Input) store.Filter[struct{}]
 		_ func(row Row) Output
 		_ func(ctx context.Context, services factory.Services, input Input) (Output, error)
 		_ func(flags factory.Flags, input Input) error
@@ -75,7 +77,7 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 	var (
 		_ func(ctx context.Context, env factory.Env, tick factory.Tick) error
 		_ func(ctx context.Context, services factory.Services, tick factory.Tick) error
-		_ func(tick factory.Tick) store.Filter
+		_ func(tick factory.Tick) store.Filter[struct{}]
 		_ func(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error
 		_ func(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)
 		_ func(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error
@@ -378,7 +380,16 @@ func TestServiceLifecycle(test *testing.T) {
 		release, unblock := context.WithCancel(test.Context())
 		defer unblock()
 		var stops atomic.Int32
-		instance, err := service.NewService(platform.Dependencies{Jobs: lifecycleJobs{
+		api := isolated.NewAPI()
+		if err := api.SetProviderAndWait(test.Context(), memprovider.NewInMemoryProvider(nil)); err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(func() {
+			if err := api.Shutdown(context.WithoutCancel(test.Context())); err != nil {
+				test.Error(err)
+			}
+		})
+		instance, err := service.NewService(platform.Dependencies{Flags: api.NewClient(), Jobs: lifecycleJobs{
 			start: func(context.Context) error { return nil },
 			stop: func() error {
 				stops.Add(1)

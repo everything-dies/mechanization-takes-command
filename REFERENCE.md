@@ -109,6 +109,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 |---|---|
 | `env.Tx` | the transaction, scoped to the tenant. See below. |
 | `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
+| `env.Flags` | the flag values for this unit of work. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.Provider`, `env.Carrier`, `env.Catalogue`, `env.Fraud`, `env.Inventory` | the other services. Every call already has its timeout, its retries and its circuit breaker. |
 | `env.NewID()` | a new id |
@@ -134,13 +135,14 @@ Keys are only the feature's own keys, such as `"o1"`. The build adds the tenant.
 | Method | What it does |
 |---|---|
 | `Get(ctx, tx, id)` | Reads one row, with `platform.ErrNotFound` if it is missing. |
+| `GetForUpdate(ctx, tx, id)` | Reads and locks a row until the transaction ends. |
 | `Put(ctx, tx, row, expected)` | Inserts with `platform.Absent`, upserts with `platform.Any`, or updates an expected version. Returns the stored row with its new version. |
 | `Delete(ctx, tx, id)`, `DeleteWhere(ctx, tx, filter)` | Remove matching rows within the transaction scope. |
 | `Find(ctx, tx, filter, order...)` | Returns matching rows or `store.ErrScanLimit` if the result exceeds the transaction's limit (1000 by default). |
 | `Each(ctx, tx, filter, each, order...)` | Visits matches until the callback returns false. The callback runs with the result open. |
 | `Count(ctx, tx, filter)` | Counts matching rows. |
 
-Use columns to build `Is`, `Not`, `In`, `Above`, `From`, `Below`, `Until` and `Missing` filters, or `Up` and `Down` sort orders. Text columns also offer literal `Starts` and case-insensitive `Has`. Compose predicates with `store.All`, `store.Either` and `store.Except`. Use `store.All()` for every row in scope. PostgreSQL supplies `Tenant` and the stored version, and rejects broken foreign keys with `platform.ErrRejected`.
+Use columns to build `Is`, `Not`, `In`, `Above`, `From`, `Below`, `Until` and `Missing` filters, or `Up` and `Down` sort orders. Text columns also offer literal `Starts` and case-insensitive `Has`. Compose predicates with `store.All`, `store.Either` and `store.Except`. Filters and orders belong to the table that made them. Use `store.All[tables.Tariff]()` for every tariff in scope. PostgreSQL supplies `Tenant` and the stored version, and rejects broken foreign keys with `platform.ErrRejected`.
 
 ### 1.5 The types that you declare
 
@@ -208,7 +210,12 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 | `allowance` | the rate limit for each feature, city and caller on one replica. The regional limit is the configured limit times the number of replicas. |
 | `capacity` | for `process`: how many items may wait, and how many workers do them. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
-| `resource.table` | the table holding the row. |
+| `resource.table` | the document table holding the resource. |
+| `resource.row` | a relational table in `store/tables`. Declare its model as an alias, for example `type Resource = tables.Tariff`. |
+| `readonly` | PostgreSQL enforces a read-only transaction. Defaults to true for GET. |
+| `scan` | the maximum matching rows from one `Find`. Defaults to 1000. |
+| `flags` | the names, from `flags/flags.json`, that this feature reads. |
+| `restrict` | set `"restrict": true` to add `Restrict`. |
 | `resource.view` | the projection holding the read model. |
 | `resource.param` | the path parameter that supplies the key. |
 | `allowance.rate` | the number of requests per second that replenish the caller's allowance. |
@@ -229,20 +236,22 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 For each request, the build does these steps in this order:
 
 1. It reads the trace id from `X-Trace-Id`, or makes a new one. It sends the trace id back.
-2. It checks the token (401) and the roles (403).
-3. It resolves the tenant and checks the required grant (403).
-4. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds).
-5. It decodes the body (400) and fills the path and query parameters.
-6. It calls **`Validate`** (400).
-7. Without a resource: it calls **`Authorize`** (403).
-8. With `process`: it gives the item to a worker, and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here.
-9. With `idempotent`: it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
-10. It opens one transaction, scoped to the resolved city or to regional work. With a resource: it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
-11. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
-12. It commits. Then it sends the published events.
-13. With `optional`: it calls **`Optional`**.
-14. It answers with `status` and the `Output` as JSON. With a table resource, it sends the version in `ETag`.
-15. It writes one log line.
+2. It checks the token (401).
+3. It checks the roles (403).
+4. It resolves the tenant.
+5. It checks the required grant (403).
+6. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds).
+7. It decodes the body (400) and fills the path and query parameters.
+8. It calls **`Validate`** (400).
+9. It calls **`Restrict`** with the city's flag values, when declared (400).
+10. Without a resource, it calls **`Authorize`** (403). With `process`, it gives the item to a worker and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here for `process`.
+11. With `idempotent`, it reads the `Idempotency-Key` (400 when missing) and calls **`Same`**. A key that it saw before returns the first answer.
+12. It opens one transaction, scoped to the resolved city or to regional work. With a resource, it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
+13. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
+14. It commits. Then it sends the published events.
+15. With `optional`, it calls **`Optional`**.
+16. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
+17. It writes one log line.
 
 ### 2.3 `Validate`
 
@@ -267,6 +276,27 @@ func Validate(input Input) error {
 - Do not read the store. `Validate` checks only the request.
 - Return the first wrong field. Use the field's JSON name.
 - Return `nil` when there is nothing to check. Do not remove the function.
+
+### `Restrict` (with `"restrict": true`)
+
+```go
+func Restrict(flags factory.Flags, input Input) error
+```
+
+Return a `platform.FieldError` when the resolved city's flags disallow an argument.
+The build calls this contract after `Validate` and before authorization, idempotency
+and the transaction. Use a parameter name such as `flagValues` to keep the generated
+`flags` package visible.
+
+Read generated names with `On`, `Text` or `Number`, matching the registry types
+`bool`, `text` and `number`. List every flag you read in the feature declaration.
+`Restrict` and `env.Flags` share the values captured for the unit. The build evaluates
+with the city and region and records provider errors in `flag_defaults_total` when a
+meter is configured. A provider error uses the registry default.
+
+A service with an active flag-reading feature starts only after the provider is
+ready. With platform files, the in-process provider takes its first dataset from
+`flags/dataset.json` and reloads at the deployment's `Intervals["flags"]` interval.
 
 ### 2.4 `Authorize`
 
@@ -592,6 +622,7 @@ A consumer handles the messages of one topic. The queue delivers each message **
 |---|---|
 | `topic` | the topic. One consumer for each topic. |
 | `attempts` | the deliveries before a message that keeps failing goes to the dead letter queue |
+| `flags` | the flags that `Handle` reads for the message's city. |
 | `calls` | the policy of each service, as in Part 2 |
 | `skipMissingQueue` | for consumers and projections, set `"skipMissingQueue": true` to skip a missing topic at start-up. A missing required topic or a broker inspection error fails `Start`. |
 

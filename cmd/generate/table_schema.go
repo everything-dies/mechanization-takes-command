@@ -88,6 +88,22 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 	return tables, nil
 }
 
+func (table *tableDefinition) checkSharedForeignKeys(tables map[string]*tableDefinition, shared []string) error {
+	constraints := slices.Clone(table.constraints)
+	for _, name := range slices.Sorted(maps.Keys(table.columns)) {
+		for _, element := range table.columns[name].Constraints {
+			constraints = append(constraints, element.GetConstraint())
+		}
+	}
+	for _, constraint := range constraints {
+		target := constraint.GetPktable()
+		if target != nil && publicRelation(target) && tables[target.Relname] != nil && !slices.Contains(shared, target.Relname) {
+			return fmt.Errorf("shared table cannot reference tenant table %q", target.Relname)
+		}
+	}
+	return nil
+}
+
 func (table *tableDefinition) checkTenantUniqueness() error {
 	for _, index := range table.uniqueIndexes {
 		if !slices.ContainsFunc(index.IndexParams, func(parameter *pgquery.Node) bool {

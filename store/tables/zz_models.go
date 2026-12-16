@@ -65,13 +65,14 @@ type RateBand struct {
 }
 
 type Tariff struct {
-	Tenant    string             `db:"tenant"`
-	ID        string             `db:"id"`
-	Version   int64              `db:"version"`
-	Name      string             `db:"name"`
-	Status    string             `db:"status"`
-	DailyCap  pgtype.Int8        `db:"daily_cap"`
-	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
+	Tenant         string             `db:"tenant"`
+	ID             string             `db:"id"`
+	Version        int64              `db:"version"`
+	Name           string             `db:"name"`
+	Status         string             `db:"status"`
+	DailyCap       pgtype.Int8        `db:"daily_cap"`
+	UpdatedAt      pgtype.Timestamptz `db:"updated_at"`
+	EventSurcharge int64              `db:"event_surcharge"`
 }
 
 type Tenant struct {

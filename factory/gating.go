@@ -14,6 +14,7 @@ type featureMount struct {
 	environments     []platform.Environment
 	regionSwitch     bool
 	topic            string
+	hasFlags         bool
 	skipMissingQueue bool
 	mount            func(*Service) error
 	skip             func()
@@ -60,6 +61,7 @@ func activateFeatures(ctx context.Context, deps platform.Dependencies, features 
 	}
 	active := Service{mux: http.NewServeMux()}
 	for _, feature := range enabled {
+		active.hasFlags = active.hasFlags || feature.hasFlags
 		if feature.mount != nil {
 			if err := feature.mount(&active); err != nil {
 				return Service{}, nil, err

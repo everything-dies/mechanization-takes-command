@@ -52,7 +52,7 @@ func (table Table[Row, Columns]) identifier() string {
 	return `"public".` + sqlbuilder.PostgreSQL.Quote(table.name)
 }
 
-func (table Table[Row, Columns]) selectRows(filter Filter, orders []Order) *sqlbuilder.SelectBuilder {
+func (table Table[Row, Columns]) selectRows(filter Filter[Row], orders []Order[Row]) *sqlbuilder.SelectBuilder {
 	query := sqlbuilder.PostgreSQL.NewSelectBuilder()
 	query.Select(table.structure.Columns()...).From(table.identifier()).Where(filter.render(&query.Cond))
 	order := make([]string, 0, len(orders)+2)
@@ -68,8 +68,14 @@ func (table Table[Row, Columns]) selectRows(filter Filter, orders []Order) *sqlb
 
 // Get reads the row with id in the transaction's scope.
 func (table Table[Row, Columns]) Get(ctx context.Context, transaction platform.ReadTx, id string) (Row, error) {
-	filter := NewColumn[string](relational.Key(), "id").Is(id)
+	filter := NewColumn[string, Row](relational.Key(), "id").Is(id)
 	return readOne[Row](ctx, transaction, table.selectRows(filter, nil).Limit(2))
+}
+
+// GetForUpdate reads and locks one row until the transaction ends.
+func (table Table[Row, Columns]) GetForUpdate(ctx context.Context, transaction platform.Tx, id string) (Row, error) {
+	filter := NewColumn[string, Row](relational.Key(), "id").Is(id)
+	return readOne[Row](ctx, transaction, table.selectRows(filter, nil).Limit(2).ForUpdate())
 }
 
 func backend(transaction platform.ReadTx) (relational.Rows, error) {
@@ -172,11 +178,11 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 
 // Delete removes the row with id if it exists.
 func (table Table[Row, Columns]) Delete(ctx context.Context, transaction platform.Tx, id string) error {
-	return table.DeleteWhere(ctx, transaction, NewColumn[string](relational.Key(), "id").Is(id))
+	return table.DeleteWhere(ctx, transaction, NewColumn[string, Row](relational.Key(), "id").Is(id))
 }
 
 // DeleteWhere removes rows in the transaction's scope that match filter.
-func (table Table[Row, Columns]) DeleteWhere(ctx context.Context, transaction platform.Tx, filter Filter) error {
+func (table Table[Row, Columns]) DeleteWhere(ctx context.Context, transaction platform.Tx, filter Filter[Row]) error {
 	if err := table.checkWrite(transaction); err != nil {
 		return err
 	}
@@ -190,7 +196,7 @@ func (table Table[Row, Columns]) DeleteWhere(ctx context.Context, transaction pl
 }
 
 // Find returns matched rows, or ErrScanLimit if the result exceeds the transaction's limit.
-func (table Table[Row, Columns]) Find(ctx context.Context, transaction platform.ReadTx, filter Filter, order ...Order) ([]Row, error) {
+func (table Table[Row, Columns]) Find(ctx context.Context, transaction platform.ReadTx, filter Filter[Row], order ...Order[Row]) ([]Row, error) {
 	rows, err := backend(transaction)
 	if err != nil {
 		return nil, err
@@ -213,7 +219,7 @@ func (table Table[Row, Columns]) Find(ctx context.Context, transaction platform.
 }
 
 // Each streams matched rows in order until each returns false. The callback runs with the result open.
-func (table Table[Row, Columns]) Each(ctx context.Context, transaction platform.ReadTx, filter Filter, each func(Row) bool, order ...Order) error {
+func (table Table[Row, Columns]) Each(ctx context.Context, transaction platform.ReadTx, filter Filter[Row], each func(Row) bool, order ...Order[Row]) error {
 	rows, err := backend(transaction)
 	if err != nil {
 		return err
@@ -234,7 +240,7 @@ func (table Table[Row, Columns]) Each(ctx context.Context, transaction platform.
 }
 
 // Count returns the number of matched rows in the transaction's scope.
-func (table Table[Row, Columns]) Count(ctx context.Context, transaction platform.ReadTx, filter Filter) (int64, error) {
+func (table Table[Row, Columns]) Count(ctx context.Context, transaction platform.ReadTx, filter Filter[Row]) (int64, error) {
 	query := sqlbuilder.PostgreSQL.NewSelectBuilder().Select("count(*)").From(table.identifier())
 	statement, arguments := query.Where(filter.render(&query.Cond)).Build()
 	rows, err := backend(transaction)

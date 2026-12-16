@@ -20,8 +20,10 @@ type Consumer struct {
 	Poison   func(err error) bool
 }
 
-// ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a tenant.
+// ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a city tenant.
 var ErrNoTenant = errors.New("the message has no tenant")
+
+const handledTable = "handled"
 
 // Handler returns the platform handler that the build registers for the topic. For each delivery:
 // the trace id comes from the message (or a new one); a message already handled is acknowledged and skipped;
@@ -41,20 +43,20 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 }
 
 func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message platform.Message) (string, error) {
-	if message.Tenant == "" {
+	if !validTenant(message.Tenant) {
 		return runtime.deadLetter(ctx, message, ErrNoTenant)
 	}
 	id := message.ID
 	if consumer.Identify != nil {
 		id = consumer.Identify(message)
 	}
-	err := runtime.transaction(ctx, message.Tenant, func(tx platform.Tx) error {
+	err := runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
 		name := consumer.Topic + "/" + id
-		if err := tx.Lock("handled", name); err != nil {
+		if err := tx.raw.Lock(handledTable, name); err != nil {
 			return err
 		}
 		var seen bool
-		if _, err := tx.Get("handled", name, &seen); err == nil {
+		if _, err := tx.raw.Get(handledTable, name, &seen); err == nil {
 			return errHandled
 		} else if !errors.Is(err, platform.ErrNotFound) {
 			return err
@@ -62,7 +64,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		if err := consumer.Handle(ctx, tx, message); err != nil {
 			return err
 		}
-		_, err := tx.Put("handled", name, true, platform.Absent)
+		_, err := tx.raw.Put(handledTable, name, true, platform.Absent)
 		return err
 	})
 	switch {

@@ -77,6 +77,16 @@ type sagaRecord struct {
 	Failure       string                     `json:"failure,omitempty"` // safe to show (rule 20)
 }
 
+var errSagaTenantMismatch = errors.New("saga record tenant does not match its stored tenant")
+
+func loadSagaRecord(tx platform.Tx, tenant string, name string, record *sagaRecord) error {
+	_, err := tx.Get(sagaTable, name, record)
+	if err == nil && record.Tenant != tenant {
+		return errSagaTenantMismatch
+	}
+	return err
+}
+
 // Runner runs one saga definition.
 type Runner[S any] struct {
 	runtime *Runtime
@@ -205,6 +215,9 @@ func (runtime *Runtime) lock(key string) *sync.Mutex {
 // stopped by a crash continues. The same key with a different fingerprint gives ErrDifferentRequest (422). A failed
 // saga answers its failure, the first time and every time after.
 func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fingerprint string, state S) (int, json.RawMessage, error) {
+	if !validTenant(tenant) {
+		return 0, nil, errReservedTenant
+	}
 	if key == "" {
 		return 0, nil, platform.FieldError{Field: "Idempotency-Key", Message: "is required"}
 	}
@@ -217,7 +230,7 @@ func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fin
 		if err := tx.Lock(sagaTable, name); err != nil {
 			return err
 		}
-		_, err := tx.Get(sagaTable, name, &record)
+		err := loadSagaRecord(tx, tenant, name, &record)
 		if err == nil {
 			if record.Fingerprint != fingerprint {
 				return ErrDifferentRequest
@@ -374,7 +387,7 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	completed := *record
 	var answer json.RawMessage
 	ctx = context.WithValue(ctx, tenantContext{}, record.Tenant)
-	err = runner.runtime.transaction(ctx, record.Tenant, func(tx platform.Tx) error {
+	err = runner.runtime.transaction(ctx, record.Tenant, func(tx *traced) error {
 		code, body, finishError := runner.saga.Finish(ctx, tx, record.ID, state)
 		if finishError != nil {
 			return finishError
@@ -385,7 +398,7 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 		}
 		completed.Status, completed.AnswerStatus, completed.AnswerJSON = sagaCompleted, code, string(encoded)
 		answer = encoded
-		_, writeError := tx.Put(sagaTable, record.Saga+"/"+record.Key, completed, platform.Any)
+		_, writeError := tx.raw.Put(sagaTable, record.Saga+"/"+record.Key, completed, platform.Any)
 		return writeError
 	})
 	if err != nil {
@@ -478,14 +491,26 @@ func (runtime *Runtime) Recover(ctx context.Context) error {
 }
 
 func (runner *Runner[S]) recover(ctx context.Context) error {
-	var unfinished []sagaRecord
+	type documentScope struct{ tenant, key string }
+	var unfinished []documentScope
+	var errs []error
 	// The one read across tenants: it only finds the runs. Every change below is scoped to the run's tenant.
 	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: platform.EveryTenant, ReadOnly: true}, func(tx platform.Tx) error {
-		return tx.Scan(sagaTable, "", func(_ string, encoded json.RawMessage) bool {
+		documents, ok := tx.(interface {
+			ScanDocuments(string, string, func(string, string, json.RawMessage) bool) error
+		})
+		if !ok {
+			return errors.New("saga recovery requires document scans with stored tenants")
+		}
+		return documents.ScanDocuments(sagaTable, "", func(tenant string, key string, encoded json.RawMessage) bool {
 			var record sagaRecord
 			if json.Unmarshal(encoded, &record) == nil && record.Saga == runner.saga.Name &&
 				(record.Status == sagaRunning || record.Status == sagaCompensating) {
-				unfinished = append(unfinished, record)
+				if record.Tenant != tenant || !validTenant(tenant) {
+					errs = append(errs, errSagaTenantMismatch)
+				} else {
+					unfinished = append(unfinished, documentScope{tenant: tenant, key: key})
+				}
 			}
 			return true
 		})
@@ -493,23 +518,20 @@ func (runner *Runner[S]) recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var errs []error
 	for _, found := range unfinished {
-		errs = append(errs, runner.resume(ctx, found))
+		errs = append(errs, runner.resume(ctx, found.tenant, found.key))
 	}
 	return errors.Join(errs...)
 }
 
 // resume continues one stopped run and reports an undo that still fails.
-func (runner *Runner[S]) resume(ctx context.Context, found sagaRecord) error {
-	name := found.Saga + "/" + found.Key
-	lock := runner.runtime.lock(found.Tenant + "|" + sagaTable + "|" + name)
+func (runner *Runner[S]) resume(ctx context.Context, tenant string, name string) error {
+	lock := runner.runtime.lock(tenant + "|" + sagaTable + "|" + name)
 	lock.Lock()
 	defer lock.Unlock()
 	var record sagaRecord
-	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: found.Tenant}, func(tx platform.Tx) error {
-		_, err := tx.Get(sagaTable, name, &record)
-		return err
+	err := runner.runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {
+		return loadSagaRecord(tx, tenant, name, &record)
 	})
 	if err != nil {
 		return err

@@ -141,11 +141,16 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if namespace.Name != "public" {
 				return nil, fmt.Errorf("table %s.%s: expected public schema", namespace.Name, name)
 			}
+			tenant := !slices.Contains(shared, name)
+			if definition := schema[name]; tenant && definition != nil {
+				if err := definition.checkTenantUniqueness(); err != nil {
+					return nil, fmt.Errorf("table %s: %w", name, err)
+				}
+			}
 			// Framework tables are available only through their adapters.
 			if name == "documents" || name == "outbox_messages" || name == "tenants" {
 				continue
 			}
-			tenant := !slices.Contains(shared, name)
 			if err := checkTable(table, schema[name], tenant); err != nil {
 				return nil, fmt.Errorf("table %s: %w", name, err)
 			}

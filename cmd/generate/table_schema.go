@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,11 +11,12 @@ import (
 )
 
 type tableDefinition struct {
-	columns     map[string]*pgquery.ColumnDef
-	defaults    map[string]*pgquery.Node
-	constraints []*pgquery.Constraint
-	protected   bool
-	spatial     map[string]bool
+	columns       map[string]*pgquery.ColumnDef
+	defaults      map[string]*pgquery.Node
+	constraints   []*pgquery.Constraint
+	uniqueIndexes []*pgquery.IndexStmt
+	protected     bool
+	spatial       map[string]bool
 }
 
 // The sqlc catalog describes row types but omits keys, indexes and policies.
@@ -48,8 +50,14 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 			}
 		case node.GetIndexStmt() != nil:
 			index := node.GetIndexStmt()
-			if table := tables[index.Relation.Relname]; table != nil && publicRelation(index.Relation) &&
-				index.AccessMethod == "gist" && index.WhereClause == nil {
+			table := tables[index.Relation.Relname]
+			if table == nil || !publicRelation(index.Relation) {
+				continue
+			}
+			if index.Unique {
+				table.uniqueIndexes = append(table.uniqueIndexes, index)
+			}
+			if index.AccessMethod == "gist" && index.WhereClause == nil {
 				for _, parameter := range index.IndexParams {
 					table.spatial[parameter.GetIndexElem().GetName()] = true
 				}
@@ -68,7 +76,8 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 				switch {
 				case drop.RemoveType == pgquery.ObjectType_OBJECT_TABLE && len(name) != 0:
 					delete(tables, name[len(name)-1])
-				case drop.RemoveType == pgquery.ObjectType_OBJECT_POLICY && len(name) >= 2 && name[len(name)-1] == "tenant_scope":
+				case drop.RemoveType == pgquery.ObjectType_OBJECT_POLICY && len(name) >= 2 &&
+					slices.Contains([]string{"tenant_scope", "tenant_insert", "tenant_update", "tenant_delete"}, name[len(name)-1]):
 					if table := tables[name[len(name)-2]]; table != nil {
 						table.protected = false
 					}
@@ -77,6 +86,35 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 		}
 	}
 	return tables, nil
+}
+
+func (table *tableDefinition) checkTenantUniqueness() error {
+	for _, index := range table.uniqueIndexes {
+		if !slices.ContainsFunc(index.IndexParams, func(parameter *pgquery.Node) bool {
+			return parameter.GetIndexElem().GetName() == "tenant"
+		}) {
+			return fmt.Errorf("unique index %s must include tenant", index.Idxname)
+		}
+	}
+	for _, constraint := range table.constraints {
+		if constraint.GetContype() != pgquery.ConstrType_CONSTR_UNIQUE || slices.Contains(sqlNames(constraint.Keys), "tenant") {
+			continue
+		}
+		if constraint.Indexname != "" && slices.ContainsFunc(table.uniqueIndexes, func(index *pgquery.IndexStmt) bool {
+			return index.Idxname == constraint.Indexname
+		}) {
+			continue
+		}
+		return fmt.Errorf("unique constraint (%s) must include tenant", strings.Join(sqlNames(constraint.Keys), ", "))
+	}
+	for _, name := range slices.Sorted(maps.Keys(table.columns)) {
+		if name != "tenant" && slices.ContainsFunc(table.columns[name].Constraints, func(node *pgquery.Node) bool {
+			return node.GetConstraint().GetContype() == pgquery.ConstrType_CONSTR_UNIQUE
+		}) {
+			return fmt.Errorf("unique constraint (%s) must include tenant", name)
+		}
+	}
+	return nil
 }
 
 func (table *tableDefinition) alter(command *pgquery.AlterTableCmd) {

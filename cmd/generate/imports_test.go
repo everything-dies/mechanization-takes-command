@@ -124,3 +124,25 @@ func TestContractsImportOnlyAllowedPackages(test *testing.T) {
 		})
 	}
 }
+
+// TestIsolationHelperImports checks indirect contract imports in both allowed package trees.
+func TestIsolationHelperImports(test *testing.T) {
+	for _, directory := range []string{"lib", "services"} {
+		for _, imported := range []string{"database/sql", serviceContractsModule + "/internal/relational"} {
+			test.Run(directory+"/"+imported, func(test *testing.T) {
+				root := test.TempDir()
+				feature(test, root, "payment", spec, good)
+				helper := filepath.Join(root, directory, "nested")
+				if err := os.MkdirAll(helper, 0o700); err != nil {
+					test.Fatal(err)
+				}
+				source := fmt.Appendf(nil, "package nested\nimport _ %q\n", imported)
+				if err := os.WriteFile(filepath.Join(helper, "helper.go"), source, 0o600); err != nil {
+					test.Fatal(err)
+				}
+				expect(test, run(test, root), filepath.Join(directory, "nested", "helper.go"),
+					fmt.Sprintf("import %q is not allowed", imported))
+			})
+		}
+	}
+}

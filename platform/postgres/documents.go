@@ -74,12 +74,20 @@ func (transaction *transaction) Lock(table string, key string) error {
 
 // Scan visits the scoped documents whose keys begin with prefix.
 func (transaction *transaction) Scan(table string, prefix string, each func(string, json.RawMessage) bool) error {
+	return transaction.ScanDocuments(table, prefix, func(_ string, key string, body json.RawMessage) bool {
+		return each(key, body)
+	})
+}
+
+// ScanDocuments visits scoped documents with their tenant from the database row.
+func (transaction *transaction) ScanDocuments(table string, prefix string, each func(tenant, key string, body json.RawMessage) bool) error {
 	type document struct {
-		Key  string
-		Body json.RawMessage
+		Tenant string
+		Key    string
+		Body   json.RawMessage
 	}
 	rows, err := transaction.native.Query(transaction.ctx, `
-		SELECT key, doc FROM public.documents WHERE name = $1 AND starts_with(key, $2)
+		SELECT tenant, key, doc FROM public.documents WHERE name = $1 AND starts_with(key, $2)
 		ORDER BY key COLLATE "C", tenant COLLATE "C"`, table, prefix)
 	if err != nil {
 		return mapError(err)
@@ -90,7 +98,7 @@ func (transaction *transaction) Scan(table string, prefix string, each func(stri
 		return mapError(err)
 	}
 	for _, document := range documents {
-		if !each(document.Key, document.Body) {
+		if !each(document.Tenant, document.Key, document.Body) {
 			break
 		}
 	}

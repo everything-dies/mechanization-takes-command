@@ -3,11 +3,12 @@ package factory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 )
 
 // ---- What a contract receives -----------------------------------------------------------------------------------
@@ -50,16 +51,60 @@ func (env Env) Publish(topic string, body any) error {
 
 // traced adds message metadata and remembers the first enqueue error.
 type traced struct {
-	platform.Tx
+	store.RelationalAccess
+	raw               platform.Tx
 	ctx               context.Context
 	tenant            string
 	publishMutex      sync.Mutex
 	firstPublishError error
 }
 
-// RelationalRows forwards the internal backend through the transaction wrapper.
-func (tx *traced) RelationalRows(access relational.Access) relational.Rows {
-	return relational.Open(tx.Tx, access)
+func checkDocumentName(table string) error {
+	switch table {
+	case sagaTable, handledTable, idempotencyTable:
+		return fmt.Errorf("%w: document name %q is reserved for the runtime", platform.ErrRejected, table)
+	}
+	return nil
+}
+
+// Get reads a document outside the runtime's namespaces.
+func (tx *traced) Get(table string, key string, value any) (int64, error) {
+	if err := checkDocumentName(table); err != nil {
+		return 0, err
+	}
+	return tx.raw.Get(table, key, value)
+}
+
+// Scan visits documents outside the runtime's namespaces.
+func (tx *traced) Scan(table string, prefix string, each func(string, json.RawMessage) bool) error {
+	if err := checkDocumentName(table); err != nil {
+		return err
+	}
+	return tx.raw.Scan(table, prefix, each)
+}
+
+// Put writes a document outside the runtime's namespaces.
+func (tx *traced) Put(table string, key string, value any, expected int64) (int64, error) {
+	if err := checkDocumentName(table); err != nil {
+		return 0, err
+	}
+	return tx.raw.Put(table, key, value, expected)
+}
+
+// Delete removes a document outside the runtime's namespaces.
+func (tx *traced) Delete(table string, key string) error {
+	if err := checkDocumentName(table); err != nil {
+		return err
+	}
+	return tx.raw.Delete(table, key)
+}
+
+// Lock locks a document outside the runtime's namespaces.
+func (tx *traced) Lock(table string, key string) error {
+	if err := checkDocumentName(table); err != nil {
+		return err
+	}
+	return tx.raw.Lock(table, key)
 }
 
 func (tx *traced) Publish(topic string, message platform.Message) error {
@@ -78,7 +123,7 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 		}
 		message.Topic = topic
 		message.Tenant = tx.tenant
-		err = tx.Tx.Publish(topic, message)
+		err = tx.raw.Publish(topic, message)
 	}
 	if tx.firstPublishError == nil {
 		tx.firstPublishError = err

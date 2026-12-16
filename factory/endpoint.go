@@ -270,7 +270,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			return Fail(writer, endpoint.stale(err))
 		}
 	} else {
-		err = runtime.transaction(ctx, identity.Tenant, func(tx platform.Tx) error {
+		err = runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
 			var answer any
 			var workError error
 			status, answer, workError = work(tx)
@@ -336,7 +336,7 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	err := runtime.transaction(ctx, item.caller.Tenant, func(tx platform.Tx) error {
+	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
 		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services}, item.input)
 	})
 	status, _ := Answer(err)

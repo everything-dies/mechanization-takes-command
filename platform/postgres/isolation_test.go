@@ -4,17 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TestIsolationAllowsSameParkingID proves that a parking ID can be reused by two cities.
@@ -67,6 +71,95 @@ func TestIsolationBlocksCrossCityStatements(test *testing.T) {
 		return err
 	})
 	expectSQLState(test, err, "42501")
+}
+
+// TestIsolationCrossCityStatementsForEveryTenantTable checks policy behavior as the application role.
+func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
+	pool := storetest.New(test)
+	ctx := test.Context()
+	fixtures := []struct {
+		table, columns, values, key, counter string
+	}{
+		{"tariffs", "id, name, status, updated_at", "$2, 'Tariff', 'active', now()", "id", "version"},
+		{"rate_bands", "id, tariff_id, starts_at, ends_at, hourly", "$2, $2, '08:00', '09:00', 120", "id", "version"},
+		{"zones", "id, name, boundary", "$2, 'Zone', ST_GeomFromText('MULTIPOLYGON(((0 0,1 0,1 1,0 0)))', 4326)", "id", "version"},
+		{"facilities", "id, zone_id, name, kind, updated_at", "$2, $2, 'Facility', 'garage', now()", "id", "version"},
+		{"assignment_rules", "id, facility_id, tariff_id, position", "$2, $2, $2, 1", "id", "version"},
+		{"daily_coverage", "id, facility_id, tariff_id, day", "$2, $2, $2, '2026-01-01'", "id", "version"},
+		{"documents", "name, key, doc", "'fixture', $2, '{}'", "name, key", "version"},
+		{"outbox_messages", "id, topic, trace_id, attempt", "$2, 'fixture', 'trace', 0", "id", "attempt"},
+	}
+	for _, city := range []string{"lisbon", "porto"} {
+		err := inTenant(ctx, pool, city, func(transaction pgx.Tx) error {
+			for _, fixture := range fixtures {
+				statement := "INSERT INTO public." + fixture.table + " (tenant, " + fixture.columns + ") VALUES ($1, " + fixture.values + ")"
+				if _, err := transaction.Exec(ctx, statement, city, city+"-row"); err != nil {
+					return fmt.Errorf("seed %s: %w", fixture.table, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+	}
+	for _, fixture := range fixtures {
+		test.Run(fixture.table, func(test *testing.T) {
+			table := "public." + fixture.table
+			insert := "INSERT INTO " + table + " (tenant, " + fixture.columns + ") VALUES ($1, " + fixture.values + ")"
+			for _, scope := range []struct {
+				tenant string
+				cities []string
+			}{
+				{"lisbon", []string{"lisbon"}},
+				{platform.EveryTenant, []string{"lisbon", "porto"}},
+			} {
+				err := inTenant(ctx, pool, scope.tenant, func(transaction pgx.Tx) error {
+					rows, err := transaction.Query(ctx, "SELECT tenant FROM "+table+" ORDER BY tenant")
+					if err != nil {
+						return err
+					}
+					cities, err := pgx.CollectRows(rows, pgx.RowTo[string])
+					if err != nil || !slices.Equal(cities, scope.cities) {
+						return errors.Join(fmt.Errorf("scope %q saw cities %v, want %v", scope.tenant, cities, scope.cities), err)
+					}
+					for _, statement := range []string{
+						"UPDATE " + table + " SET tenant = tenant WHERE tenant = 'porto'",
+						"DELETE FROM " + table + " WHERE tenant = 'porto'",
+					} {
+						tag, err := transaction.Exec(ctx, statement)
+						if err != nil || tag.RowsAffected() != 0 {
+							return errors.Join(fmt.Errorf("%q under %q affected %d rows", statement, scope.tenant, tag.RowsAffected()), err)
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					test.Fatal(err)
+				}
+			}
+			for _, attempt := range []struct {
+				name, scope, statement string
+				arguments              []any
+			}{
+				{"empty-setting-insert", "", insert, []any{"", "reserved-row"}},
+				{"regional-setting-insert", platform.EveryTenant, insert, []any{platform.EveryTenant, "reserved-row"}},
+				{"cross-city-insert", "lisbon", insert, []any{"porto", "new-row"}},
+				{"change-owner", "lisbon", "UPDATE " + table + " SET tenant = 'porto' WHERE tenant = 'lisbon'", nil},
+				{"cross-city-upsert", "lisbon",
+					insert + " ON CONFLICT (tenant, " + fixture.key + ") DO UPDATE SET " + fixture.counter + " = " + table + "." + fixture.counter + " + 1",
+					[]any{"porto", "porto-row"}},
+			} {
+				test.Run(attempt.name, func(test *testing.T) {
+					err := inTenant(ctx, pool, attempt.scope, func(transaction pgx.Tx) error {
+						_, err := transaction.Exec(ctx, attempt.statement, attempt.arguments...)
+						return err
+					})
+					expectSQLState(test, err, "42501")
+				})
+			}
+		})
+	}
 }
 
 // TestIsolationBlocksCrossCityForeignKey proves that a city needs its own parent row.
@@ -127,10 +220,16 @@ func TestIsolationCatalogRequiresForcedTenantPolicies(test *testing.T) {
 		test.Fatalf("catalog audit requires application role: %t, %v", applicationRole, err)
 	}
 	rows, err := pool.Query(ctx, `
-		SELECT relation.relname, relation.relrowsecurity AND relation.relforcerowsecurity AND EXISTS (
-		    SELECT FROM pg_policy
-		    WHERE polrelid = relation.oid AND polname = 'tenant_scope' AND polcmd = '*'
-		      AND polqual IS NOT NULL AND polwithcheck IS NOT NULL
+		SELECT relation.relname, relation.relrowsecurity AND relation.relforcerowsecurity AND (
+		    SELECT count(*) = 4 AND count(*) FILTER (
+		        WHERE polpermissive AND polroles = ARRAY[0::oid] AND CASE polname
+		            WHEN 'tenant_scope' THEN polcmd = 'r' AND polqual IS NOT NULL AND polwithcheck IS NULL
+		            WHEN 'tenant_insert' THEN polcmd = 'a' AND polqual IS NULL AND polwithcheck IS NOT NULL
+		            WHEN 'tenant_update' THEN polcmd = 'w' AND polqual IS NOT NULL AND polwithcheck IS NOT NULL
+		            WHEN 'tenant_delete' THEN polcmd = 'd' AND polqual IS NOT NULL AND polwithcheck IS NULL
+		        END
+		    ) = 4
+		    FROM pg_policy WHERE polrelid = relation.oid
 		)
 		FROM pg_class AS relation
 		JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
@@ -174,6 +273,41 @@ func TestIsolationRejectsReservedWriteTenants(test *testing.T) {
 		if !errors.Is(err, platform.ErrRejected) {
 			test.Errorf("write with reserved tenant %q returned %v", tenant, err)
 		}
+	}
+}
+
+// TestIsolationStartupRequiresUnprivilegedRole exercises the adapter's role check through service startup.
+func TestIsolationStartupRequiresUnprivilegedRole(test *testing.T) {
+	connectionString := os.Getenv("STORETEST_DATABASE_URL")
+	if connectionString == "" {
+		test.Skip("superuser check requires STORETEST_DATABASE_URL")
+	}
+	admin, err := pgxpool.New(test.Context(), connectionString)
+	if err != nil {
+		test.Fatal("cannot create the fixture's administrative pool")
+	}
+	test.Cleanup(admin.Close)
+	for _, role := range []struct {
+		name string
+		pool *pgxpool.Pool
+		want error
+	}{
+		{"superuser", admin, platform.ErrUnavailable},
+		{"application", storetest.New(test), nil},
+	} {
+		test.Run(role.name, func(test *testing.T) {
+			service, err := factory.Build(platform.Dependencies{Store: postgres.New(role.pool)})
+			if err != nil {
+				test.Fatal(err)
+			}
+			err = service.Start(test.Context())
+			if !errors.Is(err, role.want) || (role.want != nil && !strings.Contains(err.Error(), "must obey row-level security")) {
+				test.Errorf("startup error = %v, want %v", err, role.want)
+			}
+			if err := service.Stop(test.Context()); err != nil {
+				test.Fatal(err)
+			}
+		})
 	}
 }
 

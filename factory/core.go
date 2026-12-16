@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 )
 
 // Runtime holds the state that lives as long as the service: breakers and rate limits are shared by all requests.
@@ -33,9 +34,18 @@ func New(deps platform.Dependencies) *Runtime {
 	return &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
 }
 
-func (runtime *Runtime) transaction(ctx context.Context, tenant string, work func(platform.Tx) error) error {
+func validTenant(tenant string) bool {
+	return tenant != "" && tenant != platform.EveryTenant
+}
+
+var errReservedTenant = Forbidden("a city tenant is required")
+
+func (runtime *Runtime) transaction(ctx context.Context, tenant string, work func(*traced) error) error {
+	if !validTenant(tenant) {
+		return errReservedTenant
+	}
 	return runtime.Deps.Store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(raw platform.Tx) error {
-		tx := &traced{Tx: raw, ctx: ctx, tenant: tenant}
+		tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant}
 		err := work(tx)
 		tx.publishMutex.Lock()
 		defer tx.publishMutex.Unlock()
@@ -120,6 +130,9 @@ func (runtime *Runtime) Identify(request *http.Request) (platform.Identity, erro
 	identity, err := runtime.Deps.Tokens.Verify(request.Context(), token)
 	if err != nil {
 		return platform.Identity{}, Status{http.StatusUnauthorized, "missing or invalid token"}
+	}
+	if !validTenant(identity.Tenant) {
+		return platform.Identity{}, errReservedTenant
 	}
 	return identity, nil
 }
@@ -213,6 +226,8 @@ type stored struct {
 	Body        json.RawMessage `json:"body"`
 }
 
+const idempotencyTable = "idempotency"
+
 // ErrDifferentRequest means the same key was used with a different request (422).
 var ErrDifferentRequest = Status{http.StatusUnprocessableEntity, "this Idempotency-Key was used for a different request"}
 
@@ -226,13 +241,13 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 	}
 	var status int
 	var body json.RawMessage
-	err := runtime.transaction(ctx, tenant, func(tx platform.Tx) error {
+	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		name := operation + "/" + key
-		if err := tx.Lock("idempotency", name); err != nil {
+		if err := tx.raw.Lock(idempotencyTable, name); err != nil {
 			return err
 		}
 		var previous stored
-		if _, err := tx.Get("idempotency", name, &previous); err == nil {
+		if _, err := tx.raw.Get(idempotencyTable, name, &previous); err == nil {
 			if previous.Fingerprint != fingerprint {
 				return ErrDifferentRequest
 			}
@@ -250,7 +265,7 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 			return err
 		}
 		status, body = code, encoded
-		_, err = tx.Put("idempotency", name, stored{fingerprint, code, encoded}, platform.Absent)
+		_, err = tx.raw.Put(idempotencyTable, name, stored{fingerprint, code, encoded}, platform.Absent)
 		return err
 	})
 	return status, body, err

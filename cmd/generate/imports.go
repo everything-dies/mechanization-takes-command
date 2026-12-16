@@ -1,9 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +22,35 @@ var allowedStandardImports = []string{
 }
 
 var allowedModuleImports = []string{"platform", "factory", "store", "store/tables", "flags", "services/...", "lib/..."}
+
+func checkHelperImports(root string) error {
+	for _, name := range []string{"lib", "services"} {
+		directory := filepath.Join(root, name)
+		err := filepath.WalkDir(directory, func(filename string, entry fs.DirEntry, err error) error {
+			if filename == directory && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if entry.Type()&fs.ModeSymlink != 0 {
+				return fmt.Errorf("%s: symbolic links are not allowed in contract packages", filename)
+			}
+			if entry.IsDir() || !strings.HasSuffix(filename, ".go") || strings.HasSuffix(filename, "_test.go") {
+				return nil
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), filename, nil, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			return checkContractImports(filename, file.Imports)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func checkContractImports(filename string, imports []*ast.ImportSpec) error {
 	for _, imported := range imports {

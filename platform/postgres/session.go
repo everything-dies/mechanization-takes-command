@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// CheckSessionMode probes whether a PostgreSQL connection retains its backend across transactions.
+// CheckSessionMode requires an RLS-bound role and probes backend affinity across transactions.
 func (store *Store) CheckSessionMode(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -19,8 +19,15 @@ func (store *Store) CheckSessionMode(ctx context.Context) error {
 	}
 	defer first.Release()
 	var before int
-	if err = first.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&before); err != nil {
+	var bypassesRowSecurity bool
+	if err = first.QueryRow(ctx, `
+		SELECT pg_backend_pid(), EXISTS (
+			SELECT FROM pg_roles WHERE rolname IN (current_user, session_user) AND (rolsuper OR rolbypassrls)
+		)`).Scan(&before, &bypassesRowSecurity); err != nil {
 		return mapError(err)
+	}
+	if bypassesRowSecurity {
+		return fmt.Errorf("%w: PostgreSQL connection roles must obey row-level security", platform.ErrUnavailable)
 	}
 
 	// A second client pins its backend while the first client checks its session again.

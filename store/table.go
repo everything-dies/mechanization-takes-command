@@ -15,6 +15,21 @@ import (
 // ErrScanLimit reports that a Find matched more than its transaction's scan limit.
 var ErrScanLimit = errors.New("store scan limit exceeded")
 
+// RelationalAccess preserves typed table access through a transaction wrapper.
+type RelationalAccess struct {
+	transaction platform.Tx
+}
+
+// ForwardRelationalAccess keeps the wrapped transaction available to generated tables.
+func ForwardRelationalAccess(transaction platform.Tx) RelationalAccess {
+	return RelationalAccess{transaction: transaction}
+}
+
+// RelationalRows forwards the backend to callers holding a relational access key.
+func (access RelationalAccess) RelationalRows(key relational.Access) relational.Rows {
+	return relational.Open(access.transaction, key)
+}
+
 // Table is a generated relational handle with the typed columns in C.
 type Table[Row, Columns any] struct {
 	C Columns

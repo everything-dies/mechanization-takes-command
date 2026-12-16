@@ -450,6 +450,13 @@ func binds(spec *ast.TypeSpec, params map[string]bool) ([]bound, []string) {
 // ---- Generating --------------------------------------------------------------------------------------------------
 
 func generate(featuresDir string, serviceDir string) error {
+	modulePath, root, err := module(serviceDir)
+	if err != nil {
+		return err
+	}
+	if importError := checkHelperImports(root); importError != nil {
+		return importError
+	}
 	paths, err := filepath.Glob(filepath.Clean(filepath.Join(featuresDir, "*", "feature.json")))
 	if err != nil {
 		return err
@@ -489,7 +496,7 @@ func generate(featuresDir string, serviceDir string) error {
 	if len(failures) > 0 {
 		return fmt.Errorf("%w:\n%s", errorsInFiles, strings.Join(failures, "\n"))
 	}
-	return writeService(serviceDir, mounted)
+	return writeService(serviceDir, modulePath, root, mounted)
 }
 
 type mount struct {
@@ -819,12 +826,8 @@ func module(start string) (string, string, error) {
 	}
 }
 
-func writeService(serviceDir string, mounted []mount) error {
+func writeService(serviceDir string, modulePath string, root string, mounted []mount) error {
 	if err := os.MkdirAll(filepath.Clean(serviceDir), 0o750); err != nil {
-		return err
-	}
-	modulePath, root, err := module(serviceDir)
-	if err != nil {
 		return err
 	}
 	imported := []byte("import (\n\t\"github.com/fernandocamargo/contracts-experiment/service-contracts/factory\"\n\t\"github.com/fernandocamargo/contracts-experiment/service-contracts/platform\"\n")

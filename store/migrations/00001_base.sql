@@ -38,12 +38,25 @@ SET LOCAL ROLE service_contracts_owner;
 CREATE FUNCTION public.tenant_table(target regclass) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
+    EXECUTE format('ALTER TABLE %s ADD CHECK (tenant NOT IN ('''', ''*''))', target);
     EXECUTE format('ALTER TABLE %s ENABLE ROW LEVEL SECURITY', target);
     EXECUTE format('ALTER TABLE %s FORCE ROW LEVEL SECURITY', target);
     EXECUTE format($policy$
-        CREATE POLICY tenant_scope ON %s
+        CREATE POLICY tenant_scope ON %s FOR SELECT
         USING (tenant = current_setting('app.tenant', true) OR current_setting('app.tenant', true) = '*')
-        WITH CHECK (tenant = current_setting('app.tenant', true))
+    $policy$, target);
+    EXECUTE format($policy$
+        CREATE POLICY tenant_insert ON %s FOR INSERT
+        WITH CHECK (tenant = current_setting('app.tenant', true) AND current_setting('app.tenant', true) NOT IN ('', '*'))
+    $policy$, target);
+    EXECUTE format($policy$
+        CREATE POLICY tenant_update ON %s FOR UPDATE
+        USING (tenant = current_setting('app.tenant', true) AND current_setting('app.tenant', true) NOT IN ('', '*'))
+        WITH CHECK (tenant = current_setting('app.tenant', true) AND current_setting('app.tenant', true) NOT IN ('', '*'))
+    $policy$, target);
+    EXECUTE format($policy$
+        CREATE POLICY tenant_delete ON %s FOR DELETE
+        USING (tenant = current_setting('app.tenant', true) AND current_setting('app.tenant', true) NOT IN ('', '*'))
     $policy$, target);
     EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON %s TO service_contracts_app', target);
 END;
@@ -53,7 +66,7 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.tenant_table(regclass) FROM PUBLIC;
 
 CREATE TABLE public.documents (
-    tenant text NOT NULL DEFAULT current_setting('app.tenant', true) CHECK (tenant NOT IN ('', '*')),
+    tenant text NOT NULL DEFAULT current_setting('app.tenant', true),
     name text NOT NULL,
     key text NOT NULL,
     version bigint NOT NULL DEFAULT 1,

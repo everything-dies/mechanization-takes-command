@@ -28,7 +28,7 @@ func TestGeneratedTableUsesTheContractTransaction(test *testing.T) {
 	ctx := test.Context()
 	tariffs := tables.Tariffs
 	rollback := errors.New("cancel tariff change")
-	err := runtime.transaction(ctx, "east", func(transaction platform.Tx) error {
+	err := runtime.transaction(ctx, "east", func(transaction *traced) error {
 		_, err := tariffs.Put(ctx, transaction, tables.Tariff{
 			ID: "one", Name: "Morning", Status: "active",
 			UpdatedAt: pgtype.Timestamptz{Time: time.Unix(1, 0), Valid: true},
@@ -41,7 +41,7 @@ func TestGeneratedTableUsesTheContractTransaction(test *testing.T) {
 	if !errors.Is(err, rollback) {
 		test.Fatalf("contract transaction = %v", err)
 	}
-	err = runtime.transaction(ctx, "east", func(transaction platform.Tx) error {
+	err = runtime.transaction(ctx, "east", func(transaction *traced) error {
 		_, readError := tariffs.Get(ctx, transaction, "one")
 		return readError
 	})

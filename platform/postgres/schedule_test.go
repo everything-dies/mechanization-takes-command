@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -34,11 +35,20 @@ func setLeaseExpiry(ctx context.Context, pool *pgxpool.Pool, key platform.Schedu
 	})
 }
 
+func databaseTime(test *testing.T, pool *pgxpool.Pool) time.Time {
+	test.Helper()
+	var now time.Time
+	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		test.Fatal(err)
+	}
+	return now.UTC()
+}
+
 // TestTwoPoolsAcquireOneOccurrence races independent pools against the same occurrence.
 func TestTwoPoolsAcquireOneOccurrence(test *testing.T) {
 	pool := storetest.New(test)
 	key := platform.ScheduleKey{Region: "west", Tenant: "lisbon", Name: "refresh"}
-	scheduledAt := time.Now().UTC().Truncate(time.Second).Add(-5 * time.Second)
+	scheduledAt := databaseTime(test, pool).Truncate(time.Second).Add(-5 * time.Second)
 	stores := []*postgres.ScheduleStore{
 		postgres.NewScheduleStore(pool),
 		postgres.NewScheduleStore(independentPool(test, pool.Config())),
@@ -86,7 +96,7 @@ func TestExpiredOwnerCannotCommit(test *testing.T) {
 	pool := storetest.New(test)
 	store := postgres.NewScheduleStore(pool)
 	key := platform.ScheduleKey{Region: "west", Tenant: "lisbon", Name: "fenced"}
-	firstAt := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Second)
+	firstAt := databaseTime(test, pool).Truncate(time.Second).Add(-10 * time.Second)
 	old, acquireErr := store.Decide(test.Context(), key, firstAt, 0, time.Minute)
 	if acquireErr != nil || !old.Acquired {
 		test.Fatalf("first owner = %+v, %v", old, acquireErr)
@@ -215,6 +225,36 @@ func TestExpiredOwnerWithoutTakeoverCannotCommit(test *testing.T) {
 	}
 }
 
+func TestLateReleaseWithSameGenerationIsIgnored(test *testing.T) {
+	pool := storetest.New(test)
+	store := postgres.NewScheduleStore(pool)
+	key := platform.ScheduleKey{Region: "west", Tenant: "lisbon", Name: "late-release"}
+	owner, err := store.Decide(test.Context(), key, databaseTime(test, pool), 0, time.Millisecond)
+	if err != nil || !owner.Acquired {
+		test.Fatalf("lease = %+v, %v", owner, err)
+	}
+	if _, err := pool.Exec(test.Context(), "SELECT pg_sleep_until($1::timestamptz)", owner.Lease.Until); err != nil {
+		test.Fatal(err)
+	}
+	if err := store.Finish(test.Context(), owner.Lease, "success"); err != nil {
+		test.Fatal(err)
+	}
+	if err := inTenant(test.Context(), pool, key.Tenant, func(tx pgx.Tx) error {
+		var token int64
+		var outcome string
+		if err := tx.QueryRow(test.Context(), `SELECT owner_token, last_outcome FROM public.schedule_state
+			WHERE region = $1 AND tenant_scope = $2 AND job_name = $3`, key.Region, key.Tenant, key.Name).Scan(&token, &outcome); err != nil {
+			return err
+		}
+		if token != owner.Lease.Token || outcome != "acquired" {
+			return fmt.Errorf("late release changed token/outcome to %d/%q", token, outcome)
+		}
+		return nil
+	}); err != nil {
+		test.Fatal(err)
+	}
+}
+
 func TestRegionalScheduleScopeIsReserved(test *testing.T) {
 	pool := storetest.New(test)
 	_, err := storetest.Admin(test, pool).Exec(test.Context(), `INSERT INTO public.tenants (id, region, name)
@@ -226,7 +266,7 @@ func TestRegionalScheduleFence(test *testing.T) {
 	pool := storetest.New(test)
 	schedules := postgres.NewScheduleStore(pool)
 	key := platform.ScheduleKey{Region: "west", Name: "regional-summary"}
-	at := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Second)
+	at := databaseTime(test, pool).Truncate(time.Second).Add(-2 * time.Second)
 	owner, err := schedules.Decide(test.Context(), key, at, 0, time.Minute)
 	if err != nil || !owner.Acquired {
 		test.Fatalf("regional lease = %+v, %v", owner, err)
@@ -256,7 +296,7 @@ func TestTickMetricCountsEmptyWorkOnce(test *testing.T) {
 	pool := storetest.New(test)
 	store := postgres.NewScheduleStore(pool)
 	key := platform.ScheduleKey{Region: "west", Tenant: "lisbon", Name: "metric"}
-	at := time.Now().UTC().Truncate(time.Second).Add(-20 * time.Second)
+	at := databaseTime(test, pool).Truncate(time.Second).Add(-20 * time.Second)
 	first, acquireErr := store.Decide(test.Context(), key, at, 0, time.Minute)
 	if acquireErr != nil || !first.Acquired {
 		test.Fatalf("empty-work acquisition = %+v, %v", first, acquireErr)

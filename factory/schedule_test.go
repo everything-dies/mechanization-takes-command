@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -31,6 +32,7 @@ type scheduleTestTx struct {
 type scheduleTestLeases struct {
 	platform.ScheduleStore
 	clock      platform.Clock
+	decide     func(context.Context, platform.ScheduleKey, time.Time, time.Duration, time.Duration) (platform.TickDecision, error)
 	mutex      sync.Mutex
 	watermarks map[platform.ScheduleKey]time.Time
 	acquired   []platform.Lease
@@ -38,7 +40,10 @@ type scheduleTestLeases struct {
 	outcomes   []string
 }
 
-func (leases *scheduleTestLeases) Decide(_ context.Context, key platform.ScheduleKey, at time.Time, _, _ time.Duration) (platform.TickDecision, error) {
+func (leases *scheduleTestLeases) Decide(ctx context.Context, key platform.ScheduleKey, at time.Time, minHold, maxHold time.Duration) (platform.TickDecision, error) {
+	if leases.decide != nil {
+		return leases.decide(ctx, key, at, minHold, maxHold)
+	}
 	leases.mutex.Lock()
 	defer leases.mutex.Unlock()
 	if !at.After(leases.watermarks[key]) {
@@ -185,6 +190,47 @@ func TestScheduleDispatch(test *testing.T) {
 			}
 		})
 	})
+}
+
+func TestScheduleDispatchRetriesCurrentOccurrence(test *testing.T) {
+	for _, first := range []string{"early", "transient"} {
+		test.Run(first, func(test *testing.T) {
+			clock := fake.NewControlledClock()
+			leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+			var attempts atomic.Int32
+			leases.decide = func(ctx context.Context, key platform.ScheduleKey, at time.Time, minHold, maxHold time.Duration) (platform.TickDecision, error) {
+				if attempts.Add(1) == 1 {
+					if first == "early" {
+						return platform.TickDecision{Outcome: "early"}, nil
+					}
+					return platform.TickDecision{}, platform.ErrUnavailable
+				}
+				leases.decide = nil
+				return leases.Decide(ctx, key, at, minHold, maxHold)
+			}
+			deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Cron: map[string]string{"retry": "* * * * *"}},
+				Clock: clock, Store: scheduleTestStore{}, Tenants: scheduleTestTenants{}, Schedules: leases}
+			calls := make(chan struct{}, 2)
+			task := scheduleTestTask("retry", "region", func(context.Context, Env, Tick) error { calls <- struct{}{}; return nil })
+			service := startScheduleTestService(test, deps, task)
+			select {
+			case <-calls:
+			case <-time.After(3 * time.Second):
+				test.Fatal("current occurrence was not retried")
+			}
+			if attempts.Load() != 2 {
+				test.Fatalf("lease decisions = %d, want early/transient then success", attempts.Load())
+			}
+			select {
+			case <-calls:
+				test.Fatal("occurrence ran more than once")
+			default:
+			}
+			if err := service.Stop(test.Context()); err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
 }
 
 func scheduleTestDependencies() (platform.Dependencies, *fake.Clock, *scheduleTestLeases) {

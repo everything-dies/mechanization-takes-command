@@ -2,11 +2,16 @@ package factory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/failsafe-go/failsafe-go"
+	"github.com/failsafe-go/failsafe-go/retrypolicy"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
+
+var errScheduleEarly = errors.New("schedule occurrence is early")
 
 type scheduleLeaseKey struct{}
 
@@ -53,6 +58,7 @@ func (worker *scheduleWorker) run(ctx context.Context) {
 
 func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time) {
 	deps, task := worker.runtime.Deps, worker.task
+	clock := deps.Clock
 	tenants, err := scheduledTenants(ctx, deps, task.Scope)
 	if err != nil {
 		worker.logFailure(ctx, "", "city enumeration")
@@ -63,8 +69,30 @@ func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time
 			return
 		}
 		key := platform.ScheduleKey{Region: deps.Region, Tenant: tenant, Name: task.Name}
-		decision, err := deps.Schedules.Decide(ctx, key, occurrence, task.MinHold, task.MaxHold)
-		if err != nil {
+		current, cancel := context.WithCancel(ctx)
+		go func() {
+			defer cancel()
+			next, err := task.next(clock.Now())
+			if err != nil {
+				return
+			}
+			if sleepErr := clock.Sleep(current, max(0, next.Sub(clock.Now()))); sleepErr != nil && current.Err() == nil {
+				worker.logFailure(ctx, tenant, "occurrence wait")
+			}
+		}()
+		policy := retrypolicy.NewBuilder[platform.TickDecision]().
+			HandleIf(func(_ platform.TickDecision, err error) bool {
+				return errors.Is(err, errScheduleEarly) || DefaultTransient(err)
+			}).WithMaxRetries(-1).WithBackoff(100*time.Millisecond, time.Second).Build()
+		decision, err := failsafe.With(policy).WithContext(current).Get(func() (platform.TickDecision, error) {
+			decision, err := deps.Schedules.Decide(current, key, occurrence, task.MinHold, task.MaxHold)
+			if err == nil && decision.Outcome == "early" {
+				return decision, errScheduleEarly
+			}
+			return decision, err
+		})
+		cancel()
+		if err != nil && !errors.Is(err, context.Canceled) {
 			worker.logFailure(ctx, tenant, "lease decision")
 			continue
 		}

@@ -235,3 +235,176 @@ func TestSweepEventuallyVisitsEveryKey(test *testing.T) {
 		}
 	}
 }
+
+func TestTwoReplicasOneOwner(test *testing.T) {
+	pool, _ := sweepDatabase(test)
+	admin := storetest.Admin(test, pool)
+	newPool := func() *pgxpool.Pool {
+		copy, err := pgxpool.NewWithConfig(test.Context(), pool.Config().Copy())
+		if err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(copy.Close)
+		return copy
+	}
+	newService := func(replicaPool *pgxpool.Pool, clockStart time.Time, calls chan<- factory.Tick) factory.Service {
+		clock := fake.NewControlledClock()
+		clock.Advance(clockStart.Sub(clock.Now()))
+		deployment := platform.Deployment{Region: "west", Cron: map[string]string{"replica-cron": "* * * * *"},
+			Intervals: map[string]time.Duration{"replica-interval": 30 * time.Second}}
+		deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: postgres.New(replicaPool),
+			Tenants: postgres.NewTenants(replicaPool, deployment), Schedules: postgres.NewScheduleStore(replicaPool)}
+		mount := func(runtime *factory.Runtime, service *factory.Service) error {
+			for _, task := range []factory.ScheduleTask{
+				{Name: "replica-cron", Scope: "tenant", Trigger: "cron", Cron: "replica-cron", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
+				{Name: "replica-interval", Scope: "tenant", Trigger: "interval", Interval: "replica-interval", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
+			} {
+				task.Run = func(ctx context.Context, env factory.Env, tick factory.Tick) error {
+					if _, err := env.Tx.Put("replica-runs", tick.Key, tick.ScheduledAt, platform.Absent); err != nil {
+						return err
+					}
+					calls <- tick
+					return nil
+				}
+				if err := factory.RegisterSchedule(runtime, service, task); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		service, err := factory.Build(deps, mount)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := service.Start(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		return service
+	}
+	var databaseNow time.Time
+	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&databaseNow); err != nil {
+		test.Fatal(err)
+	}
+	calls := make(chan factory.Tick, 8)
+	clockBucket := databaseNow.UTC().Truncate(30 * time.Second)
+	first := newService(pool, clockBucket.Add(time.Second), calls)
+	second := newService(newPool(), clockBucket.Add(2*time.Second), calls)
+	for range 2 {
+		select {
+		case <-calls:
+		case <-time.After(5 * time.Second):
+			test.Fatal("cron and 30-second interval did not both run")
+		}
+	}
+	if err := first.Stop(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	restarted := newService(newPool(), clockBucket.Add(3*time.Second), calls)
+	defer func() {
+		for _, service := range []factory.Service{second, restarted} {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(test.Context()), 5*time.Second)
+			defer cancel()
+			if err := service.Stop(ctx); err != nil {
+				test.Error(err)
+			}
+		}
+	}()
+	time.Sleep(150 * time.Millisecond)
+	select {
+	case duplicate := <-calls:
+		test.Fatalf("replica or restart duplicated %s at %s", duplicate.Key, duplicate.ScheduledAt)
+	default:
+	}
+	var rows int
+	if err := admin.QueryRow(test.Context(), "SELECT count(*) FROM public.documents WHERE tenant = $1 AND name = 'replica-runs'", sweepCity).Scan(&rows); err != nil || rows != 2 {
+		test.Fatalf("fenced business writes = %d, want cron and interval once each: %v", rows, err)
+	}
+	var acquiredAt, minimumUntil, lockedUntil time.Time
+	if err := admin.QueryRow(test.Context(), `SELECT acquired_at, min_until, locked_until FROM public.schedule_state
+		WHERE region = 'west' AND tenant_scope = $1 AND job_name = 'replica-interval'`, sweepCity).Scan(&acquiredAt, &minimumUntil, &lockedUntil); err != nil {
+		test.Fatal(err)
+	}
+	if minimumUntil.Before(acquiredAt.Add(2*time.Second)) || lockedUntil.Before(minimumUntil) {
+		test.Fatalf("minimum hold not retained: acquired=%s minimum=%s locked=%s", acquiredAt, minimumUntil, lockedUntil)
+	}
+	leases := postgres.NewScheduleStore(pool)
+	busyKey := platform.ScheduleKey{Region: "west", Tenant: sweepCity, Name: "busy-probe"}
+	probe, acquireErr := leases.Decide(test.Context(), busyKey, databaseNow, 2*time.Second, time.Minute)
+	if acquireErr != nil || !probe.Acquired {
+		test.Fatalf("busy probe acquisition = %+v, %v", probe, acquireErr)
+	}
+	var later time.Time
+	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&later); err != nil {
+		test.Fatal(err)
+	}
+	if !later.After(probe.Lease.ScheduledAt) {
+		time.Sleep(time.Millisecond)
+		if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&later); err != nil {
+			test.Fatal(err)
+		}
+	}
+	busy, err := leases.Decide(test.Context(), busyKey, later, 2*time.Second, time.Minute)
+	if err != nil || busy.Outcome != "busy" {
+		test.Fatalf("contending replica decision = %+v, %v", busy, err)
+	}
+	var busyCount int64
+	if err := admin.QueryRow(test.Context(), `SELECT busy_total FROM public.schedule_state
+		WHERE region = $1 AND tenant_scope = $2 AND job_name = $3`, busyKey.Region, busyKey.Tenant, busyKey.Name).Scan(&busyCount); err != nil || busyCount != 1 {
+		test.Fatalf("busy count = %d, want 1: %v", busyCount, err)
+	}
+}
+
+func TestDispatcherRetriesEarlyLeaseWhileOccurrenceIsCurrent(test *testing.T) {
+	pool, database := sweepDatabase(test)
+	var databaseNow time.Time
+	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&databaseNow); err != nil {
+		test.Fatal(err)
+	}
+	ahead := databaseNow.UTC().Truncate(time.Second).Add(time.Second + 100*time.Millisecond)
+	if !ahead.After(databaseNow) {
+		test.Fatalf("service clock %s is not ahead of database %s", ahead, databaseNow)
+	}
+	clock := fake.NewControlledClock()
+	clock.Advance(ahead.Sub(clock.Now()))
+	deployment := platform.Deployment{Region: "west", Intervals: map[string]time.Duration{"early-retry": time.Second}}
+	leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(pool), finished: make(chan sweepCompletion, 1)}
+	deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: database,
+		Tenants: postgres.NewTenants(pool, deployment), Schedules: leases}
+	task := factory.ScheduleTask{Name: "early-retry", Scope: "tenant", Trigger: "interval", Interval: "early-retry", Task: "run",
+		Deadline: 2 * time.Second, MinHold: 0, MaxHold: 10 * time.Second,
+		Run: func(_ context.Context, env factory.Env, tick factory.Tick) error {
+			_, err := env.Tx.Put("replica-runs", tick.Key, tick.ScheduledAt, platform.Absent)
+			return err
+		}}
+	service, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+		return factory.RegisterSchedule(runtime, service, task)
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(test.Context()), 5*time.Second)
+		defer cancel()
+		if stopErr := service.Stop(ctx); stopErr != nil {
+			test.Error(stopErr)
+		}
+	})
+	select {
+	case completed := <-leases.finished:
+		if completed.err != nil || completed.outcome != "success" {
+			test.Fatalf("early occurrence finished with outcome %q: %v", completed.outcome, completed.err)
+		}
+	case <-time.After(5 * time.Second):
+		test.Fatal("early occurrence was not retried")
+	}
+	if err := service.Stop(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	var rows int
+	if err := storetest.Admin(test, pool).QueryRow(test.Context(), "SELECT count(*) FROM public.documents WHERE tenant = $1 AND name = 'replica-runs'", sweepCity).Scan(&rows); err != nil || rows != 1 {
+		test.Fatalf("early occurrence writes = %d, want exactly one: %v", rows, err)
+	}
+}

@@ -144,17 +144,37 @@ func TestHandWrittenServiceClientImportsAreChecked(test *testing.T) {
 }
 
 func TestContractsCannotConstructAnOutsideServiceClient(test *testing.T) {
-	const source = `package feature
+	for _, fixture := range []struct {
+		name, source string
+	}{
+		{"declared package name", `package feature
+import "github.com/fernandocamargo/contracts-experiment/service-contracts/services/warehouse/client"
+func bypass() { client.NewClient("https://outside.example") }
+`},
+		{"constructor held in local", `package feature
 import optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
-func bypass() { optimizer.NewClient("https://outside.example") }
-`
-	positions := token.NewFileSet()
-	file, err := parser.ParseFile(positions, "contracts.go", source, 0)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if err := checkDirectServiceClient("contracts.go", file); err == nil || !strings.Contains(err.Error(), "generated factory handle") {
-		test.Fatalf("direct service client error = %v", err)
+func bypass() { constructor := optimizer.NewClient; constructor("https://outside.example") }
+`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			for _, service := range []string{"warehouse", "optimizer"} {
+				client := filepath.Join(root, "services", service, "client")
+				if err := os.MkdirAll(client, 0o750); err != nil {
+					test.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(client, "client.go"), []byte("package client\n"), 0o600); err != nil {
+					test.Fatal(err)
+				}
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), "contracts.go", fixture.source, 0)
+			if err != nil {
+				test.Fatal(err)
+			}
+			if err := checkDirectServiceClient(root, "contracts.go", file); err == nil || !strings.Contains(err.Error(), "generated factory handle") {
+				test.Fatalf("direct service client error = %v", err)
+			}
+		})
 	}
 }
 

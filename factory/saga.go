@@ -291,6 +291,9 @@ func (runner *Runner[S]) drive(ctx context.Context, record *sagaRecord) (int, js
 	if failure := runner.forward(ctx, record); failure != nil {
 		return 0, nil, runner.fail(ctx, record, failure)
 	}
+	if !runner.runtime.Deps.Clock.Now().Before(record.Deadline) {
+		return 0, nil, runner.fail(ctx, record, errDeadline)
+	}
 	status, answer, err := runner.finish(ctx, record)
 	if err != nil {
 		return 0, nil, runner.fail(ctx, record, err)

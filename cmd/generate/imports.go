@@ -55,7 +55,7 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err := checkContractImports(filename, file.Imports); err != nil {
 				return err
 			}
-			if err := checkDirectServiceClient(filename, file); err != nil {
+			if err := checkDirectServiceClient(root, filename, file); err != nil {
 				return err
 			}
 			if err := checkRuntimeClock(positions, file); err != nil {
@@ -73,7 +73,7 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 	return nil
 }
 
-func checkDirectServiceClient(filename string, file *ast.File) error {
+func checkDirectServiceClient(root, filename string, file *ast.File) error {
 	clients := map[string]bool{}
 	for _, imported := range file.Imports {
 		importPath, err := strconv.Unquote(imported.Path.Value)
@@ -87,22 +87,38 @@ func checkDirectServiceClient(filename string, file *ast.File) error {
 		if imported.Name != nil && imported.Name.Name == "." {
 			return fmt.Errorf("%s: dot imports of outside service clients are not allowed", filename)
 		}
-		alias := path.Base(path.Dir(local))
+		alias := ""
 		if imported.Name != nil {
 			alias = imported.Name.Name
+		} else {
+			clientDir := filepath.Join(root, filepath.FromSlash(local))
+			entries, readError := os.ReadDir(clientDir)
+			if readError != nil {
+				return fmt.Errorf("%s: read service client package: %w", filename, readError)
+			}
+			for _, entry := range entries {
+				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+					continue
+				}
+				parsed, parseError := parser.ParseFile(token.NewFileSet(), filepath.Join(clientDir, entry.Name()), nil, parser.PackageClauseOnly)
+				if parseError != nil {
+					return parseError
+				}
+				alias = parsed.Name.Name
+				break
+			}
+			if alias == "" {
+				return fmt.Errorf("%s: service client package %q has no Go files", filename, local)
+			}
 		}
 		clients[alias] = true
 	}
-	var direct *ast.CallExpr
+	var direct ast.Node
 	for node := range ast.Preorder(file) {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			continue
-		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
+		selector, ok := node.(*ast.SelectorExpr)
 		if ok && selector.Sel.Name == "NewClient" {
 			if packageName, ok := selector.X.(*ast.Ident); ok && clients[packageName.Name] {
-				direct = call
+				direct = selector
 				break
 			}
 		}

@@ -550,6 +550,44 @@ func TestAStepThatSucceedsAfterTheDeadlineIsCompensated(test *testing.T) {
 	}
 }
 
+func TestLateFinalStepFailsBeforeFinishAndIsCompensated(test *testing.T) {
+	fixture := newFixture(test, nil)
+	var undos atomic.Int32
+	var finished atomic.Bool
+	saga := Saga[placement]{Name: "late-final-step", Deadline: time.Second,
+		Steps: []Step[placement]{{Name: "reserve", Policy: policy("reserve"), Do: func(_ context.Context, state *placement) error {
+			state.Reservation = "created"
+			fixture.clock.Advance(2 * time.Second)
+			return nil
+		}, Undo: func(_ context.Context, state placement) error {
+			if state.Reservation != "created" {
+				test.Errorf("undo received state %+v", state)
+			}
+			undos.Add(1)
+			return nil
+		}}},
+		Finish: func(context.Context, platform.Tx, string, placement) (int, any, error) {
+			finished.Store(true)
+			return http.StatusCreated, nil, nil
+		},
+	}
+	runner, err := Register(fixture.runtime, saga)
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, _, err = runner.Run(context.Background(), "acme", fixtureKey, "late-final", placement{})
+	if status, _ := Answer(err); status != http.StatusServiceUnavailable || finished.Load() || undos.Load() != 1 {
+		test.Fatalf("late final step error=%v, Finish called=%t, undo calls=%d", err, finished.Load(), undos.Load())
+	}
+	var record sagaRecord
+	if !readDocument(test, fixture.dependencies.Store, "acme", sagaTable, "late-final-step/"+fixtureKey, &record) {
+		test.Fatal("missing late-final-step record")
+	}
+	if !slices.Equal(record.Done, []string{"reserve"}) || !slices.Equal(record.Undone, []string{"reserve"}) {
+		test.Fatalf("late final step record: %+v", record)
+	}
+}
+
 func TestRetriesStopAtTheSagaDeadline(test *testing.T) {
 	fixture := newFixture(test, nil)
 	fixture.runtime = New(fixture.dependencies)

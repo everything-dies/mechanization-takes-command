@@ -516,7 +516,7 @@ func parse(dir string, sharedTables []string, feature *Feature, registry flagReg
 		if err := checkContractImports(filename, file.Imports); err != nil {
 			return nil, err
 		}
-		if err := checkDirectServiceClient(filename, file); err != nil {
+		if err := checkDirectServiceClient(filepath.Dir(filepath.Dir(dir)), filename, file); err != nil {
 			return nil, err
 		}
 		if err := checkRuntimeClock(files, file); err != nil {

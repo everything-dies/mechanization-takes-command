@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -152,34 +153,41 @@ func TestZoneLimitMigrationSerializesConcurrentInsert(test *testing.T) {
 	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_db_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
 		test.Fatal(deleteError)
 	}
-	blocker, err := admin.Begin(test.Context())
+	const advisoryKey int64 = 824731
+	control, err := admin.Acquire(test.Context())
 	if err != nil {
 		test.Fatal(err)
 	}
-	committed := false
-	defer func() {
-		if !committed {
-			if rollbackError := blocker.Rollback(test.Context()); rollbackError != nil {
-				test.Error(rollbackError)
-			}
-		}
-	}()
-	if _, lockError := blocker.Exec(test.Context(), "LOCK TABLE public.zones IN ROW EXCLUSIVE MODE"); lockError != nil {
+	defer control.Release()
+	if _, lockError := control.Exec(test.Context(), "SELECT pg_advisory_lock($1)", advisoryKey); lockError != nil {
 		test.Fatal(lockError)
 	}
-	migration := make(chan error, 1)
-	go func() {
-		_, upError := provider.UpTo(test.Context(), 18)
-		migration <- upError
+	for _, statement := range []string{
+		"SET ROLE service_contracts_owner",
+		fmt.Sprintf(`CREATE FUNCTION public.pause_zone_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(%d); RETURN NEW; END $$`, advisoryKey),
+		"CREATE TRIGGER pause_zone_insert BEFORE INSERT ON public.zones FOR EACH ROW EXECUTE FUNCTION public.pause_zone_insert()",
+		"RESET ROLE",
+	} {
+		if _, setupError := control.Exec(test.Context(), statement); setupError != nil {
+			test.Fatal(setupError)
+		}
+	}
+	defer func() {
+		_, _ = control.Exec(test.Context(), "SELECT pg_advisory_unlock($1)", advisoryKey)
+		_, _ = admin.Exec(test.Context(), "SET ROLE service_contracts_owner; DROP TRIGGER pause_zone_insert ON public.zones; DROP FUNCTION public.pause_zone_insert(); RESET ROLE")
 	}()
-	waitForLock := func(mode string) {
+	insert := make(chan error, 1)
+	go func() {
+		_, insertError := admin.Exec(test.Context(), `INSERT INTO public.zones (tenant, id, name, boundary)
+			VALUES ('lisbon', 'during-migration', 'Zone', ST_Multi(ST_MakeEnvelope(0, 0, 1, 1, 4326)))`)
+		insert <- insertError
+	}()
+	waitFor := func(description, query string, args ...any) {
 		test.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			var waiting bool
-			if queryError := admin.QueryRow(test.Context(), `SELECT EXISTS (
-				SELECT 1 FROM pg_locks WHERE relation = 'public.zones'::regclass AND mode = $1 AND NOT granted
-			)`, mode).Scan(&waiting); queryError != nil {
+			if queryError := admin.QueryRow(test.Context(), query, args...).Scan(&waiting); queryError != nil {
 				test.Fatal(queryError)
 			}
 			if waiting {
@@ -187,25 +195,27 @@ func TestZoneLimitMigrationSerializesConcurrentInsert(test *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		test.Fatalf("timed out waiting for %s on zones", mode)
+		test.Fatalf("timed out waiting for %s", description)
 	}
-	waitForLock("ShareRowExclusiveLock")
-	insert := make(chan error, 1)
+	waitFor("insert to hold the zones row lock", `SELECT EXISTS (
+		SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%during-migration%'
+	)`)
+	migration := make(chan error, 1)
 	go func() {
-		_, insertError := admin.Exec(test.Context(), `INSERT INTO public.zones (tenant, id, name, boundary)
-			VALUES ('lisbon', 'during-migration', 'Zone', ST_Multi(ST_MakeEnvelope(0, 0, 1, 1, 4326)))`)
-		insert <- insertError
+		_, upError := provider.UpTo(test.Context(), 18)
+		migration <- upError
 	}()
-	waitForLock("RowExclusiveLock")
-	if commitError := blocker.Commit(test.Context()); commitError != nil {
-		test.Fatal(commitError)
-	}
-	committed = true
-	if migrationError := <-migration; migrationError != nil {
-		test.Fatalf("migration: %v", migrationError)
+	waitFor("migration to request its zones lock", `SELECT EXISTS (
+		SELECT 1 FROM pg_locks WHERE relation = 'public.zones'::regclass AND mode = 'ShareRowExclusiveLock' AND NOT granted
+	)`)
+	if _, unlockError := control.Exec(test.Context(), "SELECT pg_advisory_unlock($1)", advisoryKey); unlockError != nil {
+		test.Fatal(unlockError)
 	}
 	if insertError := <-insert; insertError != nil {
 		test.Fatalf("concurrent insert: %v", insertError)
+	}
+	if migrationError := <-migration; migrationError != nil {
+		test.Fatalf("migration: %v", migrationError)
 	}
 	var zones, count int
 	if queryError := admin.QueryRow(test.Context(), "SELECT count(*) FROM public.zones WHERE tenant = 'lisbon'").Scan(&zones); queryError != nil {

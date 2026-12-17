@@ -183,14 +183,14 @@ func (store *ScheduleStore) SaveSweepCursor(ctx context.Context, lease platform.
 	})
 }
 
-// Ticks reads durable totals once per region and job, including tenant-scoped jobs.
+// Ticks reads durable tick and busy totals once per region and job, including tenant-scoped jobs.
 func (store *ScheduleStore) Ticks(ctx context.Context, region string) ([]platform.ScheduleTicks, error) {
 	var totals []platform.ScheduleTicks
 	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", platform.EveryTenant); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT region, job_name, sum(ticks_total)::bigint
+		rows, err := tx.Query(ctx, `SELECT region, job_name, sum(ticks_total)::bigint, sum(busy_total)::bigint
 			FROM public.schedule_state WHERE region = $1 GROUP BY region, job_name ORDER BY region, job_name`, region)
 		if err != nil {
 			return err
@@ -198,7 +198,7 @@ func (store *ScheduleStore) Ticks(ctx context.Context, region string) ([]platfor
 		defer rows.Close()
 		for rows.Next() {
 			var total platform.ScheduleTicks
-			if err := rows.Scan(&total.Region, &total.Job, &total.Total); err != nil {
+			if err := rows.Scan(&total.Region, &total.Job, &total.Total, &total.Busy); err != nil {
 				return err
 			}
 			totals = append(totals, total)

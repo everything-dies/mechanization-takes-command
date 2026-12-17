@@ -848,7 +848,7 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 {"kind":"schedule","trigger":"interval","interval":"flow-poll","scope":"region","task":"run","lock":{"min":"0s","max":"30s"},"deadline":"10s"}
 {"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}
 {"kind":"schedule","trigger":"cron","cron":"review-tariffs","scope":"tenant","task":"sweep","source":{"row":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}
-{"kind":"schedule","trigger":"cron","cron":"check-driver-groups","scope":"tenant","task":"poll","pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}
+{"kind":"schedule","trigger":"cron","cron":"check-driver-groups","scope":"tenant","task":"poll","source":{"row":"driver-groups"},"pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}
 {"kind":"schedule","trigger":"cron","cron":"refresh-driver-groups","scope":"tenant","task":"refresh","pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}
 ```
 
@@ -859,9 +859,9 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 | `interval` | The deployment interval entry name for an interval trigger. |
 | `scope` | `tenant` runs once for each city; `region` runs once for the region. |
 | `task` | `run`, `ensure`, `sweep`, `poll` or `refresh`. `ensure` is startup only; the other table tasks are recurring only. |
-| `source` | The table scanned by a sweep or poll. Refresh has no source row declaration. |
+| `source` | The table scanned by a sweep or poll. |
 | `pageSize` | The number of candidates or outside observations per page, from 1 through 1,000. |
-| `source.row` | The selected city table for a sweep or poll. |
+| `source.row` | The selected city table for a sweep or poll. Refresh does not accept a source. |
 | `age` | An optional positive sweep duration. Subtract it from the lease acquisition time to get `Tick.Cutoff`. |
 | `lock` | Lease bounds for a recurring trigger. Startup tasks have no lock. |
 | `lock.min` | The minimum time a recurring occurrence remains held. |

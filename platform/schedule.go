@@ -29,11 +29,12 @@ type TickDecision struct {
 	Outcome  string
 }
 
-// ScheduleTicks is the durable logical tick total for one job and region.
+// ScheduleTicks is the durable tick and busy total for one job and region.
 type ScheduleTicks struct {
 	Region string
 	Job    string
 	Total  int64
+	Busy   int64
 }
 
 // ScheduleStore coordinates occurrences and checks their fences against the database clock.

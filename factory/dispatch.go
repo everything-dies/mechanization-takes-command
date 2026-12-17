@@ -59,6 +59,11 @@ func (worker *scheduleWorker) run(ctx context.Context) {
 func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time) {
 	deps, task := worker.runtime.Deps, worker.task
 	clock := deps.Clock
+	next, err := task.next(occurrence)
+	if err != nil {
+		worker.logFailure(ctx, "", "occurrence wait")
+		return
+	}
 	tenants, err := scheduledTenants(ctx, deps, task.Scope)
 	if err != nil {
 		worker.logFailure(ctx, "", "city enumeration")
@@ -72,17 +77,13 @@ func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time
 		current, cancel := context.WithCancel(ctx)
 		go func() {
 			defer cancel()
-			next, err := task.next(clock.Now())
-			if err != nil {
-				return
-			}
 			if sleepErr := clock.Sleep(current, max(0, next.Sub(clock.Now()))); sleepErr != nil && current.Err() == nil {
 				worker.logFailure(ctx, tenant, "occurrence wait")
 			}
 		}()
 		policy := retrypolicy.NewBuilder[platform.TickDecision]().
 			HandleIf(func(_ platform.TickDecision, err error) bool {
-				return errors.Is(err, errScheduleEarly) || DefaultTransient(err)
+				return errors.Is(err, errScheduleEarly) || errors.Is(err, platform.ErrRetryTransaction) || DefaultTransient(err)
 			}).WithMaxRetries(-1).WithBackoff(100*time.Millisecond, time.Second).Build()
 		decision, err := failsafe.With(policy).WithContext(current).Get(func() (platform.TickDecision, error) {
 			decision, err := deps.Schedules.Decide(current, key, occurrence, task.MinHold, task.MaxHold)

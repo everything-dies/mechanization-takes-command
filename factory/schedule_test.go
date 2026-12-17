@@ -194,7 +194,7 @@ func TestScheduleDispatch(test *testing.T) {
 }
 
 func TestScheduleDispatchRetriesCurrentOccurrence(test *testing.T) {
-	for _, first := range []string{"early", "transient"} {
+	for _, first := range []string{"early", "transient", "transaction"} {
 		test.Run(first, func(test *testing.T) {
 			clock := fake.NewControlledClock()
 			leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
@@ -203,6 +203,9 @@ func TestScheduleDispatchRetriesCurrentOccurrence(test *testing.T) {
 				if attempts.Add(1) == 1 {
 					if first == "early" {
 						return platform.TickDecision{Outcome: "early"}, nil
+					}
+					if first == "transaction" {
+						return platform.TickDecision{}, platform.ErrRetryTransaction
 					}
 					return platform.TickDecision{}, platform.ErrUnavailable
 				}
@@ -231,6 +234,52 @@ func TestScheduleDispatchRetriesCurrentOccurrence(test *testing.T) {
 				test.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestSlowCityDoesNotExtendLaterCityRetryDeadline(test *testing.T) {
+	clock := fake.NewControlledClock()
+	leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+	var laterAttempts atomic.Int32
+	leases.decide = func(ctx context.Context, key platform.ScheduleKey, at time.Time, minHold, maxHold time.Duration) (platform.TickDecision, error) {
+		if key.Tenant == "city-b" && laterAttempts.Add(1) == 1 {
+			return platform.TickDecision{}, platform.ErrUnavailable
+		}
+		leases.mutex.Lock()
+		defer leases.mutex.Unlock()
+		leases.watermarks[key] = at
+		lease := platform.Lease{Key: key, ScheduledAt: at, Token: int64(len(leases.acquired) + 1), AcquiredAt: clock.Now(), Until: clock.Now().Add(time.Minute)}
+		leases.acquired = append(leases.acquired, lease)
+		return platform.TickDecision{Acquired: true, Lease: lease}, nil
+	}
+	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Intervals: map[string]time.Duration{"retry-boundary": 30 * time.Second}},
+		Clock: clock, Store: scheduleTestStore{}, Tenants: scheduleTestTenants{"city-a", "city-b"}, Schedules: leases}
+	task := ScheduleTask{Name: "retry-boundary", Trigger: "interval", Interval: "retry-boundary", Scope: "tenant", Task: "run",
+		Deadline: time.Minute, MaxHold: time.Minute, Run: func(_ context.Context, _ Env, tick Tick) error {
+			if tick.Tenant == "city-a" {
+				clock.Advance(35 * time.Second)
+			}
+			return nil
+		}}
+	resolved, err := resolveSchedules(deps, []ScheduleTask{task})
+	if err != nil {
+		test.Fatal(err)
+	}
+	worker := newScheduleWorker(New(deps), resolved[0])
+	dispatched := make(chan struct{})
+	go func() { worker.dispatch(context.Background(), clock.Now()); close(dispatched) }()
+	select {
+	case <-dispatched:
+	case <-time.After(time.Second):
+		clock.Advance(25 * time.Second)
+		select {
+		case <-dispatched:
+		case <-time.After(time.Second):
+			test.Fatal("dispatch did not finish")
+		}
+	}
+	if attempts := laterAttempts.Load(); attempts != 1 {
+		test.Fatalf("later city lease attempts = %d, want one before the next interval", attempts)
 	}
 }
 

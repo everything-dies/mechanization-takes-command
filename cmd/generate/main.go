@@ -331,6 +331,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			} else if feature.Scope != "tenant" {
 				add("a paged refresh requires tenant scope")
 			}
+			if feature.Task == "refresh" && (feature.Source != nil || slices.Contains(fields, "source")) {
+				add("source only applies to task sweep or poll")
+			}
 			if feature.Task == "refresh" && feature.PageSize > platform.MaxSweepPageSize {
 				add("pageSize must not exceed %d", platform.MaxSweepPageSize)
 			}

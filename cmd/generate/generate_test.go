@@ -276,6 +276,12 @@ func TestRefreshPageLimitValidation(test *testing.T) {
 	}
 }
 
+func TestRefreshRejectsSourceDeclaration(test *testing.T) {
+	root := test.TempDir()
+	feature(test, root, "refresh-driver-groups", `{"kind":"schedule","trigger":"cron","cron":"refresh-driver-groups","scope":"tenant","task":"refresh","source":{"row":"driver-groups"},"pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}`, "")
+	expect(test, run(test, root), "source only applies to task sweep or poll")
+}
+
 func TestAMissingContractNamesItsDecisionAndItsSignature(test *testing.T) {
 	root := test.TempDir()
 	feature(test, root, "show-payment", spec, strings.Replace(good, "func Validate(input Input) error { return nil }\n", "", 1))

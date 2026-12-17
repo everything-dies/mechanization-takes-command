@@ -16,6 +16,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
 	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
+	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
@@ -371,5 +372,65 @@ func TestRefreshPagesAndFailures(test *testing.T) {
 	finished = awaitFinish(test, leases)
 	if finished.outcome != "failed" || repeatedItems != 1 {
 		test.Fatalf("repeated cursor outcome=%s reconciled=%d items", finished.outcome, repeatedItems)
+	}
+}
+
+func TestGeneratedRefreshUsesDriverSchemaHandle(test *testing.T) {
+	pool, database := sweepDatabase(test)
+	requests := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests <- request.URL.RequestURI()
+		if request.URL.Path != "/groups" {
+			http.NotFound(writer, request)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"items":[{"id":"resident","revision":"r2","name":"Residents"}],"next":""}`))
+	}))
+	test.Cleanup(server.Close)
+	var now time.Time
+	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&now); err != nil {
+		test.Fatal(err)
+	}
+	clock := fake.NewControlledClock()
+	clock.Advance(now.Sub(clock.Now()))
+	leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(pool), finished: make(chan sweepCompletion, 1)}
+	deployment := platform.Deployment{Region: "west", Cron: map[string]string{"refresh-driver-groups": "* * * * *"},
+		Services: map[string]string{"driver-schema": server.URL}}
+	service, err := refreshdrivergroups.NewService(platform.Dependencies{Deployment: deployment, Config: startupConfig{}, Clock: clock,
+		Store: database, Tenants: postgres.NewTenants(pool, deployment), Schedules: leases})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(test.Context()); err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(test.Context()), 5*time.Second)
+		defer cancel()
+		if err := service.Stop(ctx); err != nil {
+			test.Error(err)
+		}
+	})
+	finished := awaitFinish(test, &leases)
+	if finished.outcome != "success" {
+		test.Fatalf("generated refresh outcome = %q", finished.outcome)
+	}
+	select {
+	case request := <-requests:
+		if request != "/groups?cursor=&limit=100" {
+			test.Fatalf("driver-schema request = %q", request)
+		}
+	case <-time.After(time.Second):
+		test.Fatal("generated refresh did not call the HTTP driver-schema contract")
+	}
+	if err := database.Transaction(test.Context(), platform.TxOptions{Tenant: sweepCity, ReadOnly: true}, func(tx platform.Tx) error {
+		row, err := tables.DriverGroups.Get(test.Context(), tx, "resident")
+		if err != nil || row.Revision != "r2" || row.Name != "Residents" {
+			test.Errorf("generated refresh row = %+v, %v", row, err)
+		}
+		return err
+	}); err != nil {
+		test.Fatal(err)
 	}
 }

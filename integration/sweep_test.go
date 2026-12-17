@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,8 +259,13 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 			for _, task := range []factory.ScheduleTask{
 				{Name: "replica-cron", Scope: "tenant", Trigger: "cron", Cron: "replica-cron", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
 				{Name: "replica-interval", Scope: "tenant", Trigger: "interval", Interval: "replica-interval", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
+				{Name: "replica-regional-interval", Scope: "region", Trigger: "interval", Interval: "replica-interval", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
 			} {
 				task.Run = func(ctx context.Context, env factory.Env, tick factory.Tick) error {
+					if tick.Tenant == "" {
+						calls <- tick
+						return nil
+					}
 					if _, err := env.Tx.Put("replica-runs", tick.Key, tick.ScheduledAt, platform.Absent); err != nil {
 						return err
 					}
@@ -285,16 +291,21 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&databaseNow); err != nil {
 		test.Fatal(err)
 	}
-	calls := make(chan factory.Tick, 8)
+	calls := make(chan factory.Tick, 12)
 	clockBucket := databaseNow.UTC().Truncate(30 * time.Second)
 	first := newService(pool, clockBucket.Add(time.Second), calls)
 	second := newService(newPool(), clockBucket.Add(2*time.Second), calls)
-	for range 2 {
+	seen := make(map[string]int)
+	for range 3 {
 		select {
-		case <-calls:
+		case tick := <-calls:
+			seen[tick.Key[:strings.IndexByte(tick.Key, '/')]]++
 		case <-time.After(5 * time.Second):
-			test.Fatal("cron and 30-second interval did not both run")
+			test.Fatal("cron, 30-second interval and regional interval did not run")
 		}
+	}
+	if seen["replica-cron"] != 1 || seen["replica-interval"] != 1 || seen["replica-regional-interval"] != 1 {
+		test.Fatalf("first occurrence counts = %v, want each task once", seen)
 	}
 	if err := first.Stop(test.Context()); err != nil {
 		test.Fatal(err)
@@ -347,10 +358,18 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	if err != nil || busy.Outcome != "busy" {
 		test.Fatalf("contending replica decision = %+v, %v", busy, err)
 	}
+	totals, err := leases.Ticks(test.Context(), busyKey.Region)
+	if err != nil {
+		test.Fatal(err)
+	}
 	var busyCount int64
-	if err := admin.QueryRow(test.Context(), `SELECT busy_total FROM public.schedule_state
-		WHERE region = $1 AND tenant_scope = $2 AND job_name = $3`, busyKey.Region, busyKey.Tenant, busyKey.Name).Scan(&busyCount); err != nil || busyCount != 1 {
-		test.Fatalf("busy count = %d, want 1: %v", busyCount, err)
+	for _, total := range totals {
+		if total.Job == busyKey.Name {
+			busyCount = total.Busy
+		}
+	}
+	if busyCount != 1 {
+		test.Fatalf("busy count = %d, want 1", busyCount)
 	}
 }
 

@@ -54,7 +54,7 @@ func (credentials *grpcServiceCredentials) tokenSource(rejected *grpcTokenSource
 }
 
 // RunGRPCService applies the handle policy, refreshes credentials once after authentication failure, and maps gRPC errors.
-func RunGRPCService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, credentials *grpcServiceCredentials, call func(context.Context, *grpcTokenSource) (T, error)) (T, error) {
+func RunGRPCService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, credentials *grpcServiceCredentials, call func(context.Context, *grpcTokenSource) (T, error), transients ...Transient) (T, error) {
 	refreshed := false
 	return RunService(ctx, policy, breaker, repeatable, func(callContext context.Context) (T, error) {
 		if credentials == nil {
@@ -71,7 +71,7 @@ func RunGRPCService[T any](ctx context.Context, policy Policy, breaker *Breaker,
 			}
 		}
 		return result, MapGRPCError(err)
-	})
+	}, transients...)
 }
 
 // MapGRPCError maps a gRPC status to the shared platform error vocabulary.

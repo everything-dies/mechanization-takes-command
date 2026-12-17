@@ -20,7 +20,8 @@ type Services struct {
 	// Clock supplies the runtime clock.
 	Clock platform.Clock
 	// Logger writes runtime events.
-	Logger platform.Logger
+	Logger    platform.Logger
+	transient Transient
 	// Occupancy is the generated handle for Occupancy.
 	Occupancy *Occupancy
 	// Optimizer is the generated handle for Optimizer.
@@ -43,6 +44,27 @@ func (services Services) WithPolicies(policies map[string]Policy) Services {
 	return services
 }
 
+// WithTransient returns service handles that use the feature's retry rule.
+func (services Services) WithTransient(transient Transient) Services {
+	services.transient = transient
+	if services.Occupancy != nil {
+		copy := *services.Occupancy
+		copy.transient = transient
+		services.Occupancy = &copy
+	}
+	if services.Optimizer != nil {
+		copy := *services.Optimizer
+		copy.transient = transient
+		services.Optimizer = &copy
+	}
+	if services.Warehouse != nil {
+		copy := *services.Warehouse
+		copy.transient = transient
+		services.Warehouse = &copy
+	}
+	return services
+}
+
 // Occupancy calls the Occupancy service with its gRPC client.
 type Occupancy struct {
 	client      occupancy.OccupancyClient
@@ -51,6 +73,7 @@ type Occupancy struct {
 	breakers    *breakerSet
 	breaker     *Breaker
 	policy      Policy
+	transient   Transient
 }
 
 // NewOccupancy creates the typed handle for Occupancy.
@@ -98,15 +121,16 @@ func (handle *Occupancy) GetOccupancy(ctx context.Context, argument1 *occupancy.
 			return zeroResult, err
 		}
 		return result, nil
-	})
+	}, handle.transient)
 }
 
 // Optimizer calls the Optimizer service with its client.
 type Optimizer struct {
-	client   *optimizer.Client
-	breakers *breakerSet
-	breaker  *Breaker
-	policy   Policy
+	client    *optimizer.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
 }
 
 // NewOptimizer creates the typed handle for Optimizer.
@@ -114,7 +138,7 @@ func NewOptimizer(serverURL string, credentials ...platform.Credentials) (*Optim
 	if len(credentials) == 0 || credentials[0] == nil {
 		return nil, errors.New("optimizer requires credentials")
 	}
-	serviceHTTPClient := ServiceHTTPClientForCredentials(credentials[0], "rate-optimizer")
+	serviceHTTPClient := newAuthenticatedHTTPClient(credentials[0], "rate-optimizer")
 	client, err := optimizer.NewClient(serverURL, optimizer.WithClient(serviceHTTPClient))
 	if err != nil {
 		return nil, err
@@ -168,7 +192,7 @@ func (handle *Optimizer) EstimateRates(ctx context.Context, argument1 *optimizer
 			return nil, MapServiceStatus(422)
 		}
 		return result, nil
-	})
+	}, handle.transient)
 }
 
 // UpdateRates calls Optimizer.UpdateRates with the client.
@@ -206,20 +230,21 @@ func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.E
 			return nil, MapServiceStatus(422)
 		}
 		return result, nil
-	})
+	}, handle.transient)
 }
 
 // Warehouse calls the Warehouse service with its client.
 type Warehouse struct {
-	client   *client.Client
-	breakers *breakerSet
-	breaker  *Breaker
-	policy   Policy
+	client    *client.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
 }
 
 // NewWarehouse creates the typed handle for Warehouse.
 func NewWarehouse(serverURL string) (*Warehouse, error) {
-	httpClient, err := platform.NewServiceHTTPClient(serverURL)
+	httpClient, err := newServiceHTTPClient(serverURL)
 	if err != nil {
 		return nil, err
 	}
@@ -250,5 +275,5 @@ func (handle *Warehouse) GetOccupancy(ctx context.Context, argument1 string) (cl
 			return zeroResult, err
 		}
 		return result, nil
-	})
+	}, handle.transient)
 }

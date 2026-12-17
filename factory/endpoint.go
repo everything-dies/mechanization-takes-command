@@ -127,7 +127,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := runtime.Services.WithPolicies(endpoint.Policies)
+	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil {

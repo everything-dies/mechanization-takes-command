@@ -511,6 +511,45 @@ func TestTheDeadlineStopsTheSagaAndUndoesIt(test *testing.T) {
 	}
 }
 
+func TestAStepThatSucceedsAfterTheDeadlineIsCompensated(test *testing.T) {
+	fixture := newFixture(test, nil)
+	var undos atomic.Int32
+	saga := Saga[placement]{Name: "late-step", Deadline: 20 * time.Millisecond,
+		Steps: []Step[placement]{
+			{Name: "outside", Policy: policy("outside"), Do: func(_ context.Context, state *placement) error {
+				state.Reservation = "created"
+				time.Sleep(40 * time.Millisecond)
+				return nil
+			}, Undo: func(_ context.Context, state placement) error {
+				if state.Reservation != "created" {
+					test.Errorf("undo received state %+v", state)
+				}
+				undos.Add(1)
+				return nil
+			}},
+			{Name: "after", After: []string{"outside"}, Policy: policy("after"), Do: func(context.Context, *placement) error { return nil }},
+		},
+		Finish: func(context.Context, platform.Tx, string, placement) (int, any, error) {
+			return http.StatusCreated, nil, nil
+		},
+	}
+	runner, err := Register(fixture.runtime, saga)
+	if err != nil {
+		test.Fatal(err)
+	}
+	_, _, err = runner.Run(context.Background(), "acme", fixtureKey, "late", placement{})
+	if status, _ := Answer(err); status != http.StatusServiceUnavailable || undos.Load() != 1 {
+		test.Fatalf("late step error=%v, undo calls=%d", err, undos.Load())
+	}
+	var record sagaRecord
+	if !readDocument(test, fixture.dependencies.Store, "acme", sagaTable, "late-step/"+fixtureKey, &record) {
+		test.Fatal("missing late-step record")
+	}
+	if !slices.Equal(record.Done, []string{"outside"}) || !slices.Equal(record.Undone, []string{"outside"}) {
+		test.Fatalf("late step record: %+v", record)
+	}
+}
+
 func TestRetriesStopAtTheSagaDeadline(test *testing.T) {
 	fixture := newFixture(test, nil)
 	fixture.runtime = New(fixture.dependencies)

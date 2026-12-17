@@ -1,16 +1,15 @@
 package store_test
 
 import (
-	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
@@ -83,16 +82,7 @@ func TestZoneLimitAllowsUpdatingAnExistingZoneAtCapacity(test *testing.T) {
 
 func TestZoneLimitMigrationRejectsExistingOverLimitCities(test *testing.T) {
 	pool := storetest.New(test)
-	config, err := pgxpool.ParseConfig(os.Getenv("STORETEST_DATABASE_URL"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	config.ConnConfig.Database = pool.Config().ConnConfig.Database
-	admin, err := pgxpool.NewWithConfig(test.Context(), config)
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer admin.Close()
+	admin := storetest.Admin(test, pool)
 	database := stdlib.OpenDBFromPool(admin)
 	defer func() {
 		if closeError := database.Close(); closeError != nil {
@@ -139,5 +129,89 @@ func TestZoneLimitMigrationRejectsExistingOverLimitCities(test *testing.T) {
 	_, err = provider.UpTo(test.Context(), 18)
 	if err == nil || !strings.Contains(err.Error(), "lisbon") || !strings.Contains(err.Error(), "zones_per_city_limit") {
 		test.Fatalf("migration error for an over-limit city = %v", err)
+	}
+}
+
+func TestZoneLimitMigrationSerializesConcurrentInsert(test *testing.T) {
+	pool := storetest.New(test)
+	admin := storetest.Admin(test, pool)
+	database := stdlib.OpenDBFromPool(admin)
+	defer func() {
+		if closeError := database.Close(); closeError != nil {
+			test.Error(closeError)
+		}
+	}()
+	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if _, downError := provider.DownTo(test.Context(), 17); downError != nil {
+		test.Fatal(downError)
+	}
+	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_db_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
+		test.Fatal(deleteError)
+	}
+	blocker, err := admin.Begin(test.Context())
+	if err != nil {
+		test.Fatal(err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			if rollbackError := blocker.Rollback(test.Context()); rollbackError != nil {
+				test.Error(rollbackError)
+			}
+		}
+	}()
+	if _, lockError := blocker.Exec(test.Context(), "LOCK TABLE public.zones IN ROW EXCLUSIVE MODE"); lockError != nil {
+		test.Fatal(lockError)
+	}
+	migration := make(chan error, 1)
+	go func() {
+		_, upError := provider.UpTo(test.Context(), 18)
+		migration <- upError
+	}()
+	waitForLock := func(mode string) {
+		test.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var waiting bool
+			if queryError := admin.QueryRow(test.Context(), `SELECT EXISTS (
+				SELECT 1 FROM pg_locks WHERE relation = 'public.zones'::regclass AND mode = $1 AND NOT granted
+			)`, mode).Scan(&waiting); queryError != nil {
+				test.Fatal(queryError)
+			}
+			if waiting {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		test.Fatalf("timed out waiting for %s on zones", mode)
+	}
+	waitForLock("ShareRowExclusiveLock")
+	insert := make(chan error, 1)
+	go func() {
+		_, insertError := admin.Exec(test.Context(), `INSERT INTO public.zones (tenant, id, name, boundary)
+			VALUES ('lisbon', 'during-migration', 'Zone', ST_Multi(ST_MakeEnvelope(0, 0, 1, 1, 4326)))`)
+		insert <- insertError
+	}()
+	waitForLock("RowExclusiveLock")
+	if commitError := blocker.Commit(test.Context()); commitError != nil {
+		test.Fatal(commitError)
+	}
+	committed = true
+	if migrationError := <-migration; migrationError != nil {
+		test.Fatalf("migration: %v", migrationError)
+	}
+	if insertError := <-insert; insertError != nil {
+		test.Fatalf("concurrent insert: %v", insertError)
+	}
+	var zones, count int
+	if queryError := admin.QueryRow(test.Context(), "SELECT count(*) FROM public.zones WHERE tenant = 'lisbon'").Scan(&zones); queryError != nil {
+		test.Fatal(queryError)
+	}
+	if queryError := admin.QueryRow(test.Context(), "SELECT zone_count FROM public.zone_counts WHERE id = 'lisbon'").Scan(&count); queryError != nil || count != zones {
+		test.Fatalf("zone counter = %d, zones = %d, error = %v", count, zones, queryError)
 	}
 }

@@ -196,6 +196,51 @@ func TestOptimizerDoesNotReplayNonRepeatableCallOnSameOriginRedirect(test *testi
 	}
 }
 
+func TestServiceHTTPClientWithoutCredentialsStopsNonRepeatableRedirect(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Location", "/again")
+		writer.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	request, err := http.NewRequestWithContext(test.Context(), http.MethodPost, server.URL, strings.NewReader("body"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	response, err := newOutsideHTTPClient().Do(request)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			test.Error(err)
+		}
+	}()
+	if requests.Load() != 1 || response.StatusCode != http.StatusTemporaryRedirect {
+		test.Fatalf("requests=%d, response=%d", requests.Load(), response.StatusCode)
+	}
+}
+
+func TestWarehouseWithoutAudienceBoundsRepeatableRedirects(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Location", "/occupancy/central")
+		writer.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	handle, err := NewWarehouse(server.URL)
+	if err != nil {
+		test.Fatal(err)
+	}
+	handle = handle.WithWarehousePolicy(Policy{Attempts: 1})
+	_, err = handle.GetOccupancy(test.Context(), "central")
+	if err == nil || requests.Load() != 11 {
+		test.Fatalf("error=%v, requests=%d; want 10 redirects", err, requests.Load())
+	}
+}
+
 func TestOptimizerPolicyOverrideChangesBreakerThreshold(test *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -367,7 +412,7 @@ func TestServiceTransportDoesNotRetryAnIdempotentRequest(test *testing.T) {
 		test.Fatal(err)
 	}
 	request.Header.Set("Idempotency-Key", "parking-change-1")
-	response, err := ServiceHTTPClient().Do(request)
+	response, err := newOutsideHTTPClient().Do(request)
 	if response != nil {
 		_ = response.Body.Close()
 	}
@@ -394,20 +439,20 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	service, pool := rateEstimateRoutes(test, handle)
+	service, pool := rateEstimateRoutes(test, handle, false)
 	optional := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/cities/lisbon/tariffs/central/optional", nil)
 	optional.Header.Set("Authorization", "Bearer clerk")
 	optionalResponse := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(optionalResponse, optional)
 	var optionalAnswer struct {
-		Price    int     `json:"price"`
+		Price    *int    `json:"price"`
 		Degraded bool    `json:"degraded"`
 		Revenue  float64 `json:"revenue"`
 	}
 	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &optionalAnswer); err != nil {
 		test.Fatal(err)
 	}
-	if optionalResponse.Code != http.StatusOK || optionalAnswer.Degraded || optionalAnswer.Price != 12 || optionalAnswer.Revenue != 12.5 {
+	if optionalResponse.Code != http.StatusOK || optionalAnswer.Degraded || optionalAnswer.Price == nil || *optionalAnswer.Price != 12 || optionalAnswer.Revenue != 12.5 {
 		test.Fatalf("complete optional=%d %s", optionalResponse.Code, optionalResponse.Body)
 	}
 	unavailable.Store(true)
@@ -419,10 +464,15 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 	required.Header.Set("Authorization", "Bearer clerk")
 	requiredResponse := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(requiredResponse, required)
-	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &optionalAnswer); err != nil {
+	var degradedAnswer struct {
+		Price    *int    `json:"price"`
+		Degraded bool    `json:"degraded"`
+		Revenue  float64 `json:"revenue"`
+	}
+	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &degradedAnswer); err != nil {
 		test.Fatal(err)
 	}
-	if optionalResponse.Code != http.StatusOK || !optionalAnswer.Degraded || optionalAnswer.Price != 12 || requiredResponse.Code != http.StatusServiceUnavailable || len(outboxMessages(test, pool, "tariff.rated")) != 0 {
+	if optionalResponse.Code != http.StatusOK || !degradedAnswer.Degraded || degradedAnswer.Price == nil || *degradedAnswer.Price != 12 || requiredResponse.Code != http.StatusServiceUnavailable || len(outboxMessages(test, pool, "tariff.rated")) != 0 {
 		test.Fatalf("optional=%d %s, required=%d %s", optionalResponse.Code, optionalResponse.Body, requiredResponse.Code, requiredResponse.Body)
 	}
 }
@@ -438,7 +488,7 @@ func TestRateOptimizerBreakerOpensAndFailsFast(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	service, pool := rateEstimateRoutes(test, handle)
+	service, pool := rateEstimateRoutes(test, handle, false)
 	for range 3 {
 		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/cities/lisbon/tariffs/central/required", nil)
 		request.Header.Set("Authorization", "Bearer clerk")
@@ -503,7 +553,7 @@ func rateParkingRoute(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.
 	return service, pool
 }
 
-func rateEstimateRoutes(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.Pool) {
+func rateEstimateRoutes(test *testing.T, optimizer *Optimizer, refuseRetry bool) (Service, *pgxpool.Pool) {
 	test.Helper()
 	pool := storetest.New(test)
 	dependencies := platform.Dependencies{Store: postgres.New(pool), Clock: fake.NewClock(), Logger: &fake.Logger{},
@@ -521,6 +571,9 @@ func rateEstimateRoutes(test *testing.T, optimizer *Optimizer) (Service, *pgxpoo
 				Steps: func(context.Context, Env, struct{}, parkingRateInput) (estimateOutput, error) {
 					return estimateOutput{Price: 12}, nil
 				},
+			}
+			if refuseRetry {
+				endpoint.Transient = func(error) bool { return false }
 			}
 			if optional {
 				endpoint.Optional = func(ctx context.Context, services Services, _ struct{}, input parkingRateInput, output *estimateOutput) error {
@@ -549,6 +602,27 @@ func rateEstimateRoutes(test *testing.T, optimizer *Optimizer) (Service, *pgxpoo
 	}
 	startTestService(test, service)
 	return service, pool
+}
+
+func TestFeatureTransientRuleRefusesA503Retry(test *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		writer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	if err != nil {
+		test.Fatal(err)
+	}
+	service, _ := rateEstimateRoutes(test, handle, true)
+	request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/cities/lisbon/tariffs/central/required", nil)
+	request.Header.Set("Authorization", "Bearer clerk")
+	response := httptest.NewRecorder()
+	service.HTTP.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable || requests.Load() != 1 {
+		test.Fatalf("response=%d, outside requests=%d", response.Code, requests.Load())
+	}
 }
 
 func TestEnsureAcceptsOnlyAnIdenticalOutsideDefinition(test *testing.T) {

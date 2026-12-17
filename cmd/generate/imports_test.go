@@ -143,6 +143,21 @@ func TestHandWrittenServiceClientImportsAreChecked(test *testing.T) {
 	}
 }
 
+func TestContractsCannotConstructAnOutsideServiceClient(test *testing.T) {
+	const source = `package feature
+import optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+func bypass() { optimizer.NewClient("https://outside.example") }
+`
+	positions := token.NewFileSet()
+	file, err := parser.ParseFile(positions, "contracts.go", source, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := checkDirectServiceClient("contracts.go", file); err == nil || !strings.Contains(err.Error(), "generated factory handle") {
+		test.Fatalf("direct service client error = %v", err)
+	}
+}
+
 func TestGeneratedServiceClientOutputIsSkipped(test *testing.T) {
 	root := test.TempDir()
 	service := filepath.Join(root, "services", "optimizer")

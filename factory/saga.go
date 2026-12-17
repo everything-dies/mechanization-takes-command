@@ -311,6 +311,7 @@ type outcome struct {
 // a step is a crash: the saga stops where it is, and Recover continues it.
 func (runner *Runner[S]) forward(ctx context.Context, record *sagaRecord) error {
 	ctx = context.WithValue(ctx, deadlineContext{}, record.Deadline)
+	ctx = runner.runtime.serviceContext(ctx)
 	done := map[string]bool{}
 	for _, name := range record.Done {
 		done[name] = true

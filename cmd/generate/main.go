@@ -516,6 +516,9 @@ func parse(dir string, sharedTables []string, feature *Feature, registry flagReg
 		if err := checkContractImports(filename, file.Imports); err != nil {
 			return nil, err
 		}
+		if err := checkDirectServiceClient(filename, file); err != nil {
+			return nil, err
+		}
 		if err := checkRuntimeClock(files, file); err != nil {
 			return nil, err
 		}
@@ -1014,7 +1017,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
-			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds), optional("Restrict"))
+			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds)+optional("Transient"), optional("Restrict"))
 			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", body)
 		}
 		if feature.Resource != nil {

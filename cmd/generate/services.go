@@ -251,7 +251,7 @@ import (
 		fmt.Fprintf(&source, "\t%s %q\n", service.clientPkg.Name, "github.com/fernandocamargo/contracts-experiment/service-contracts/"+service.clientPath)
 	}
 	source.WriteString(")\n\n")
-	source.WriteString("// Services contains the typed handles to the outside services.\ntype Services struct {\n\t// Clock supplies the runtime clock.\n\tClock platform.Clock\n\t// Logger writes runtime events.\n\tLogger platform.Logger\n")
+	source.WriteString("// Services contains the typed handles to the outside services.\ntype Services struct {\n\t// Clock supplies the runtime clock.\n\tClock platform.Clock\n\t// Logger writes runtime events.\n\tLogger platform.Logger\n\ttransient Transient\n")
 	for index := range services {
 		service := &services[index]
 		fmt.Fprintf(&source, "\t// %s is the generated handle for %s.\n\t%s *%s\n", service.field, service.name, service.field, service.name)
@@ -261,6 +261,12 @@ import (
 	for index := range services {
 		service := &services[index]
 		fmt.Fprintf(&source, "\tif services.%s != nil { services.%s = services.%s.With%sPolicy(policies[%q]) }\n", service.field, service.field, service.field, service.name, service.key)
+	}
+	source.WriteString("\treturn services\n}\n")
+	source.WriteString("\n// WithTransient returns service handles that use the feature's retry rule.\nfunc (services Services) WithTransient(transient Transient) Services {\n\tservices.transient = transient\n")
+	for index := range services {
+		service := &services[index]
+		fmt.Fprintf(&source, "\tif services.%s != nil { copy := *services.%s; copy.transient = transient; services.%s = &copy }\n", service.field, service.field, service.field)
 	}
 	source.WriteString("\treturn services\n}\n")
 	for index := range services {
@@ -274,14 +280,14 @@ import (
 			clientDeclaration = "*" + clientDeclaration
 		}
 		if service.protocol == "grpc" {
-			fmt.Fprintf(&source, "\n// %s calls the %s service with its gRPC client.\ntype %s struct { client %s; connection *grpc.ClientConn; credentials *grpcServiceCredentials; breakers *breakerSet; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, clientDeclaration)
+			fmt.Fprintf(&source, "\n// %s calls the %s service with its gRPC client.\ntype %s struct { client %s; connection *grpc.ClientConn; credentials *grpcServiceCredentials; breakers *breakerSet; breaker *Breaker; policy Policy; transient Transient }\n", service.name, service.name, service.name, clientDeclaration)
 		} else {
-			fmt.Fprintf(&source, "\n// %s calls the %s service with its client.\ntype %s struct { client %s; breakers *breakerSet; breaker *Breaker; policy Policy }\n", service.name, service.name, service.name, clientDeclaration)
+			fmt.Fprintf(&source, "\n// %s calls the %s service with its client.\ntype %s struct { client %s; breakers *breakerSet; breaker *Breaker; policy Policy; transient Transient }\n", service.name, service.name, service.name, clientDeclaration)
 		}
 		parameters, authSetup := "", ""
 		if service.config.Auth.Audience != "" {
 			parameters = ", credentials ...platform.Credentials"
-			authSetup = fmt.Sprintf("if len(credentials) == 0 || credentials[0] == nil { return nil, errors.New(%q) }; serviceHTTPClient := ServiceHTTPClientForCredentials(credentials[0], %q);\n\t", service.key+" requires credentials", service.config.Auth.Audience)
+			authSetup = fmt.Sprintf("if len(credentials) == 0 || credentials[0] == nil { return nil, errors.New(%q) }; serviceHTTPClient := newAuthenticatedHTTPClient(credentials[0], %q);\n\t", service.key+" requires credentials", service.config.Auth.Audience)
 		}
 		switch service.protocol {
 		case "grpc":
@@ -290,7 +296,7 @@ import (
 			source.WriteString("\tif credentialSource == nil { return nil, errors.New(\"service requires credentials\") }\n\tif tlsConfig == nil { tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12} } else { tlsConfig = tlsConfig.Clone(); if tlsConfig.MinVersion == 0 { tlsConfig.MinVersion = tls.VersionTLS12 } }\n\toptions := append([]grpc.DialOption(nil), dialOptions...)\n\toptions = append(options, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithUnaryInterceptor(GRPCTraceUnaryClientInterceptor))\n\tconnection, err := grpc.NewClient(serverURL, options...)\n\tif err != nil { return nil, err }\n")
 			fmt.Fprintf(&source, "\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\tbreakers := newBreakerSet()\n\treturn &%s{client: %s.New%sClient(connection), connection: connection, credentials: newGRPCServiceCredentials(credentialSource, %q), breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil\n}\n\n// Close closes the connection to %s.\nfunc (handle *%s) Close() error { return handle.connection.Close() }\n", service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name, service.clientPkg.Name, service.name, service.config.Auth.Audience, service.name, service.name)
 		case "go":
-			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string) (*%s, error) {\n\thttpClient, err := platform.NewServiceHTTPClient(serverURL)\n\tif err != nil { return nil, err }\n\tclient, err := %s.NewClient(httpClient)\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\tbreakers := newBreakerSet()\n\treturn &%s{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil\n}\n", service.name, service.name, service.name, service.name, service.clientPkg.Name, service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string) (*%s, error) {\n\thttpClient, err := newServiceHTTPClient(serverURL)\n\tif err != nil { return nil, err }\n\tclient, err := %s.NewClient(httpClient)\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\tbreakers := newBreakerSet()\n\treturn &%s{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil\n}\n", service.name, service.name, service.name, service.name, service.clientPkg.Name, service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
 		default:
 			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n\tif err != nil { return nil, err }\n\tpolicy := Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\tbreakers := newBreakerSet()\n\treturn &%s{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil\n}\n", service.name, service.name, service.name, parameters, service.name, authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience), service.key, max(service.config.Calls.Attempts, 1), durationLiteral(service.config.Calls.Base), durationLiteral(service.config.Calls.Max), durationLiteral(service.config.Calls.Timeout), max(service.config.Calls.Failures, 1), durationLiteral(service.config.Calls.Cooldown), service.name)
 		}
@@ -310,7 +316,7 @@ func serviceHTTPClient(audience string) string {
 	if audience != "" {
 		return "serviceHTTPClient"
 	}
-	return "ServiceHTTPClient()"
+	return "newOutsideHTTPClient()"
 }
 
 func writeServiceMethods(source *strings.Builder, service *servicePackage) error {
@@ -378,7 +384,7 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			fmt.Fprintf(source, "\n// %s calls %s.%s with the client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunService(ctx, handle.policy, handle.breaker, %t, func(executionContext context.Context) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "))
 		}
 		writeResultMappings(source, service, resultType)
-		source.WriteString("\t\treturn result, nil\n\t})\n}\n")
+		source.WriteString("\t\treturn result, nil\n\t}, handle.transient)\n}\n")
 	}
 	for _, operation := range service.config.Repeatable {
 		if !known[operation] {

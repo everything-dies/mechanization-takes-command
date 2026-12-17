@@ -71,9 +71,25 @@ func (runtime *Runtime) Breaker(dependency string, failures int, cooldown time.D
 
 func (runtime *Runtime) serviceContext(ctx context.Context) context.Context {
 	if deadline, bounded := sagaDeadline(ctx); bounded {
-		ctx = context.WithValue(ctx, deadlineContext{}, time.Now().Add(deadline.Sub(runtime.Deps.Clock.Now())))
+		wallDeadline := time.Now().Add(deadline.Sub(runtime.Deps.Clock.Now()))
+		if original, mapped := ctx.Value(serviceDeadlineContext{}).(serviceDeadline); mapped {
+			wallDeadline = original.wall
+			if candidate := time.Now().Add(original.clock.Sub(runtime.Deps.Clock.Now())); candidate.Before(wallDeadline) {
+				wallDeadline = candidate
+			}
+		} else {
+			ctx = context.WithValue(ctx, serviceDeadlineContext{}, serviceDeadline{wall: wallDeadline, clock: deadline})
+		}
+		ctx = context.WithValue(ctx, deadlineContext{}, wallDeadline)
 	}
 	return ctx
+}
+
+type serviceDeadlineContext struct{}
+
+type serviceDeadline struct {
+	wall  time.Time
+	clock time.Time
 }
 
 // Open reports whether the breaker is open now.
@@ -122,13 +138,25 @@ func mergePolicy(defaultPolicy Policy, override Policy) Policy {
 	return defaultPolicy
 }
 
-// ServiceHTTPClient creates a transport that forwards trace ids and leaves retries to the handle.
-func ServiceHTTPClient(sources ...oauth2.TokenSource) *http.Client {
+func newOutsideHTTPClient(sources ...oauth2.TokenSource) *http.Client {
 	transport := platform.ServiceHTTPTransport()
 	if len(sources) != 0 && sources[0] != nil {
 		transport = &oauth2.Transport{Source: sources[0], Base: transport}
 	}
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: serviceCheckRedirect}
+}
+
+func serviceCheckRedirect(request *http.Request, via []*http.Request) error {
+	if request.Context().Value(repeatableCallKey{}) != true && (request.Response.StatusCode == http.StatusTemporaryRedirect || request.Response.StatusCode == http.StatusPermanentRedirect) {
+		return http.ErrUseLastResponse
+	}
+	if len(via) > 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if len(via) != 0 && !sameOrigin(via[0].URL, request.URL) {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 type serviceAuthTransport struct {
@@ -178,22 +206,10 @@ func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.R
 	return call(source)
 }
 
-// ServiceHTTPClientForCredentials attaches audience credentials and retries once after a 401.
-func ServiceHTTPClientForCredentials(credentials platform.Credentials, audience string) *http.Client {
+func newAuthenticatedHTTPClient(credentials platform.Credentials, audience string) *http.Client {
 	base := platform.ServiceHTTPTransport()
 	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: &authTokenSource{source: credentials.For(audience)}}
-	return &http.Client{Transport: transport, CheckRedirect: func(request *http.Request, via []*http.Request) error {
-		if request.Context().Value(repeatableCallKey{}) != true && (request.Response.StatusCode == http.StatusTemporaryRedirect || request.Response.StatusCode == http.StatusPermanentRedirect) {
-			return http.ErrUseLastResponse
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		if len(via) != 0 && !sameOrigin(via[0].URL, request.URL) {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
+	return &http.Client{Transport: transport, CheckRedirect: serviceCheckRedirect}
 }
 
 func sameOrigin(first, second *url.URL) bool {
@@ -282,7 +298,7 @@ func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, rep
 	if errors.Is(context.Cause(executionContext), errDeadline) {
 		return zero, errDeadline
 	}
-	if bounded && !time.Now().Before(deadline) {
+	if bounded && err != nil && !time.Now().Before(deadline) {
 		return zero, errDeadline
 	}
 	return result, MapServiceError(err)

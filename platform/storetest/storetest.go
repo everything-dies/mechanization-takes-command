@@ -71,6 +71,19 @@ func New(test *testing.T, setup ...string) *pgxpool.Pool {
 	return open(test, config)
 }
 
+// Admin returns a privileged connection to the same cloned database as pool.
+func Admin(test *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
+	test.Helper()
+	server, err := startServer()
+	if err != nil {
+		test.Fatalf("start PostgreSQL fixture: %v", err)
+	}
+	config := server.admin.Config()
+	config.ConnConfig.Database = pool.Config().ConnConfig.Database
+	config.MaxConns = 4
+	return open(test, config)
+}
+
 // Run runs a test binary and cleans up its template, login and optional container.
 // Call it from TestMain in a package that uses New.
 func Run(tests *testing.M) {

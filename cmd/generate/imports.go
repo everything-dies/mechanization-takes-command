@@ -55,6 +55,9 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err := checkContractImports(filename, file.Imports); err != nil {
 				return err
 			}
+			if err := checkDirectServiceClient(filename, file); err != nil {
+				return err
+			}
 			if err := checkRuntimeClock(positions, file); err != nil {
 				return err
 			}
@@ -66,6 +69,46 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func checkDirectServiceClient(filename string, file *ast.File) error {
+	clients := map[string]bool{}
+	for _, imported := range file.Imports {
+		importPath, err := strconv.Unquote(imported.Path.Value)
+		if err != nil {
+			return err
+		}
+		local, ok := strings.CutPrefix(importPath, serviceContractsModule+"/")
+		if !ok || !strings.HasPrefix(local, "services/") || path.Base(local) != "client" {
+			continue
+		}
+		if imported.Name != nil && imported.Name.Name == "." {
+			return fmt.Errorf("%s: dot imports of outside service clients are not allowed", filename)
+		}
+		alias := path.Base(path.Dir(local))
+		if imported.Name != nil {
+			alias = imported.Name.Name
+		}
+		clients[alias] = true
+	}
+	var direct *ast.CallExpr
+	for node := range ast.Preorder(file) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if ok && selector.Sel.Name == "NewClient" {
+			if packageName, ok := selector.X.(*ast.Ident); ok && clients[packageName.Name] {
+				direct = call
+				break
+			}
+		}
+	}
+	if direct != nil {
+		return fmt.Errorf("%s: constructing an outside service client directly is not allowed; use its generated factory handle", filename)
 	}
 	return nil
 }

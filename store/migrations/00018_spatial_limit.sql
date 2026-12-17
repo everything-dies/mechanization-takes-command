@@ -11,6 +11,8 @@ CREATE TABLE public.service_settings (
 INSERT INTO public.service_settings (id, value) VALUES ('zones_per_city_limit', 500);
 GRANT SELECT ON public.service_settings TO service_contracts_app;
 
+LOCK TABLE public.zones IN SHARE ROW EXCLUSIVE MODE;
+
 -- +goose StatementBegin
 DO $$
 DECLARE

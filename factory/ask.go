@@ -21,6 +21,7 @@ type AskEndpoint[I, O any] struct {
 	Environments []platform.Environment
 	RegionSwitch bool
 	Policies     map[string]Policy
+	Transient    Transient
 	Bind         func(*I, *http.Request) error
 	Validate     func(I) error
 	Restrict     func(Flags, I) error
@@ -42,7 +43,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusOK
 	}
-	services := runtime.Services.WithPolicies(endpoint.Policies)
+	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	var limiter *Limiter
 	if endpoint.Allowance != nil {

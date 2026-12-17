@@ -28,6 +28,13 @@ type TickDecision struct {
 	Outcome  string
 }
 
+// ScheduleTicks is the durable logical tick total for one job and region.
+type ScheduleTicks struct {
+	Region string
+	Job    string
+	Total  int64
+}
+
 // ScheduleStore coordinates occurrences and checks their fences against the database clock.
 type ScheduleStore interface {
 	// Decide records an occurrence and acquires its lease if eligible. The maximum hold cannot renew.
@@ -37,6 +44,8 @@ type ScheduleStore interface {
 	Check(ctx context.Context, tx Tx, lease Lease) error
 	// Finish releases a current lease while preserving its occurrence and minimum hold.
 	Finish(ctx context.Context, lease Lease, outcome string) error
+	// Ticks reads durable totals aggregated across tenant scopes.
+	Ticks(ctx context.Context, region string) ([]ScheduleTicks, error)
 }
 
 // Occurrences computes the next scheduled instant after a given time.

@@ -26,6 +26,8 @@ var (
 	ErrRetryTransaction = fmt.Errorf("%w: retry the transaction", ErrConflict)
 	// ErrNotFound: no row with that key.
 	ErrNotFound = errors.New("not found")
+	// ErrLeaseLost reports an expired or superseded scheduled invocation.
+	ErrLeaseLost = errors.New("schedule lease lost")
 	// ErrUnauthenticated reports invalid or missing authentication.
 	ErrUnauthenticated = errors.New("unauthenticated")
 	// ErrMalformedPush reports an invalid push envelope.

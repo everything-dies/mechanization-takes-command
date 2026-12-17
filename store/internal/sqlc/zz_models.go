@@ -68,6 +68,24 @@ type ReplaceGuard struct {
 	Scope []string `db:"scope"`
 }
 
+type ScheduleStateRow struct {
+	Region          string             `db:"region"`
+	Tenant          string             `db:"tenant"`
+	ID              string             `db:"id"`
+	Version         int64              `db:"version"`
+	TenantScope     string             `db:"tenant_scope"`
+	JobName         string             `db:"job_name"`
+	LastScheduledAt pgtype.Timestamptz `db:"last_scheduled_at"`
+	OwnerToken      int64              `db:"owner_token"`
+	AcquiredAt      pgtype.Timestamptz `db:"acquired_at"`
+	MinUntil        pgtype.Timestamptz `db:"min_until"`
+	LockedUntil     pgtype.Timestamptz `db:"locked_until"`
+	LastOutcome     string             `db:"last_outcome"`
+	TicksTotal      int64              `db:"ticks_total"`
+	StartedTotal    int64              `db:"started_total"`
+	BusyTotal       int64              `db:"busy_total"`
+}
+
 type ServiceSetting struct {
 	ID      string `db:"id"`
 	Version int64  `db:"version"`

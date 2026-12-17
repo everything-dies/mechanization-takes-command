@@ -19,6 +19,7 @@ sql:
               type: Area
         rename:
           daily_coverage: DailyCoverageRow
+          schedule_state: ScheduleStateRow
       json:
         out: tables
         filename: zz_catalog.json

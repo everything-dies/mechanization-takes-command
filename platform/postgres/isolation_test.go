@@ -88,6 +88,33 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"daily_coverage", "id, facility_id, tariff_id, day", "$2, $2, $2, '2026-01-01'", "id", "version"},
 		{"documents", "name, key, doc", "'fixture', $2, '{}'", "name, key", "version"},
 		{"outbox_messages", "id, topic, trace_id, attempt", "$2, 'fixture', 'trace', 0", "id", "attempt"},
+		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
+	}
+	rows, err := pool.Query(ctx, `SELECT DISTINCT relation.relname
+		FROM pg_class AS relation
+		JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
+		JOIN pg_attribute AS attribute ON attribute.attrelid = relation.oid
+		WHERE namespace.nspname = 'public' AND relation.relkind IN ('r', 'p')
+		  AND attribute.attname = 'tenant' AND NOT attribute.attisdropped
+		ORDER BY relation.relname`)
+	if err != nil {
+		test.Fatal(err)
+	}
+	tenantTables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		test.Fatal(err)
+	}
+	fixtureNames := make([]string, 0, len(fixtures))
+	fixtureByName := make(map[string]struct {
+		table, columns, values, key, counter string
+	}, len(fixtures))
+	for _, fixture := range fixtures {
+		fixtureNames = append(fixtureNames, fixture.table)
+		fixtureByName[fixture.table] = fixture
+	}
+	slices.Sort(fixtureNames)
+	if !slices.Equal(tenantTables, fixtureNames) {
+		test.Fatalf("tenant table fixtures = %v, catalog tables = %v", fixtureNames, tenantTables)
 	}
 	for _, city := range []string{"lisbon", "porto"} {
 		err := inTenant(ctx, pool, city, func(transaction pgx.Tx) error {
@@ -103,7 +130,8 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 			test.Fatal(err)
 		}
 	}
-	for _, fixture := range fixtures {
+	for _, tableName := range tenantTables {
+		fixture := fixtureByName[tableName]
 		test.Run(fixture.table, func(test *testing.T) {
 			table := "public." + fixture.table
 			insert := "INSERT INTO " + table + " (tenant, " + fixture.columns + ") VALUES ($1, " + fixture.values + ")"

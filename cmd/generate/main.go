@@ -113,6 +113,9 @@ type Feature struct {
 	Scope            string            `json:"scope"`
 	Task             string            `json:"task"`
 	Lock             *ScheduleLock     `json:"lock"`
+	Source           *SweepSource      `json:"source"`
+	PageSize         int               `json:"pageSize"`
+	Age              string            `json:"age"`
 
 	name string // the folder
 }
@@ -164,6 +167,10 @@ type SagaStep struct {
 type ScheduleLock struct {
 	Min string `json:"min"`
 	Max string `json:"max"`
+}
+
+type SweepSource struct {
+	Table string `json:"table"`
 }
 
 var (
@@ -291,8 +298,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		if feature.Scope != "tenant" && feature.Scope != "region" {
 			add("scope must be tenant or region")
 		}
-		if feature.Task != "run" && feature.Task != "ensure" {
-			add("task must be run or ensure")
+		if feature.Task != "run" && feature.Task != "ensure" && feature.Task != "sweep" {
+			add("task must be run, ensure or sweep")
 		}
 		switch feature.Trigger {
 		case "cron":
@@ -310,6 +317,17 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			if feature.Task != "run" && feature.Task != "ensure" {
 				add("a startup trigger supports run or ensure")
 			}
+		}
+		if feature.Task == "sweep" {
+			if feature.Trigger == "startup" || feature.Source == nil || feature.Source.Table == "" || feature.PageSize <= 0 {
+				add("a sweep needs a recurring trigger, source table and positive pageSize")
+			}
+			for _, problem := range feature.sweepProblems(fields, sharedTables) {
+				add("%s", problem)
+			}
+		} else if feature.Source != nil || feature.PageSize != 0 || feature.Age != "" ||
+			slices.Contains(fields, "source") || slices.Contains(fields, "pageSize") || slices.Contains(fields, "age") {
+			add("source, pageSize and age only apply to task sweep")
 		}
 		if feature.Task == "ensure" && feature.Trigger != "startup" {
 			add("ensure is only supported by a startup trigger")
@@ -769,6 +787,10 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, listError))
 			continue
 		}
+		if sweepError := feature.checkSweepSource(root); sweepError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, sweepError))
+			continue
+		}
 		for _, flag := range feature.Flags {
 			if _, ok := registry[flag]; !ok {
 				failures = append(failures, fmt.Sprintf("%s: unknown flag %q", path, flag))
@@ -819,6 +841,9 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 		if found.types[each.name] == nil {
 			problems = append(problems, fmt.Sprintf("type %s is missing. %s", each.name, each.doc))
 		}
+	}
+	if problem := feature.checkSweepItem(found.types["Item"]); problem != "" {
+		problems = append(problems, problem)
 	}
 	present := map[string]bool{}
 	known := make(map[string]bool, len(contracts))
@@ -994,7 +1019,8 @@ func common(feature *Feature) string {
 func wiring(pkg string, feature *Feature, present map[string]bool, bounds []bound) string {
 	var body, settings string
 	if feature.Kind == "schedule" {
-		code := "// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error { return nil }\n\n" +
+		code := "// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n" +
+			feature.scheduleWiring(present) + "}\n\n" +
 			"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 		return header + "package " + pkg + "\n\n" + imports(code) + code
 	}
@@ -1138,6 +1164,11 @@ func stub(pkg string, feature *Feature, kinds []kind, contracts []contract) stri
 		if each.name == "Row" {
 			_, model := tableNames(feature.List.Row)
 			code = fmt.Appendf(code, "// %s\ntype Row = tables.%s\n\n", each.doc, model)
+			continue
+		}
+		if each.name == "Item" {
+			_, model := tableNames(feature.Source.name())
+			code = fmt.Appendf(code, "// %s\ntype Item = tables.%s\n\n", each.doc, model)
 			continue
 		}
 		code = fmt.Appendf(code, "// %s\ntype %s struct{}\n\n", each.doc, each.name)

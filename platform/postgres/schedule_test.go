@@ -222,6 +222,35 @@ func TestRegionalScheduleScopeIsReserved(test *testing.T) {
 	expectSQLState(test, err, "23514")
 }
 
+func TestRegionalScheduleFence(test *testing.T) {
+	pool := storetest.New(test)
+	schedules := postgres.NewScheduleStore(pool)
+	key := platform.ScheduleKey{Region: "west", Name: "regional-summary"}
+	at := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Second)
+	owner, err := schedules.Decide(test.Context(), key, at, 0, time.Minute)
+	if err != nil || !owner.Acquired {
+		test.Fatalf("regional lease = %+v, %v", owner, err)
+	}
+	busy, err := schedules.Decide(test.Context(), key, at.Add(time.Second), 0, time.Minute)
+	if err != nil || busy.Outcome != "busy" {
+		test.Fatalf("contending occurrence = %+v, %v", busy, err)
+	}
+	err = postgres.New(pool).Transaction(test.Context(), platform.TxOptions{Tenant: platform.RegionalTenant}, func(tx platform.Tx) error {
+		return schedules.Check(test.Context(), tx, owner.Lease)
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := schedules.Finish(test.Context(), owner.Lease, "success"); err != nil {
+		test.Fatal(err)
+	}
+	var outcome string
+	if err := storetest.Admin(test, pool).QueryRow(test.Context(), `SELECT last_outcome FROM public.schedule_state
+		WHERE region = $1 AND tenant_scope = '' AND job_name = $2`, key.Region, key.Name).Scan(&outcome); err != nil || outcome != "success" {
+		test.Fatalf("regional outcome = %q, %v", outcome, err)
+	}
+}
+
 // TestTickMetricCountsEmptyWorkOnce covers duplicate, busy, failure, crash and restart accounting.
 func TestTickMetricCountsEmptyWorkOnce(test *testing.T) {
 	pool := storetest.New(test)

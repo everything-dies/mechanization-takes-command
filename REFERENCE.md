@@ -168,6 +168,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
 | `Tick` | schedule | the invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff |
+| `Item` | schedule sweep | one candidate's current row |
 
 **Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
 
@@ -843,6 +844,7 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 {"kind":"schedule","trigger":"cron","cron":"refresh-tariff-summary","scope":"tenant","task":"run","lock":{"min":"10s","max":"4m"},"deadline":"3m"}
 {"kind":"schedule","trigger":"interval","interval":"flow-poll","scope":"region","task":"run","lock":{"min":"0s","max":"30s"},"deadline":"10s"}
 {"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}
+{"kind":"schedule","trigger":"cron","cron":"review-tariffs","scope":"tenant","task":"sweep","source":{"table":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}
 ```
 
 | Field | Meaning |
@@ -851,11 +853,15 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 | `cron` | The deployment cron entry name for a cron trigger. |
 | `interval` | The deployment interval entry name for an interval trigger. |
 | `scope` | `tenant` runs once for each city; `region` runs once for the region. |
-| `task` | `run` for scoped work or `ensure` for an idempotent startup definition. |
+| `task` | `run`, `ensure` or `sweep`. `ensure` is startup only; `sweep` is recurring only. |
+| `source` | The table scanned by a sweep. |
+| `pageSize` | The number of candidates per sweep page, from 1 through 1,000. |
+| `source.table` | The city table read by the sweep. |
+| `age` | An optional positive sweep duration. Subtract it from the lease acquisition time to get `Tick.Cutoff`. |
 | `lock` | Lease bounds for a recurring trigger. Startup tasks have no lock. |
 | `lock.min` | The minimum time a recurring occurrence remains held. |
 | `lock.max` | The maximum lease lifetime; it cannot be renewed. |
-| `deadline` | The positive time limit for a startup task. |
+| `deadline` | The positive time limit for one scoped invocation. |
 | `calls` | The existing retry and breaker policies for outside services. |
 | `flags` | The feature flags read by this task. |
 | `shared` | Shared tables the task writes. |
@@ -870,6 +876,14 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 ```go
 func Run(ctx context.Context, env factory.Env, tick factory.Tick) error
 func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error
+func Select(tick factory.Tick) store.Filter[Item]
+func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error
 ```
 
+A sweep aliases the source row as `Item`, for example `type Item = tables.Tariff`. It evaluates `Select` once per invocation. It reads a page of matching keys in a short read transaction, then rereads each candidate under a row lock using the same predicate. Each item commits independently after the lease check. A failed item rolls back its changes and outbox writes.
+
+The continuation key lives in `schedule_state` for each job and city. The dispatcher saves progress under the current lease and wraps at the end of the range. Failed items and rows inserted before the cursor are eligible on the next pass.
+
 `factory.Tick` carries the region, optional tenant, scheduled time, start time and stable key. The fixed-interval occurrence is `t.Truncate(interval).UTC()`. A late dispatcher coalesces missed intervals to the latest due occurrence.
+
+`schedule_ticks_total` reports one value per job and region. Tenant tick counts are summed within their region. Each replica exposes the same durable total, so scrape one replica or take the maximum across replicas.

@@ -25,6 +25,9 @@ type TxOptions struct {
 // EveryTenant is the reserved scope for a read-only transaction across the region.
 const EveryTenant = "*"
 
+// RegionalTenant is the reserved storage scope for regional framework work.
+const RegionalTenant = "\x1fregional"
+
 // Isolation is the transaction isolation level.
 type Isolation string
 

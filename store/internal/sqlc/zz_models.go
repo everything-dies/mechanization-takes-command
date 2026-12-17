@@ -84,6 +84,7 @@ type ScheduleStateRow struct {
 	TicksTotal      int64              `db:"ticks_total"`
 	StartedTotal    int64              `db:"started_total"`
 	BusyTotal       int64              `db:"busy_total"`
+	SweepAfter      pgtype.Text        `db:"sweep_after"`
 }
 
 type ServiceSetting struct {

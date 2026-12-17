@@ -23,10 +23,11 @@ type Service struct {
 	// Stop closes background admission and waits for accepted work within the context.
 	Stop func(context.Context) error
 
-	mux      *http.ServeMux
-	workers  []serviceWorkers
-	features []featureMount
-	hasFlags bool
+	mux       *http.ServeMux
+	workers   []serviceWorkers
+	features  []featureMount
+	hasFlags  bool
+	schedules []ScheduleTask
 }
 
 type serviceWorkers interface {
@@ -103,6 +104,22 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		if err != nil {
 			return err
 		}
+		enabledSchedules, err := resolveSchedules(deps, service.schedules)
+		if err != nil {
+			return err
+		}
+		if len(enabledSchedules) != 0 && deps.Store != nil {
+			pending, migrationError := deps.Store.Pending(startContext)
+			if migrationError != nil {
+				return fmt.Errorf("check migrations before schedules: %w", migrationError)
+			}
+			if len(pending) != 0 {
+				return fmt.Errorf("schedules require applied migrations: %v", pending)
+			}
+		}
+		for _, task := range enabledSchedules {
+			active.hasFlags = active.hasFlags || len(task.Flags) > 0
+		}
 		if active.hasFlags {
 			if runtime.Deps.Flags == nil {
 				if deps.Files == nil {
@@ -119,6 +136,9 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			}
 		}
 		if err := runtime.Recover(startContext); err != nil {
+			return err
+		}
+		if err := runStartupTasks(startContext, deps, runtime, enabledSchedules); err != nil {
 			return err
 		}
 		if err := startContext.Err(); err != nil {
@@ -139,6 +159,11 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			return err
 		}
 		service.workers = append(service.workers, active.workers...)
+		for _, task := range enabledSchedules {
+			if task.Trigger != "startup" {
+				service.workers = append(service.workers, newScheduleWorker(runtime, task))
+			}
+		}
 		for _, workers := range service.workers {
 			workers.start()
 		}

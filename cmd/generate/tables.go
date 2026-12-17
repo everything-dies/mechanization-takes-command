@@ -197,6 +197,10 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if err := checkTable(table, schema[name], tenant); err != nil {
 				return nil, fmt.Errorf("table %s: %w", name, err)
 			}
+			// Only the schedule adapter can change lease and continuation state.
+			if name == "schedule_state" {
+				continue
+			}
 			handle, model := tableNames(name)
 			fields, err := modelColumns(modelFile, model, modelImports, imports)
 			if err != nil {

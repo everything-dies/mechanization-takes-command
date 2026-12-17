@@ -19,6 +19,7 @@ type Lease struct {
 	Token       int64
 	AcquiredAt  time.Time
 	Until       time.Time
+	SweepAfter  *string
 }
 
 // TickDecision is the persisted outcome for an occurrence: acquired, duplicate, busy or early.
@@ -44,9 +45,14 @@ type ScheduleStore interface {
 	Check(ctx context.Context, tx Tx, lease Lease) error
 	// Finish releases a current lease while preserving its occurrence and minimum hold.
 	Finish(ctx context.Context, lease Lease, outcome string) error
+	// SaveSweepCursor commits the next starting point under the current lease. Nil wraps to the beginning.
+	SaveSweepCursor(ctx context.Context, lease Lease, after *string) error
 	// Ticks reads durable totals aggregated across tenant scopes.
 	Ticks(ctx context.Context, region string) ([]ScheduleTicks, error)
 }
+
+// MaxSweepPageSize bounds the number of keys read per sweep page.
+const MaxSweepPageSize = 1000
 
 // Occurrences computes the next scheduled instant after a given time.
 type Occurrences interface {

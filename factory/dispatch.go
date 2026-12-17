@@ -1,0 +1,120 @@
+package factory
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+)
+
+type scheduleLeaseKey struct{}
+
+type scheduleWorker struct {
+	runtime *Runtime
+	task    ScheduleTask
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+func newScheduleWorker(runtime *Runtime, task ScheduleTask) *scheduleWorker {
+	return &scheduleWorker{runtime: runtime, task: task, done: make(chan struct{})}
+}
+
+func (worker *scheduleWorker) start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	worker.cancel = cancel
+	go worker.run(ctx)
+}
+
+func (worker *scheduleWorker) close() { worker.cancel() }
+func (worker *scheduleWorker) wait()  { <-worker.done }
+
+func (worker *scheduleWorker) run(ctx context.Context) {
+	defer close(worker.done)
+	clock := worker.runtime.Deps.Clock
+	for ctx.Err() == nil {
+		now := clock.Now()
+		if occurrence, err := worker.task.latest(now); err == nil {
+			worker.dispatch(ctx, occurrence)
+		} else {
+			worker.logFailure(ctx, "", "occurrence")
+		}
+		next, err := worker.task.next(now)
+		wait := next.Sub(clock.Now())
+		if err != nil || !next.After(now) {
+			wait = time.Second
+		}
+		if wait > 0 && clock.Sleep(ctx, wait) != nil {
+			return
+		}
+	}
+}
+
+func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time) {
+	deps, task := worker.runtime.Deps, worker.task
+	tenants, err := scheduledTenants(ctx, deps, task.Scope)
+	if err != nil {
+		worker.logFailure(ctx, "", "city enumeration")
+		return
+	}
+	for _, tenant := range tenants {
+		if ctx.Err() != nil {
+			return
+		}
+		key := platform.ScheduleKey{Region: deps.Region, Tenant: tenant, Name: task.Name}
+		decision, err := deps.Schedules.Decide(ctx, key, occurrence, task.MinHold, task.MaxHold)
+		if err != nil {
+			worker.logFailure(ctx, tenant, "lease decision")
+			continue
+		}
+		if decision.Acquired {
+			worker.invoke(ctx, decision.Lease)
+		}
+	}
+}
+
+func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) {
+	task := worker.task
+	tick := Tick{Region: lease.Key.Region, Tenant: lease.Key.Tenant, ScheduledAt: lease.ScheduledAt.UTC(), StartedAt: lease.AcquiredAt.UTC(),
+		Key: fmt.Sprintf("%s/%s/%s/%s", task.Name, lease.Key.Region, lease.Key.Tenant, lease.ScheduledAt.UTC().Format(time.RFC3339Nano))}
+	if task.age > 0 {
+		tick.Cutoff = tick.StartedAt.Add(-task.age)
+	}
+	trace := platform.WithTrace(ctx, NewID())
+	invocation, cancel := context.WithTimeout(trace, task.Deadline)
+	defer cancel()
+	invocation = (featureScope{regional: task.Scope == "region", shared: task.Shared}).context(invocation)
+	env := Env{Caller: platform.Identity{Tenant: tick.Tenant}, Flags: worker.runtime.flags(invocation, tick.Tenant, task.Flags),
+		Services: scheduleServices(worker.runtime, task)}
+	var err error
+	worked := true
+	if task.sweep != nil {
+		worked, err = task.sweep(invocation, trace, env, tick, lease)
+	} else {
+		fenced := context.WithValue(invocation, scheduleLeaseKey{}, lease)
+		err = worker.runtime.transaction(fenced, tick.Tenant, func(tx *traced) error {
+			env.Tx = tx
+			return task.Run(fenced, env, tick)
+		})
+	}
+	outcome := "success"
+	switch {
+	case err != nil:
+		outcome = "failed"
+		worker.logFailure(trace, tick.Tenant, "run")
+	case !worked:
+		outcome = "empty"
+	}
+	finish, release := context.WithTimeout(context.WithoutCancel(trace), 5*time.Second)
+	defer release()
+	if err := worker.runtime.Deps.Schedules.Finish(finish, lease, outcome); err != nil {
+		worker.logFailure(trace, tick.Tenant, "lease release")
+	}
+}
+
+func (worker *scheduleWorker) logFailure(ctx context.Context, tenant, reason string) {
+	if logger := worker.runtime.Deps.Logger; logger != nil {
+		logger.Log(ctx, "schedule.failed", map[string]any{"job": worker.task.Name, "tenant": tenant, "reason": reason})
+	}
+}

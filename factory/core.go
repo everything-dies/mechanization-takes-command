@@ -74,6 +74,14 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
 			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
 			err := work(tx)
+			if err == nil {
+				if lease, ok := ctx.Value(scheduleLeaseKey{}).(platform.Lease); ok {
+					err = ctx.Err()
+					if err == nil {
+						err = runtime.Deps.Schedules.Check(ctx, raw, lease)
+					}
+				}
+			}
 			tx.publishMutex.Lock()
 			defer tx.publishMutex.Unlock()
 			if tx.firstPublishError != nil {

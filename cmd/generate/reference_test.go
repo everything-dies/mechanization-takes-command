@@ -39,7 +39,7 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock"} {
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}
@@ -67,6 +67,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "schedule", Trigger: "cron", Cron: "refresh-tariff-summary", Scope: "tenant", Task: "run", Deadline: "3m", Lock: &ScheduleLock{Min: "10s", Max: "4m"}},
 	{Kind: "schedule", Trigger: "startup", Scope: "tenant", Task: "run", Deadline: "2m"},
 	{Kind: "schedule", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: "2m"},
+	{Kind: "schedule", Trigger: "cron", Cron: "review-tariffs", Scope: "tenant", Task: "sweep", Age: "24h", Deadline: "45s", Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Table: "tariffs"}, PageSize: 100},
 }
 
 func TestScheduleVocabulary(test *testing.T) {
@@ -127,6 +128,12 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `task` |", "field task"},
 		{"| `lock.min` |", "field lock.min"},
 		{"| `lock.max` |", "field lock.max"},
+		{"| `source.table` |", "field source.table"},
+		{"| `pageSize` |", "field pageSize"},
+		{"| `age` |", "field age"},
+		{"| `Item` |", "type Item"},
+		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
+		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
 		{"func Run(ctx context.Context, env factory.Env, tick factory.Tick) error", "signature func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
 		{"func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error", "signature func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
 	} {

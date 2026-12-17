@@ -24,20 +24,19 @@ var _ platform.ScheduleStore = (*ScheduleStore)(nil)
 func NewScheduleStore(pool *pgxpool.Pool) *ScheduleStore { return &ScheduleStore{pool: pool} }
 
 func validScheduleKey(key platform.ScheduleKey) bool {
-	return key.Region != "" && key.Tenant != platform.EveryTenant && key.Tenant != regionalScheduleTenant && key.Name != ""
+	return key.Region != "" && key.Tenant != platform.EveryTenant && key.Tenant != regionalScheduleTenant &&
+		key.Tenant != platform.RegionalTenant && key.Name != ""
 }
 
-func scheduleTenant(key platform.ScheduleKey) (string, string) {
-	tenant, scope := key.Tenant, "tenant"
-	if tenant == "" {
-		tenant, scope = regionalScheduleTenant, "regional"
+func scheduleTenant(key platform.ScheduleKey) string {
+	if key.Tenant == "" {
+		return platform.RegionalTenant
 	}
-	return tenant, scope
+	return key.Tenant
 }
 
 func setScheduleScope(ctx context.Context, tx pgx.Tx, key platform.ScheduleKey) error {
-	tenant, scope := scheduleTenant(key)
-	_, err := tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true), set_config('app.schedule_scope', $2, true)", tenant, scope)
+	_, err := tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", scheduleTenant(key))
 	return err
 }
 
@@ -52,18 +51,18 @@ func (store *ScheduleStore) Decide(ctx context.Context, key platform.ScheduleKey
 		if err := setScheduleScope(ctx, tx, key); err != nil {
 			return err
 		}
-		tenant, _ := scheduleTenant(key)
 		if _, err := tx.Exec(ctx, `INSERT INTO public.schedule_state (tenant, id, region, tenant_scope, job_name)
 			VALUES ($1, jsonb_build_array($2::text, $3::text, $4::text)::text, $2, $3, $4) ON CONFLICT DO NOTHING`,
-			tenant, key.Region, key.Tenant, key.Name); err != nil {
+			scheduleTenant(key), key.Region, key.Tenant, key.Name); err != nil {
 			return err
 		}
 		var watermark *time.Time
 		var token int64
-		var acquiredAt, minUntil, lockedUntil *time.Time
-		if err := tx.QueryRow(ctx, `SELECT last_scheduled_at, owner_token, acquired_at, min_until, locked_until
+		var lockedUntil *time.Time
+		var sweepAfter *string
+		if err := tx.QueryRow(ctx, `SELECT last_scheduled_at, owner_token, locked_until, sweep_after
 			FROM public.schedule_state WHERE region = $1 AND tenant_scope = $2 AND job_name = $3 FOR UPDATE`,
-			key.Region, key.Tenant, key.Name).Scan(&watermark, &token, &acquiredAt, &minUntil, &lockedUntil); err != nil {
+			key.Region, key.Tenant, key.Name).Scan(&watermark, &token, &lockedUntil, &sweepAfter); err != nil {
 			return err
 		}
 		var now time.Time
@@ -102,7 +101,7 @@ func (store *ScheduleStore) Decide(ctx context.Context, key platform.ScheduleKey
 			return err
 		}
 		decision = platform.TickDecision{
-			Lease:    platform.Lease{Key: key, ScheduledAt: scheduledAt, Token: token, AcquiredAt: now, Until: until},
+			Lease:    platform.Lease{Key: key, ScheduledAt: scheduledAt, Token: token, AcquiredAt: now, Until: until, SweepAfter: sweepAfter},
 			Acquired: true, Outcome: "acquired",
 		}
 		return nil
@@ -121,16 +120,20 @@ func durationMicros(duration time.Duration) int64 {
 // Check locks the state row in the business transaction so ownership cannot change before commit.
 func (store *ScheduleStore) Check(ctx context.Context, tx platform.Tx, lease platform.Lease) error {
 	transaction, ok := tx.(*transaction)
-	if !ok || !validScheduleKey(lease.Key) || lease.Token <= 0 {
+	if !ok || !validScheduleKey(lease.Key) || lease.Token <= 0 || transaction.tenant != scheduleTenant(lease.Key) {
 		return fmt.Errorf("%w: schedule fence requires a PostgreSQL transaction and lease", platform.ErrRejected)
 	}
 	var token int64
-	var scheduledAt, lockedUntil time.Time
-	err := transaction.native.QueryRow(ctx, `SELECT owner_token, last_scheduled_at, locked_until
+	var lockedUntil time.Time
+	// A busy decision advances the occurrence watermark without changing the owner.
+	err := transaction.native.QueryRow(ctx, `SELECT owner_token, locked_until
 		FROM public.schedule_state WHERE region = $1 AND tenant_scope = $2 AND job_name = $3 FOR UPDATE`,
-		lease.Key.Region, lease.Key.Tenant, lease.Key.Name).Scan(&token, &scheduledAt, &lockedUntil)
-	if err != nil || token != lease.Token || !scheduledAt.Equal(lease.ScheduledAt) {
-		return errors.Join(platform.ErrLeaseLost, mapError(err))
+		lease.Key.Region, lease.Key.Tenant, lease.Key.Name).Scan(&token, &lockedUntil)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && token != lease.Token) {
+		return platform.ErrLeaseLost
+	}
+	if err != nil {
+		return mapError(err)
 	}
 	var now time.Time
 	if err := transaction.native.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
@@ -147,18 +150,37 @@ func (store *ScheduleStore) Finish(ctx context.Context, lease platform.Lease, ou
 	if !validScheduleKey(lease.Key) || lease.Token <= 0 || (outcome != "empty" && outcome != "success" && outcome != "failed") {
 		return fmt.Errorf("%w: invalid schedule release", platform.ErrRejected)
 	}
-	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
-		if err := setScheduleScope(ctx, tx, lease.Key); err != nil {
+	return New(store.pool).Transaction(ctx, platform.TxOptions{Tenant: scheduleTenant(lease.Key)}, func(raw platform.Tx) error {
+		if err := store.Check(ctx, raw, lease); errors.Is(err, platform.ErrLeaseLost) {
+			return nil
+		} else if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE public.schedule_state SET version = version + 1,
+		tx := raw.(*transaction)
+		_, err := tx.native.Exec(ctx, `UPDATE public.schedule_state SET version = version + 1,
 			locked_until = GREATEST(clock_timestamp(), min_until), last_outcome = $5
 			WHERE region = $1 AND tenant_scope = $2 AND job_name = $3 AND owner_token = $4
-			AND last_scheduled_at = $6 AND locked_until > clock_timestamp()`,
-			lease.Key.Region, lease.Key.Tenant, lease.Key.Name, lease.Token, outcome, lease.ScheduledAt)
+			AND locked_until > clock_timestamp()`,
+			lease.Key.Region, lease.Key.Tenant, lease.Key.Name, lease.Token, outcome)
 		return err
 	})
-	return mapError(err)
+}
+
+// SaveSweepCursor keeps continuation state in the same row as the fenced lease.
+func (store *ScheduleStore) SaveSweepCursor(ctx context.Context, lease platform.Lease, after *string) error {
+	if !validScheduleKey(lease.Key) || lease.Key.Tenant == "" || lease.Token <= 0 {
+		return fmt.Errorf("%w: a sweep requires a city lease", platform.ErrRejected)
+	}
+	return New(store.pool).Transaction(ctx, platform.TxOptions{Tenant: lease.Key.Tenant}, func(raw platform.Tx) error {
+		tx := raw.(*transaction)
+		_, err := tx.native.Exec(ctx, `UPDATE public.schedule_state SET sweep_after = $5, version = version + 1
+			WHERE region = $1 AND tenant_scope = $2 AND job_name = $3 AND owner_token = $4`,
+			lease.Key.Region, lease.Key.Tenant, lease.Key.Name, lease.Token, after)
+		if err != nil {
+			return err
+		}
+		return store.Check(ctx, raw, lease)
+	})
 }
 
 // Ticks reads durable totals once per region and job, including tenant-scoped jobs.

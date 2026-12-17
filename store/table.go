@@ -74,8 +74,7 @@ func (table Table[Row, Columns]) Get(ctx context.Context, transaction platform.R
 
 // GetForUpdate reads and locks one row until the transaction ends.
 func (table Table[Row, Columns]) GetForUpdate(ctx context.Context, transaction platform.Tx, id string) (Row, error) {
-	filter := NewColumn[string, Row](relational.Key(), "id").Is(id)
-	return readOne[Row](ctx, transaction, table.selectRows(filter, nil).Limit(2).ForUpdate())
+	return table.MatchForUpdate(ctx, transaction, id, Filter[Row]{})
 }
 
 func backend(transaction platform.ReadTx) (relational.Rows, error) {

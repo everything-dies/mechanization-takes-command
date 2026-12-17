@@ -121,6 +121,16 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 		case "ensure":
 			task = contract{name: "Ensure", params: []param{ctxParam, servicesParam, p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
 				doc: "Ensure creates or verifies the required outside definition. Repeating it must be safe.", stub: undecided}
+		case "sweep":
+			return []kind{{"Item", "Item is the current row selected for reconciliation."}}, []contract{
+				{name: "Select", params: []param{p("tick", "factory.Tick")}, results: []string{"store.Filter[Item]"}, required: true,
+					doc: "Select returns the typed candidate predicate for this sweep invocation.", stub: "return store.Filter[Item]{}"},
+				{name: "Reconcile", params: []param{ctxParam, envParam, p("item", "Item"), p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
+					doc: "Reconcile changes one current, locked item in its own transaction.", stub: undecided},
+			}
+		}
+		if len(feature.Calls) != 0 {
+			return nil, []contract{task, transient()}
 		}
 		return nil, []contract{task}
 	case "consumer":
@@ -246,5 +256,5 @@ var fieldsByKind = map[string][]string{
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
-	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch"},
+	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age"},
 }

@@ -18,7 +18,7 @@ type TenantSource struct {
 }
 
 // Regional bookkeeping needs a database scope that city ingress cannot select.
-const regionalTenant = "\x1fregional"
+const regionalTenant = platform.RegionalTenant
 
 type featureScope struct {
 	regional  bool

@@ -6,6 +6,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,11 +31,16 @@ func feature(test *testing.T, root string, name string, spec string, contracts s
 	if err := os.MkdirAll(filepath.Clean(dir), 0o750); err != nil {
 		test.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Clean(filepath.Join(dir, "feature.json")), []byte(spec), 0o600); err != nil {
+	dirRoot, err := os.OpenRoot(dir)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = dirRoot.Close() }()
+	if err := dirRoot.WriteFile("feature.json", []byte(spec), 0o600); err != nil {
 		test.Fatal(err)
 	}
 	if contracts != "" {
-		if err := os.WriteFile(filepath.Clean(filepath.Join(dir, "contracts.go")), []byte(contracts), 0o600); err != nil {
+		if err := dirRoot.WriteFile("contracts.go", []byte(contracts), 0o600); err != nil {
 			test.Fatal(err)
 		}
 	}
@@ -155,6 +161,84 @@ func TestScheduleStubsIncludeRunAndEnsure(test *testing.T) {
 		if !strings.Contains(string(raw), fixture.signature) || !strings.Contains(string(raw), `return errors.New("not decided yet")`) {
 			test.Errorf("stub for %s lacks its signature or decision body:\n%s", fixture.name, raw)
 		}
+	}
+}
+
+func TestSweepContracts(test *testing.T) {
+	valid := Feature{Kind: "schedule", Trigger: "cron", Cron: "expire-price-pilots", Scope: "tenant", Task: "sweep", Deadline: "45s",
+		Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Table: "price-pilots"}, PageSize: 100, name: "expire-price-pilots"}
+	_, contracts := valid.contracts()
+	if len(contracts) != 2 || contracts[0].signature() != "func Select(tick factory.Tick) store.Filter[Item]" ||
+		contracts[1].signature() != "func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error" {
+		test.Fatalf("sweep contracts = %#v", contracts)
+	}
+	if problems := valid.check(nil, nil); len(problems) != 0 {
+		test.Fatalf("valid sweep: %v", problems)
+	}
+	invalid := valid
+	invalid.PageSize = 0
+	if problems := invalid.check(nil, nil); !slices.Contains(problems, "a sweep needs a recurring trigger, source table and positive pageSize") {
+		test.Fatalf("page size validation = %v", problems)
+	}
+	invalid = valid
+	invalid.Trigger = "startup"
+	if problems := invalid.check(nil, nil); !slices.Contains(problems, "a sweep needs a recurring trigger, source table and positive pageSize") {
+		test.Fatalf("startup sweep validation = %v", problems)
+	}
+
+	root := test.TempDir()
+	path := filepath.Join(root, "store", "tables")
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		test.Fatal(err)
+	}
+	generatedTables, readError := os.ReadFile(filepath.Clean("../../store/tables/zz_tables.go"))
+	if readError != nil {
+		test.Fatal(readError)
+	}
+	tablesRoot, openError := os.OpenRoot(path)
+	if openError != nil {
+		test.Fatal(openError)
+	}
+	defer func() { _ = tablesRoot.Close() }()
+	if err := tablesRoot.WriteFile("zz_tables.go", generatedTables, 0o600); err != nil {
+		test.Fatal(err)
+	}
+	const declaration = `{"kind":"schedule","trigger":"interval","interval":"review-tariffs","scope":"tenant","task":"sweep","source":{"table":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}`
+	feature(test, root, "review-tariffs", declaration, "")
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	folder := filepath.Join(root, "features", "review-tariffs")
+	featureRoot, err := os.OpenRoot(folder)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = featureRoot.Close() }()
+	stub, err := featureRoot.ReadFile("contracts.go")
+	if err != nil || !strings.Contains(string(stub), "type Item = tables.Tariff") {
+		test.Fatalf("sweep stub = %s, %v", stub, err)
+	}
+	wired, err := featureRoot.ReadFile("zz_generated.go")
+	if err != nil || !strings.Contains(string(wired), "factory.RegisterSweep") || !strings.Contains(string(wired), "tables.Tariffs, 100,") {
+		test.Fatalf("sweep wiring = %s, %v", wired, err)
+	}
+	manifest, err := slotsManifest([]string{folder})
+	if err != nil || len(manifest) != 1 || len(manifest[0].Types) != 1 || manifest[0].Types[0].Name != "Item" || len(manifest[0].Slots) != 2 {
+		test.Fatalf("sweep slots = %+v, %v", manifest, err)
+	}
+	feature(test, root, "review-tariffs", declaration, strings.ReplaceAll(string(stub), "store.Filter[Item]", "store.Filter[tables.Facility]"))
+	expect(test, run(test, root), "Select has the wrong signature.")
+	feature(test, root, "review-tariffs", declaration, strings.Replace(string(stub), "type Item = tables.Tariff", "type Item tables.Tariff", 1))
+	expect(test, run(test, root), "Declare the sweep row as: type Item = tables.Tariff")
+	for _, invalid := range []struct{ field, value, message string }{
+		{`"pageSize":100`, `"pageSize":1001`, "pageSize must not exceed"},
+		{`"scope":"tenant"`, `"scope":"region"`, "a sweep requires tenant scope"},
+		{`"age":"24h"`, `"age":"0s"`, "age must be a positive duration"},
+		{`"table":"tariffs"`, `"table":"schedule_state"`, "does not name a table in store/tables"},
+		{`"task":"sweep"`, `"task":"run"`, "source, pageSize and age only apply to task sweep"},
+	} {
+		feature(test, root, "review-tariffs", strings.Replace(declaration, invalid.field, invalid.value, 1), string(stub))
+		expect(test, run(test, root), invalid.message)
 	}
 }
 

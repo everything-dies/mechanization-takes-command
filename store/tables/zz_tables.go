@@ -154,58 +154,6 @@ var RateBands = store.NewTable[RateBand](relational.Key(), "rate_bands", true, r
 	Hourly:   store.NewColumn[int64, RateBand](relational.Key(), "hourly"),
 })
 
-type scheduleStateColumns struct {
-	// Region filters and sorts by region.
-	Region store.Text[ScheduleStateRow]
-	// Tenant filters and sorts by tenant.
-	Tenant store.Text[ScheduleStateRow]
-	// ID filters and sorts by id.
-	ID store.Text[ScheduleStateRow]
-	// Version filters and sorts by version.
-	Version store.Column[int64, ScheduleStateRow]
-	// TenantScope filters and sorts by tenant_scope.
-	TenantScope store.Text[ScheduleStateRow]
-	// JobName filters and sorts by job_name.
-	JobName store.Text[ScheduleStateRow]
-	// LastScheduledAt filters and sorts by last_scheduled_at.
-	LastScheduledAt store.Column[pgtype.Timestamptz, ScheduleStateRow]
-	// OwnerToken filters and sorts by owner_token.
-	OwnerToken store.Column[int64, ScheduleStateRow]
-	// AcquiredAt filters and sorts by acquired_at.
-	AcquiredAt store.Column[pgtype.Timestamptz, ScheduleStateRow]
-	// MinUntil filters and sorts by min_until.
-	MinUntil store.Column[pgtype.Timestamptz, ScheduleStateRow]
-	// LockedUntil filters and sorts by locked_until.
-	LockedUntil store.Column[pgtype.Timestamptz, ScheduleStateRow]
-	// LastOutcome filters and sorts by last_outcome.
-	LastOutcome store.Text[ScheduleStateRow]
-	// TicksTotal filters and sorts by ticks_total.
-	TicksTotal store.Column[int64, ScheduleStateRow]
-	// StartedTotal filters and sorts by started_total.
-	StartedTotal store.Column[int64, ScheduleStateRow]
-	// BusyTotal filters and sorts by busy_total.
-	BusyTotal store.Column[int64, ScheduleStateRow]
-}
-
-// ScheduleState is the typed handle for the schedule_state table.
-var ScheduleState = store.NewTable[ScheduleStateRow](relational.Key(), "schedule_state", true, scheduleStateColumns{
-	Region:          store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "region")},
-	Tenant:          store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "tenant")},
-	ID:              store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "id")},
-	Version:         store.NewColumn[int64, ScheduleStateRow](relational.Key(), "version"),
-	TenantScope:     store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "tenant_scope")},
-	JobName:         store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "job_name")},
-	LastScheduledAt: store.NewColumn[pgtype.Timestamptz, ScheduleStateRow](relational.Key(), "last_scheduled_at"),
-	OwnerToken:      store.NewColumn[int64, ScheduleStateRow](relational.Key(), "owner_token"),
-	AcquiredAt:      store.NewColumn[pgtype.Timestamptz, ScheduleStateRow](relational.Key(), "acquired_at"),
-	MinUntil:        store.NewColumn[pgtype.Timestamptz, ScheduleStateRow](relational.Key(), "min_until"),
-	LockedUntil:     store.NewColumn[pgtype.Timestamptz, ScheduleStateRow](relational.Key(), "locked_until"),
-	LastOutcome:     store.Text[ScheduleStateRow]{Column: store.NewColumn[string, ScheduleStateRow](relational.Key(), "last_outcome")},
-	TicksTotal:      store.NewColumn[int64, ScheduleStateRow](relational.Key(), "ticks_total"),
-	StartedTotal:    store.NewColumn[int64, ScheduleStateRow](relational.Key(), "started_total"),
-	BusyTotal:       store.NewColumn[int64, ScheduleStateRow](relational.Key(), "busy_total"),
-})
-
 type serviceSettingsColumns struct {
 	// ID filters and sorts by id.
 	ID store.Text[ServiceSetting]

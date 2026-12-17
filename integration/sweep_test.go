@@ -248,13 +248,14 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 		test.Cleanup(copy.Close)
 		return copy
 	}
-	newService := func(replicaPool *pgxpool.Pool, clockStart time.Time, calls chan<- factory.Tick) factory.Service {
+	newService := func(replicaPool *pgxpool.Pool, clockStart time.Time, holdInterval bool, entered chan<- struct{}, release <-chan struct{}, finished chan sweepCompletion) (factory.Service, observedLeases) {
 		clock := fake.NewControlledClock()
 		clock.Advance(clockStart.Sub(clock.Now()))
 		deployment := platform.Deployment{Region: "west", Cron: map[string]string{"replica-cron": "* * * * *"},
-			Intervals: map[string]time.Duration{"replica-interval": 30 * time.Second}}
+			Intervals: map[string]time.Duration{"replica-interval": 100 * time.Millisecond}}
+		leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(replicaPool), finished: finished}
 		deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: postgres.New(replicaPool),
-			Tenants: postgres.NewTenants(replicaPool, deployment), Schedules: postgres.NewScheduleStore(replicaPool)}
+			Tenants: postgres.NewTenants(replicaPool, deployment), Schedules: leases}
 		mount := func(runtime *factory.Runtime, service *factory.Service) error {
 			for _, task := range []factory.ScheduleTask{
 				{Name: "replica-cron", Scope: "tenant", Trigger: "cron", Cron: "replica-cron", Task: "run", Deadline: time.Second, MinHold: 2 * time.Second, MaxHold: time.Minute},
@@ -263,13 +264,18 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 			} {
 				task.Run = func(ctx context.Context, env factory.Env, tick factory.Tick) error {
 					if tick.Tenant == "" {
-						calls <- tick
 						return nil
+					}
+					if holdInterval && tick.Key[:strings.IndexByte(tick.Key, '/')] == "replica-interval" {
+						select {
+						case entered <- struct{}{}:
+						default:
+						}
+						<-release
 					}
 					if _, err := env.Tx.Put("replica-runs", tick.Key, tick.ScheduledAt, platform.Absent); err != nil {
 						return err
 					}
-					calls <- tick
 					return nil
 				}
 				if err := factory.RegisterSchedule(runtime, service, task); err != nil {
@@ -285,23 +291,62 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 		if err := service.Start(test.Context()); err != nil {
 			test.Fatal(err)
 		}
-		return service
+		return service, leases
 	}
 	var databaseNow time.Time
 	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&databaseNow); err != nil {
 		test.Fatal(err)
 	}
-	calls := make(chan factory.Tick, 12)
-	clockBucket := databaseNow.UTC().Truncate(30 * time.Second)
-	first := newService(pool, clockBucket.Add(time.Second), calls)
-	second := newService(newPool(), clockBucket.Add(2*time.Second), calls)
+	clockBucket := databaseNow.UTC().Truncate(100 * time.Millisecond)
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	firstFinished, secondFinished := make(chan sweepCompletion, 6), make(chan sweepCompletion, 6)
+	first, firstLeases := newService(pool, clockBucket.Add(time.Millisecond), true, entered, release, firstFinished)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		test.Fatal("first replica did not enter its interval transaction")
+	}
+	secondStart := clockBucket.Add(101 * time.Millisecond)
+	second, secondLeases := newService(newPool(), secondStart, false, entered, release, secondFinished)
+	deadline := time.After(5 * time.Second)
+	for {
+		totals, err := secondLeases.Ticks(test.Context(), "west")
+		if err != nil {
+			test.Fatal(err)
+		}
+		var busy int64
+		for _, total := range totals {
+			if total.Job == "replica-interval" {
+				busy = total.Busy
+			}
+		}
+		if busy == 1 {
+			break
+		}
+		select {
+		case <-deadline:
+			test.Fatalf("replica interval busy count = %d, want 1", busy)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	close(release)
 	seen := make(map[string]int)
 	for range 3 {
 		select {
-		case tick := <-calls:
-			seen[tick.Key[:strings.IndexByte(tick.Key, '/')]]++
+		case result := <-firstFinished:
+			if result.err != nil || result.outcome != "success" {
+				test.Fatalf("first replica finish = %q: %v", result.outcome, result.err)
+			}
+			seen[result.lease.Key.Name]++
 		case <-time.After(5 * time.Second):
-			test.Fatal("cron, 30-second interval and regional interval did not run")
+			test.Fatal("cron, interval and regional interval did not commit")
 		}
 	}
 	if seen["replica-cron"] != 1 || seen["replica-interval"] != 1 || seen["replica-regional-interval"] != 1 {
@@ -310,7 +355,7 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	if err := first.Stop(test.Context()); err != nil {
 		test.Fatal(err)
 	}
-	restarted := newService(newPool(), clockBucket.Add(3*time.Second), calls)
+	restarted, _ := newService(newPool(), secondStart, false, entered, release, make(chan sweepCompletion, 6))
 	defer func() {
 		for _, service := range []factory.Service{second, restarted} {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(test.Context()), 5*time.Second)
@@ -322,8 +367,8 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	}()
 	time.Sleep(150 * time.Millisecond)
 	select {
-	case duplicate := <-calls:
-		test.Fatalf("replica or restart duplicated %s at %s", duplicate.Key, duplicate.ScheduledAt)
+	case duplicate := <-secondFinished:
+		test.Fatalf("second replica duplicated %s at %s", duplicate.lease.Key.Name, duplicate.lease.ScheduledAt)
 	default:
 	}
 	var rows int
@@ -338,33 +383,13 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	if minimumUntil.Before(acquiredAt.Add(2*time.Second)) || lockedUntil.Before(minimumUntil) {
 		test.Fatalf("minimum hold not retained: acquired=%s minimum=%s locked=%s", acquiredAt, minimumUntil, lockedUntil)
 	}
-	leases := postgres.NewScheduleStore(pool)
-	busyKey := platform.ScheduleKey{Region: "west", Tenant: sweepCity, Name: "busy-probe"}
-	probe, acquireErr := leases.Decide(test.Context(), busyKey, databaseNow, 2*time.Second, time.Minute)
-	if acquireErr != nil || !probe.Acquired {
-		test.Fatalf("busy probe acquisition = %+v, %v", probe, acquireErr)
-	}
-	var later time.Time
-	if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&later); err != nil {
-		test.Fatal(err)
-	}
-	if !later.After(probe.Lease.ScheduledAt) {
-		time.Sleep(time.Millisecond)
-		if err := pool.QueryRow(test.Context(), "SELECT clock_timestamp()").Scan(&later); err != nil {
-			test.Fatal(err)
-		}
-	}
-	busy, err := leases.Decide(test.Context(), busyKey, later, 2*time.Second, time.Minute)
-	if err != nil || busy.Outcome != "busy" {
-		test.Fatalf("contending replica decision = %+v, %v", busy, err)
-	}
-	totals, err := leases.Ticks(test.Context(), busyKey.Region)
+	totals, err := firstLeases.Ticks(test.Context(), "west")
 	if err != nil {
 		test.Fatal(err)
 	}
 	var busyCount int64
 	for _, total := range totals {
-		if total.Job == busyKey.Name {
+		if total.Job == "replica-interval" {
 			busyCount = total.Busy
 		}
 	}

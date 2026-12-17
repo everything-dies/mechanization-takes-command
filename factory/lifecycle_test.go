@@ -14,6 +14,7 @@ import (
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -47,8 +48,9 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 	)
 
 	// Schedule: run, ensure, sweep, poll, refresh and export.
+	compileRun := func(func(context.Context, factory.Env, factory.Tick) error) {}
+	compileRun(seedtarifftemplates.Run)
 	var (
-		_ func(ctx context.Context, env factory.Env, tick factory.Tick) error
 		_ func(ctx context.Context, services factory.Services, tick factory.Tick) error
 		_ func(tick factory.Tick) store.Filter[struct{}]
 		_ func(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error

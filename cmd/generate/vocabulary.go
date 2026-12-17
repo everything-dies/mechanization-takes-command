@@ -112,6 +112,17 @@ func (feature *Feature) withTenant(contracts ...contract) []contract {
 // contracts returns the types and the contracts a feature needs.
 func (feature *Feature) contracts() ([]kind, []contract) {
 	switch feature.Kind {
+	case "schedule":
+		var task contract
+		switch feature.Task {
+		case "run":
+			task = contract{name: "Run", params: []param{ctxParam, envParam, p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
+				doc: "Run makes the scheduled change for one city or region inside its scoped transaction.", stub: undecided}
+		case "ensure":
+			task = contract{name: "Ensure", params: []param{ctxParam, servicesParam, p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
+				doc: "Ensure creates or verifies the required outside definition. Repeating it must be safe.", stub: undecided}
+		}
+		return nil, []contract{task}
 	case "consumer":
 		return []kind{{"Event", "Event is the body of one message."}}, feature.withTenant(
 			contract{name: "Identify", params: []param{p("event", "Event")}, results: []string{"string"}, required: true,
@@ -235,4 +246,5 @@ var fieldsByKind = map[string][]string{
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
+	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch"},
 }

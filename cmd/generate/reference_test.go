@@ -17,6 +17,9 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 		test.Fatal(err)
 	}
 	reference := string(raw)
+	if !strings.Contains(reference, "| `Tick` |") {
+		test.Error("REFERENCE.md does not describe factory.Tick")
+	}
 	seen := map[string]bool{}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
@@ -36,7 +39,7 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view"} {
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}
@@ -61,6 +64,24 @@ var referenceFeatures = []*Feature{
 	{Kind: "consumer"},
 	{Kind: "projection"},
 	{Kind: "projection", Tenant: &TenantSource{From: "payload"}},
+	{Kind: "schedule", Trigger: "cron", Cron: "refresh-tariff-summary", Scope: "tenant", Task: "run", Deadline: "3m", Lock: &ScheduleLock{Min: "10s", Max: "4m"}},
+	{Kind: "schedule", Trigger: "startup", Scope: "tenant", Task: "run", Deadline: "2m"},
+	{Kind: "schedule", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: "2m"},
+}
+
+func TestScheduleVocabulary(test *testing.T) {
+	for _, fixture := range []struct {
+		feature   Feature
+		signature string
+	}{
+		{Feature{Kind: "schedule", Task: "run"}, "func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
+		{Feature{Kind: "schedule", Task: "ensure"}, "func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+	} {
+		_, contracts := fixture.feature.contracts()
+		if len(contracts) != 1 || contracts[0].signature() != fixture.signature || !contracts[0].required {
+			test.Errorf("schedule task %q contracts = %#v, want required %s", fixture.feature.Task, contracts, fixture.signature)
+		}
+	}
 }
 
 func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
@@ -99,6 +120,15 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `list.count` |", "field list.count"},
 		{"| `isolation` |", "field isolation"},
 		{"| `retries` |", "field retries"},
+		{"| `trigger` |", "field trigger"},
+		{"| `cron` |", "field cron"},
+		{"| `interval` |", "field interval"},
+		{"| `scope` |", "field scope"},
+		{"| `task` |", "field task"},
+		{"| `lock.min` |", "field lock.min"},
+		{"| `lock.max` |", "field lock.max"},
+		{"func Run(ctx context.Context, env factory.Env, tick factory.Tick) error", "signature func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
+		{"func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error", "signature func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {
 			lines := strings.Split(reference, "\n")

@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/MicahParks/jwkset v0.11.4
 	github.com/MicahParks/keyfunc/v3 v3.9.2
+	github.com/adhocore/gronx v1.20.17
 	github.com/failsafe-go/failsafe-go v0.9.8
 	github.com/go-faster/errors v0.8.0
 	github.com/go-faster/jx v1.2.0

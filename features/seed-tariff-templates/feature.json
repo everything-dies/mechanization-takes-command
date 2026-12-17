@@ -1,0 +1,7 @@
+{
+  "kind": "schedule",
+  "trigger": "startup",
+  "scope": "tenant",
+  "task": "run",
+  "deadline": "2m"
+}

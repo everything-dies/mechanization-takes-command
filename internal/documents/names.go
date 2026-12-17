@@ -1,6 +1,8 @@
 // Package documents names the document tables owned by the runtime.
 package documents
 
+import "strings"
+
 const (
 	// Idempotency stores completed HTTP answers.
 	Idempotency = "idempotency"
@@ -8,6 +10,10 @@ const (
 	Handled = "handled"
 	// Sagas stores saga progress.
 	Sagas = "sagas"
+	// Schedule stores schedule state.
+	Schedule = Prefix + "schedule"
+	// Prefix reserves document names owned by the runtime.
+	Prefix = "runtime/"
 )
 
 // Reserved reports whether a name belongs to the runtime.
@@ -16,6 +22,6 @@ func Reserved(name string) bool {
 	case Idempotency, Handled, Sagas:
 		return true
 	default:
-		return false
+		return strings.HasPrefix(name, Prefix)
 	}
 }

@@ -76,7 +76,7 @@ func main() {
 
 // Feature is one feature.json.
 type Feature struct {
-	Kind             string            `json:"kind"`  // http (the default), saga, consumer, projection
+	Kind             string            `json:"kind"`  // http (the default), saga, consumer, projection, schedule
 	Route            string            `json:"route"` // "POST /tariff-approvals/{id}"
 	Roles            []string          `json:"roles"`
 	Status           int               `json:"status"`
@@ -107,6 +107,12 @@ type Feature struct {
 	SkipMissingQueue bool              `json:"skipMissingQueue"` // makes the topic optional at start-up
 	Request          *RequestSettings  `json:"request"`
 	Response         *ResponseSettings `json:"response"`
+	Trigger          string            `json:"trigger"`
+	Cron             string            `json:"cron"`
+	Interval         string            `json:"interval"`
+	Scope            string            `json:"scope"`
+	Task             string            `json:"task"`
+	Lock             *ScheduleLock     `json:"lock"`
 
 	name string // the folder
 }
@@ -153,6 +159,11 @@ type SagaStep struct {
 	After []string `json:"after"`
 	Calls string   `json:"calls"`
 	Undo  bool     `json:"undo"`
+}
+
+type ScheduleLock struct {
+	Min string `json:"min"`
+	Max string `json:"max"`
 }
 
 var (
@@ -269,8 +280,62 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		if slices.Contains(sharedTables, feature.View) && !shared[feature.View] {
 			add("write to shared table %q requires a shared declaration", feature.View)
 		}
+	case "schedule":
+		deadline, deadlineError := time.ParseDuration(feature.Deadline)
+		if deadlineError != nil || deadline <= 0 {
+			add("a schedule needs a positive deadline, like \"2m\"")
+		}
+		if !slices.Contains([]string{"cron", "interval", "startup"}, feature.Trigger) {
+			add("trigger must be cron, interval or startup")
+		}
+		if feature.Scope != "tenant" && feature.Scope != "region" {
+			add("scope must be tenant or region")
+		}
+		if feature.Task != "run" && feature.Task != "ensure" {
+			add("task must be run or ensure")
+		}
+		switch feature.Trigger {
+		case "cron":
+			if feature.Cron == "" || feature.Interval != "" {
+				add("a cron trigger needs cron and no interval")
+			}
+		case "interval":
+			if feature.Interval == "" || feature.Cron != "" {
+				add("an interval trigger needs interval and no cron")
+			}
+		case "startup":
+			if feature.Cron != "" || feature.Interval != "" || feature.Lock != nil {
+				add("a startup trigger takes no cron, interval or lock")
+			}
+			if feature.Task != "run" && feature.Task != "ensure" {
+				add("a startup trigger supports run or ensure")
+			}
+		}
+		if feature.Task == "ensure" && feature.Trigger != "startup" {
+			add("ensure is only supported by a startup trigger")
+		}
+		if feature.Trigger != "startup" {
+			if feature.Lock == nil {
+				add("a recurring schedule needs lock min and max")
+			} else {
+				minimum, minError := time.ParseDuration(feature.Lock.Min)
+				maximum, maxError := time.ParseDuration(feature.Lock.Max)
+				if minError != nil || minimum < 0 {
+					add("lock.min must be a nonnegative duration")
+				}
+				if maxError != nil || maximum <= 0 {
+					add("lock.max must be a positive duration")
+				}
+				if minError == nil && maxError == nil && minimum >= maximum {
+					add("lock.min must be less than lock.max")
+				}
+				if deadlineError == nil && maxError == nil && deadline >= maximum {
+					add("deadline must be less than lock.max")
+				}
+			}
+		}
 	default:
-		add("kind must be http, saga, consumer or projection, not %q", feature.Kind)
+		add("kind must be http, saga, consumer, projection or schedule, not %q", feature.Kind)
 	}
 	for _, problem := range feature.tenantProblems(params) {
 		add("%s", problem)
@@ -928,6 +993,11 @@ func common(feature *Feature) string {
 // wiring is the feature's zz_generated.go: the settings of feature.json and the contracts, handed to the runtime.
 func wiring(pkg string, feature *Feature, present map[string]bool, bounds []bound) string {
 	var body, settings string
+	if feature.Kind == "schedule" {
+		code := "// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error { return nil }\n\n" +
+			"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
+		return header + "package " + pkg + "\n\n" + imports(code) + code
+	}
 	if len(feature.Shared) != 0 {
 		settings = "Shared: " + stringList(feature.Shared, "string") + ",\n"
 	}

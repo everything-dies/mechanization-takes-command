@@ -118,6 +118,46 @@ func TestAGoodFeatureIsWired(test *testing.T) {
 	}
 }
 
+func TestScheduleVocabularyAndSignatureError(test *testing.T) {
+	valid := `{"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}`
+	correct := `package seedtarifftemplates
+import (
+"context"
+"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+)
+func Run(ctx context.Context, env factory.Env, tick factory.Tick) error { return nil }
+`
+	root := test.TempDir()
+	feature(test, root, "seed-tariff-templates", valid, correct)
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	wrong := strings.Replace(correct, "tick factory.Tick", "tick factory.Env", 1)
+	root = test.TempDir()
+	feature(test, root, "seed-tariff-templates", valid, wrong)
+	expect(test, run(test, root), "Run has the wrong signature.", "Declare it as: func Run(ctx context.Context, env factory.Env, tick factory.Tick) error")
+}
+
+func TestScheduleStubsIncludeRunAndEnsure(test *testing.T) {
+	for _, fixture := range []struct{ name, spec, signature string }{
+		{"seed-tariff-templates", `{"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}`, "func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
+		{"ensure-pilot-layers", `{"kind":"schedule","trigger":"startup","scope":"region","task":"ensure","deadline":"2m"}`, "func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+	} {
+		root := test.TempDir()
+		feature(test, root, fixture.name, fixture.spec, "")
+		if err := run(test, root); err != nil {
+			test.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Clean(filepath.Join(root, "features", fixture.name, "contracts.go")))
+		if err != nil {
+			test.Fatal(err)
+		}
+		if !strings.Contains(string(raw), fixture.signature) || !strings.Contains(string(raw), `return errors.New("not decided yet")`) {
+			test.Errorf("stub for %s lacks its signature or decision body:\n%s", fixture.name, raw)
+		}
+	}
+}
+
 func TestAMissingContractNamesItsDecisionAndItsSignature(test *testing.T) {
 	root := test.TempDir()
 	feature(test, root, "show-payment", spec, strings.Replace(good, "func Validate(input Input) error { return nil }\n", "", 1))

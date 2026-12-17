@@ -8,6 +8,7 @@ This reference is for the agent that writes a feature. Read Part 1 completely. T
 | `"kind": "saga"` | Part 1, then Part 3 |
 | `"kind": "consumer"` | Part 1, then Part 4 |
 | `"kind": "projection"` | Part 1, then Part 5 |
+| `"kind": "schedule"` | Part 1, then Part 7 |
 | a need that no contract covers | Part 6 |
 
 ---
@@ -166,6 +167,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `State` | saga | what the steps know and remember |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
+| `Tick` | schedule | the invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff |
 
 **Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
 
@@ -212,7 +214,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 
 | Field | Meaning |
 |---|---|
-| `kind` | `http` (the default), `saga`, `consumer`, or `projection`. |
+| `kind` | `http` (the default), `saga`, `consumer`, `projection` or `schedule`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
 | `roles` | the roles that may call. Empty: any caller with a valid token. |
 | `tenant` | declares the tenant source, for example `"tenant": {"from": "path", "param": "city"}`. |
@@ -832,3 +834,42 @@ When the task needs something that no contract in this reference covers, do thes
 4. Stop and report that the feature waits for the contract.
 
 A human reads the request, adds the contract to the build and to this reference, and gives the task back to you.
+
+## Part 7. Schedules (`"kind": "schedule"`)
+
+Schedules declare a recurring city or regional task, or a startup task. A cron and interval value names an entry in deployment configuration. Cron expressions have five fields and use UTC; `-` disables a configured cron. Fixed intervals use one shared UTC bucket across replicas.
+
+```json
+{"kind":"schedule","trigger":"cron","cron":"refresh-tariff-summary","scope":"tenant","task":"run","lock":{"min":"10s","max":"4m"},"deadline":"3m"}
+{"kind":"schedule","trigger":"interval","interval":"flow-poll","scope":"region","task":"run","lock":{"min":"0s","max":"30s"},"deadline":"10s"}
+{"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}
+```
+
+| Field | Meaning |
+|---|---|
+| `trigger` | `cron`, `interval` or `startup`. |
+| `cron` | The deployment cron entry name for a cron trigger. |
+| `interval` | The deployment interval entry name for an interval trigger. |
+| `scope` | `tenant` runs once for each city; `region` runs once for the region. |
+| `task` | `run` for scoped work or `ensure` for an idempotent startup definition. |
+| `lock` | Lease bounds for a recurring trigger. Startup tasks have no lock. |
+| `lock.min` | The minimum time a recurring occurrence remains held. |
+| `lock.max` | The maximum lease lifetime; it cannot be renewed. |
+| `deadline` | The positive time limit for a startup task. |
+| `calls` | The existing retry and breaker policies for outside services. |
+| `flags` | The feature flags read by this task. |
+| `shared` | Shared tables the task writes. |
+| `regionSwitch` | The deployment's regional switch for this feature. |
+
+| Type | Meaning |
+|---|---|
+| `Tick` | The invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff. |
+
+`Run` performs one scheduled unit of work. `Ensure` creates or verifies an outside definition and must be safe to repeat.
+
+```go
+func Run(ctx context.Context, env factory.Env, tick factory.Tick) error
+func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error
+```
+
+`factory.Tick` carries the region, optional tenant, scheduled time, start time and stable key. The fixed-interval occurrence is `t.Truncate(interval).UTC()`. A late dispatcher coalesces missed intervals to the latest due occurrence.

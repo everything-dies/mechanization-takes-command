@@ -128,6 +128,24 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 				{name: "Reconcile", params: []param{ctxParam, envParam, p("item", "Item"), p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
 					doc: "Reconcile changes one current, locked item in its own transaction.", stub: undecided},
 			}
+		case "poll":
+			return []kind{{"Item", "Item is the selected local row."}, {"Observation", "Observation is the outside service's answer for one selected row."}}, []contract{
+				{name: "Select", params: []param{p("tick", "factory.Tick")}, results: []string{"store.Filter[Item]"}, required: true,
+					doc: "Select returns the typed candidate predicate for this poll invocation.", stub: "return store.Filter[Item]{}"},
+				{name: "Observe", params: []param{ctxParam, servicesParam, p("item", "Item"), p("tick", "factory.Tick")}, results: []string{"Observation", "error"}, required: true,
+					doc: "Observe reads the selected item's current state from an outside service, without holding a database transaction.", stub: "return Observation{}, errors.New(\"not decided yet\")"},
+				{name: "Reconcile", params: []param{ctxParam, envParam, p("item", "Item"), p("observation", "Observation"), p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
+					doc: "Reconcile applies an observation only when the selected row's version is still current.", stub: undecided},
+				transient(),
+			}
+		case "refresh":
+			return []kind{{"Observation", "Observation is one item from an outside source page."}}, []contract{
+				{name: "Fetch", params: []param{ctxParam, servicesParam, p("tick", "factory.Tick"), p("page", "factory.PageRequest")}, results: []string{"factory.Page[Observation]", "error"}, required: true,
+					doc: "Fetch reads one bounded page from an outside source and returns its continuation cursor.", stub: "return factory.Page[Observation]{}, errors.New(\"not decided yet\")"},
+				{name: "Reconcile", params: []param{ctxParam, envParam, p("observation", "Observation"), p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
+					doc: "Reconcile applies one outside item in its own scoped transaction.", stub: undecided},
+				transient(),
+			}
 		}
 		if len(feature.Calls) != 0 {
 			return nil, []contract{task, transient()}

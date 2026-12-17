@@ -89,9 +89,14 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 		Services: scheduleServices(worker.runtime, task)}
 	var err error
 	worked := true
-	if task.sweep != nil {
+	switch {
+	case task.sweep != nil:
 		worked, err = task.sweep(invocation, trace, env, tick, lease)
-	} else {
+	case task.poll != nil:
+		worked, err = task.poll(invocation, trace, env, tick, lease)
+	case task.refresh != nil:
+		worked, err = task.refresh(invocation, trace, env.Services, tick, lease)
+	default:
 		fenced := context.WithValue(invocation, scheduleLeaseKey{}, lease)
 		err = worker.runtime.transaction(fenced, tick.Tenant, func(tx *traced) error {
 			env.Tx = tx

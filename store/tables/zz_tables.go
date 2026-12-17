@@ -18,11 +18,17 @@ type DailyCoverageRow = sqlc.DailyCoverageRow
 // Document is the generated database row model.
 type Document = sqlc.Document
 
+// DriverGroup is the generated database row model.
+type DriverGroup = sqlc.DriverGroup
+
 // Facility is the generated database row model.
 type Facility = sqlc.Facility
 
 // OutboxMessage is the generated database row model.
 type OutboxMessage = sqlc.OutboxMessage
+
+// PricePilot is the generated database row model.
+type PricePilot = sqlc.PricePilot
 
 // RateBand is the generated database row model.
 type RateBand = sqlc.RateBand
@@ -98,6 +104,28 @@ var DailyCoverage = store.NewTable[DailyCoverageRow](relational.Key(), "daily_co
 	Day:        store.NewColumn[pgtype.Date, DailyCoverageRow](relational.Key(), "day"),
 })
 
+type driverGroupsColumns struct {
+	// Tenant filters and sorts by tenant.
+	Tenant store.Text[DriverGroup]
+	// ID filters and sorts by id.
+	ID store.Text[DriverGroup]
+	// Version filters and sorts by version.
+	Version store.Column[int64, DriverGroup]
+	// Revision filters and sorts by revision.
+	Revision store.Text[DriverGroup]
+	// Name filters and sorts by name.
+	Name store.Text[DriverGroup]
+}
+
+// DriverGroups is the typed handle for the driver_groups table.
+var DriverGroups = store.NewTable[DriverGroup](relational.Key(), "driver_groups", true, driverGroupsColumns{
+	Tenant:   store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "tenant")},
+	ID:       store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "id")},
+	Version:  store.NewColumn[int64, DriverGroup](relational.Key(), "version"),
+	Revision: store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "revision")},
+	Name:     store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "name")},
+})
+
 type facilitiesColumns struct {
 	// Tenant filters and sorts by tenant.
 	Tenant store.Text[Facility]
@@ -124,6 +152,31 @@ var Facilities = store.NewTable[Facility](relational.Key(), "facilities", true, 
 	Name:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "name")},
 	Kind:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "kind")},
 	UpdatedAt: store.NewColumn[pgtype.Timestamptz, Facility](relational.Key(), "updated_at"),
+})
+
+type pricePilotsColumns struct {
+	// Tenant filters and sorts by tenant.
+	Tenant store.Text[PricePilot]
+	// ID filters and sorts by id.
+	ID store.Text[PricePilot]
+	// Version filters and sorts by version.
+	Version store.Column[int64, PricePilot]
+	// StartsAt filters and sorts by starts_at.
+	StartsAt store.Column[pgtype.Timestamptz, PricePilot]
+	// EndsAt filters and sorts by ends_at.
+	EndsAt store.Column[pgtype.Timestamptz, PricePilot]
+	// Status filters and sorts by status.
+	Status store.Text[PricePilot]
+}
+
+// PricePilots is the typed handle for the price_pilots table.
+var PricePilots = store.NewTable[PricePilot](relational.Key(), "price_pilots", true, pricePilotsColumns{
+	Tenant:   store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "tenant")},
+	ID:       store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "id")},
+	Version:  store.NewColumn[int64, PricePilot](relational.Key(), "version"),
+	StartsAt: store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "starts_at"),
+	EndsAt:   store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "ends_at"),
+	Status:   store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "status")},
 })
 
 type rateBandsColumns struct {

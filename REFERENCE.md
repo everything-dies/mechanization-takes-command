@@ -169,6 +169,9 @@ Declare the types that the build names, with these exact names. Their fields are
 | `View` | projection | the read model of one key |
 | `Tick` | schedule | the invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff |
 | `Item` | schedule sweep | one candidate's current row |
+| `Observation` | schedule poll or refresh | one outside answer or source item |
+| `PageRequest` | schedule refresh | the configured page limit and opaque continuation |
+| `Page[T]` | schedule refresh | a bounded list of items and the next continuation |
 
 **Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
 
@@ -845,6 +848,8 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 {"kind":"schedule","trigger":"interval","interval":"flow-poll","scope":"region","task":"run","lock":{"min":"0s","max":"30s"},"deadline":"10s"}
 {"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}
 {"kind":"schedule","trigger":"cron","cron":"review-tariffs","scope":"tenant","task":"sweep","source":{"table":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}
+{"kind":"schedule","trigger":"cron","cron":"check-driver-groups","scope":"tenant","task":"poll","source":{"table":"driver-groups"},"pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}
+{"kind":"schedule","trigger":"cron","cron":"refresh-driver-groups","scope":"tenant","task":"refresh","source":{"table":"driver-groups"},"pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}
 ```
 
 | Field | Meaning |
@@ -853,10 +858,10 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 | `cron` | The deployment cron entry name for a cron trigger. |
 | `interval` | The deployment interval entry name for an interval trigger. |
 | `scope` | `tenant` runs once for each city; `region` runs once for the region. |
-| `task` | `run`, `ensure` or `sweep`. `ensure` is startup only; `sweep` is recurring only. |
-| `source` | The table scanned by a sweep. |
-| `pageSize` | The number of candidates per sweep page, from 1 through 1,000. |
-| `source.table` | The city table read by the sweep. |
+| `task` | `run`, `ensure`, `sweep`, `poll` or `refresh`. `ensure` is startup only; the other table tasks are recurring only. |
+| `source` | The table scanned by a sweep or poll, or reconciled by a refresh. |
+| `pageSize` | The number of candidates or outside observations per page, from 1 through 1,000. |
+| `source.table` | The city table read by a sweep or poll, or written by a refresh. |
 | `age` | An optional positive sweep duration. Subtract it from the lease acquisition time to get `Tick.Cutoff`. |
 | `lock` | Lease bounds for a recurring trigger. Startup tasks have no lock. |
 | `lock.min` | The minimum time a recurring occurrence remains held. |
@@ -878,9 +883,18 @@ func Run(ctx context.Context, env factory.Env, tick factory.Tick) error
 func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error
 func Select(tick factory.Tick) store.Filter[Item]
 func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error
+func Observe(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)
+func Reconcile(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error
+func Fetch(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)
+func Reconcile(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error
+func Transient(err error) bool // optional
 ```
 
 A sweep aliases the source row as `Item`, for example `type Item = tables.Tariff`. It evaluates `Select` once per invocation. It reads a page of matching keys in a short read transaction, then rereads each candidate under a row lock using the same predicate. Each item commits independently after the lease check. A failed item rolls back its changes and outbox writes.
+
+A poll aliases the source row as `Item`. It reads each selected row and its version, closes the transaction, calls `Observe` through resilient service handles, then locks and rereads the row. A deleted, changed, no-longer-selected or terminal row discards the observation. Each current observation commits independently. An isolated outside failure does not stop later items.
+
+A paged refresh calls `Fetch` with the configured limit and continuation. A page larger than the limit or a repeated nonempty continuation fails the invocation. Each item reconciles in its own scoped transaction; one item error does not roll back its neighbors. The source must not infer deletion from a partial response. Remove absent items only after a complete, identified source snapshot.
 
 The continuation key lives in `schedule_state` for each job and city. The dispatcher saves progress under the current lease and wraps at the end of the range. Failed items and rows inserted before the cursor are eligible on the next pass.
 

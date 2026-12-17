@@ -9,9 +9,11 @@ import (
 	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
 	changedailycap "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-daily-cap"
 	changetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-tariff"
+	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
 	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
 	createtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/create-tariff"
 	estimatetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/estimate-tariff"
+	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
 	exportpilotresults "github.com/fernandocamargo/contracts-experiment/service-contracts/features/export-pilot-results"
 	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
 	importzones "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-zones"
@@ -19,6 +21,7 @@ import (
 	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	refreshtariffsummary "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-tariff-summary"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
@@ -34,9 +37,11 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		approvetariff.Mount,
 		changedailycap.Mount,
 		changetariff.Mount,
+		checkdrivergroups.Mount,
 		claimpilotcapacity.Mount,
 		createtariff.Mount,
 		estimatetariff.Mount,
+		expirepricepilots.Mount,
 		exportpilotresults.Mount,
 		importfacilities.Mount,
 		importzones.Mount,
@@ -44,6 +49,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		orderassignmentrules.Mount,
 		pilothistory.Mount,
 		promotionevents.Mount,
+		refreshdrivergroups.Mount,
 		refreshtariffsummary.Mount,
 		seedtarifftemplates.Mount,
 		showpilothistory.Mount,

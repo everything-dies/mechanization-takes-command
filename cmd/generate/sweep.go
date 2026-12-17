@@ -33,14 +33,14 @@ func (feature *Feature) sweepProblems(fields, shared []string) []string {
 }
 
 func (feature *Feature) checkSweepSource(root string) error {
-	if feature.Task != "sweep" {
+	if feature.Task != "sweep" && feature.Task != "poll" && feature.Task != "refresh" {
 		return nil
 	}
 	return checkTableHandle(root, "source.table", feature.Source.name())
 }
 
 func (feature *Feature) checkSweepItem(item *ast.TypeSpec) string {
-	if feature.Task != "sweep" || item == nil {
+	if (feature.Task != "sweep" && feature.Task != "poll") || item == nil {
 		return ""
 	}
 	_, model := tableNames(feature.Source.name())
@@ -72,6 +72,12 @@ func (feature *Feature) scheduleWiring(present map[string]bool) string {
 		handle, _ := tableNames(feature.Source.name())
 		return fmt.Sprintf("return factory.RegisterSweep(runtime, service, %s}, tables.%s, %d, %s, Select, Reconcile)\n",
 			settings, handle, feature.PageSize, duration(feature.Age))
+	case "poll":
+		handle, _ := tableNames(feature.Source.name())
+		return fmt.Sprintf("return factory.RegisterPoll(runtime, service, %s}, tables.%s, %d, func(row Item) int64 { return row.Version }, Select, Observe, Reconcile)\n",
+			settings, handle, feature.PageSize)
+	case "refresh":
+		return fmt.Sprintf("return factory.RegisterRefresh(runtime, service, %s}, %d, Fetch, Reconcile)\n", settings, feature.PageSize)
 	}
 	return "return factory.RegisterSchedule(runtime, service, " + settings + "})\n"
 }

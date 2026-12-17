@@ -242,6 +242,14 @@ func TestSweepContracts(test *testing.T) {
 	}
 }
 
+func TestRefreshPageLimitValidation(test *testing.T) {
+	feature := Feature{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m",
+		Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 1001}
+	if problems := feature.check(nil, nil); !slices.Contains(problems, "pageSize must not exceed 1000") {
+		test.Fatalf("refresh page size validation = %v", problems)
+	}
+}
+
 func TestAMissingContractNamesItsDecisionAndItsSignature(test *testing.T) {
 	root := test.TempDir()
 	feature(test, root, "show-payment", spec, strings.Replace(good, "func Validate(input Input) error { return nil }\n", "", 1))

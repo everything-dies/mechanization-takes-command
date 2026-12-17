@@ -23,6 +23,8 @@ type ScheduleTask struct {
 	Run                                        func(context.Context, Env, Tick) error
 	Ensure                                     func(context.Context, Services, Tick) error
 	sweep                                      func(context.Context, context.Context, Env, Tick, platform.Lease) (bool, error)
+	poll                                       func(context.Context, context.Context, Env, Tick, platform.Lease) (bool, error)
+	refresh                                    func(context.Context, context.Context, Services, Tick, platform.Lease) (bool, error)
 	age                                        time.Duration
 	latest, next                               func(time.Time) (time.Time, error)
 }
@@ -38,11 +40,17 @@ func RegisterSchedule(_ *Runtime, service *Service, task ScheduleTask) error {
 	if task.Task == "run" && task.Run == nil {
 		return errors.New("schedule run is missing")
 	}
-	if task.Task != "run" && task.Task != "ensure" && task.Task != "sweep" {
+	if task.Task != "run" && task.Task != "ensure" && task.Task != "sweep" && task.Task != "poll" && task.Task != "refresh" {
 		return errors.New("unknown schedule task")
 	}
 	if task.Task == "sweep" && (task.sweep == nil || task.Scope != "tenant" || task.Trigger == "startup") {
 		return errors.New("sweep requires a recurring city schedule and typed table")
+	}
+	if task.Task == "poll" && (task.poll == nil || task.Scope != "tenant" || task.Trigger == "startup") {
+		return errors.New("poll requires a recurring city schedule and typed table")
+	}
+	if task.Task == "refresh" && (task.refresh == nil || task.Scope != "tenant" || task.Trigger == "startup") {
+		return errors.New("refresh requires a recurring city schedule")
 	}
 	if task.Trigger != "startup" && (task.MinHold < 0 || task.MaxHold <= 0 || task.MinHold >= task.MaxHold || task.Deadline >= task.MaxHold) {
 		return errors.New("invalid recurring schedule lease")

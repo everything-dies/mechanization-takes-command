@@ -3,10 +3,17 @@ package store
 
 import (
 	"strings"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/huandu/go-sqlbuilder"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// Instant converts a UTC wall-clock instant for a timestamptz table column.
+func Instant(value time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
+}
 
 // Filter is a predicate built by a generated table's typed columns.
 // Its zero value matches every row.

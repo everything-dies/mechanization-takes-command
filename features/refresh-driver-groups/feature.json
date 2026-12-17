@@ -1,0 +1,22 @@
+{
+  "kind": "schedule",
+  "trigger": "cron",
+  "cron": "refresh-driver-groups",
+  "scope": "tenant",
+  "task": "refresh",
+  "regionSwitch": true,
+  "source": {"table": "driver-groups"},
+  "pageSize": 100,
+  "lock": {"min": "5s", "max": "4m"},
+  "deadline": "3m",
+  "calls": {
+    "driver-schema": {
+      "attempts": 3,
+      "base": "100ms",
+      "max": "1s",
+      "timeout": "5s",
+      "failures": 5,
+      "cooldown": "30s"
+    }
+  }
+}

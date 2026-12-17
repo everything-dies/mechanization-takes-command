@@ -1,0 +1,12 @@
+{
+  "kind": "schedule",
+  "trigger": "cron",
+  "cron": "expire-price-pilots",
+  "scope": "tenant",
+  "task": "sweep",
+  "regionSwitch": true,
+  "source": {"table": "price-pilots"},
+  "pageSize": 100,
+  "lock": {"min": "1s", "max": "55s"},
+  "deadline": "45s"
+}

@@ -35,6 +35,14 @@ type Document struct {
 	Doc     []byte `db:"doc"`
 }
 
+type DriverGroup struct {
+	Tenant   string `db:"tenant"`
+	ID       string `db:"id"`
+	Version  int64  `db:"version"`
+	Revision string `db:"revision"`
+	Name     string `db:"name"`
+}
+
 type Facility struct {
 	Tenant    string             `db:"tenant"`
 	ID        string             `db:"id"`
@@ -52,6 +60,15 @@ type OutboxMessage struct {
 	Body    []byte `db:"body"`
 	TraceID string `db:"trace_id"`
 	Attempt int32  `db:"attempt"`
+}
+
+type PricePilot struct {
+	Tenant   string             `db:"tenant"`
+	ID       string             `db:"id"`
+	Version  int64              `db:"version"`
+	StartsAt pgtype.Timestamptz `db:"starts_at"`
+	EndsAt   pgtype.Timestamptz `db:"ends_at"`
+	Status   string             `db:"status"`
 }
 
 type RateBand struct {

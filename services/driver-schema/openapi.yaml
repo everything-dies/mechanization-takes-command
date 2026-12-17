@@ -1,0 +1,63 @@
+openapi: 3.0.3
+info:
+  title: City parking driver group schema
+  version: 1.0.0
+servers:
+  - url: http://localhost
+paths:
+  /groups/{id}:
+    get:
+      operationId: GetGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Current driver group
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverGroup'}
+        '404': {description: Driver group not found}
+        '429': {description: Rate limited}
+        '500': {description: Service failure}
+        '503': {description: Temporarily unavailable}
+  /groups:
+    get:
+      operationId: ListGroups
+      parameters:
+        - name: cursor
+          in: query
+          required: true
+          schema: {type: string}
+        - name: limit
+          in: query
+          required: true
+          schema: {type: integer, format: int32, minimum: 1, maximum: 1000}
+      responses:
+        '200':
+          description: One source page
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverGroupPage'}
+        '429': {description: Rate limited}
+        '500': {description: Service failure}
+        '503': {description: Temporarily unavailable}
+components:
+  schemas:
+    DriverGroup:
+      type: object
+      required: [id, revision, name]
+      properties:
+        id: {type: string}
+        revision: {type: string}
+        name: {type: string}
+    DriverGroupPage:
+      type: object
+      required: [items, next]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/DriverGroup'}
+        next: {type: string}

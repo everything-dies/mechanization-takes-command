@@ -29,6 +29,7 @@ import (
 	"unicode"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 func main() {
@@ -111,7 +112,7 @@ type Feature struct {
 	Cron             string            `json:"cron"`
 	Interval         string            `json:"interval"`
 	Scope            string            `json:"scope"`
-	Task             string            `json:"task"`
+	Task             string            `json:"task"` // run, ensure, sweep, poll or refresh
 	Lock             *ScheduleLock     `json:"lock"`
 	Source           *SweepSource      `json:"source"`
 	PageSize         int               `json:"pageSize"`
@@ -298,8 +299,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		if feature.Scope != "tenant" && feature.Scope != "region" {
 			add("scope must be tenant or region")
 		}
-		if feature.Task != "run" && feature.Task != "ensure" && feature.Task != "sweep" {
-			add("task must be run, ensure or sweep")
+		if feature.Task != "run" && feature.Task != "ensure" && feature.Task != "sweep" && feature.Task != "poll" && feature.Task != "refresh" {
+			add("task must be run, ensure, sweep, poll or refresh")
 		}
 		switch feature.Trigger {
 		case "cron":
@@ -318,12 +319,26 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 				add("a startup trigger supports run or ensure")
 			}
 		}
-		if feature.Task == "sweep" {
+		if feature.Task == "sweep" || feature.Task == "poll" || feature.Task == "refresh" {
 			if feature.Trigger == "startup" || feature.Source == nil || feature.Source.Table == "" || feature.PageSize <= 0 {
-				add("a sweep needs a recurring trigger, source table and positive pageSize")
+				if feature.Task == "sweep" {
+					add("a sweep needs a recurring trigger, source table and positive pageSize")
+				} else {
+					add("a poll or refresh needs a recurring trigger, source table and positive pageSize")
+				}
 			}
-			for _, problem := range feature.sweepProblems(fields, sharedTables) {
-				add("%s", problem)
+			if feature.Task == "sweep" || feature.Task == "poll" {
+				for _, problem := range feature.sweepProblems(fields, sharedTables) {
+					add("%s", problem)
+				}
+			} else if feature.Scope != "tenant" {
+				add("a paged refresh requires tenant scope")
+			}
+			if feature.Task == "refresh" && feature.PageSize > platform.MaxSweepPageSize {
+				add("pageSize must not exceed %d", platform.MaxSweepPageSize)
+			}
+			if feature.Task != "sweep" && (feature.Age != "" || slices.Contains(fields, "age")) {
+				add("age only applies to task sweep")
 			}
 		} else if feature.Source != nil || feature.PageSize != 0 || feature.Age != "" ||
 			slices.Contains(fields, "source") || slices.Contains(fields, "pageSize") || slices.Contains(fields, "age") {

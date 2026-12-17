@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
 	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
 	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/warehouse/client"
@@ -22,6 +23,8 @@ type Services struct {
 	// Logger writes runtime events.
 	Logger    platform.Logger
 	transient Transient
+	// DriverSchema is the generated handle for DriverSchema.
+	DriverSchema *DriverSchema
 	// Occupancy is the generated handle for Occupancy.
 	Occupancy *Occupancy
 	// Optimizer is the generated handle for Optimizer.
@@ -32,6 +35,9 @@ type Services struct {
 
 // WithPolicies returns service handles with the feature's call overrides.
 func (services Services) WithPolicies(policies map[string]Policy) Services {
+	if services.DriverSchema != nil {
+		services.DriverSchema = services.DriverSchema.WithDriverSchemaPolicy(policies["driver-schema"])
+	}
 	if services.Occupancy != nil {
 		services.Occupancy = services.Occupancy.WithOccupancyPolicy(policies["occupancy"])
 	}
@@ -47,6 +53,11 @@ func (services Services) WithPolicies(policies map[string]Policy) Services {
 // WithTransient returns service handles that use the feature's retry rule.
 func (services Services) WithTransient(transient Transient) Services {
 	services.transient = transient
+	if services.DriverSchema != nil {
+		copy := *services.DriverSchema
+		copy.transient = transient
+		services.DriverSchema = &copy
+	}
 	if services.Occupancy != nil {
 		copy := *services.Occupancy
 		copy.transient = transient
@@ -63,6 +74,77 @@ func (services Services) WithTransient(transient Transient) Services {
 		services.Warehouse = &copy
 	}
 	return services
+}
+
+// DriverSchema calls the DriverSchema service with its client.
+type DriverSchema struct {
+	client    *driverschema.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
+}
+
+// NewDriverSchema creates the typed handle for DriverSchema.
+func NewDriverSchema(serverURL string) (*DriverSchema, error) {
+	client, err := driverschema.NewClient(serverURL, driverschema.WithClient(newOutsideHTTPClient()))
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "driver-schema", Attempts: 3, Base: time.Duration(100000000), Max: time.Duration(1000000000), Timeout: time.Duration(5000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	breakers := newBreakerSet()
+	return &DriverSchema{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
+}
+
+// WithDriverSchemaPolicy returns a handle that uses the feature's call policy.
+func (handle *DriverSchema) WithDriverSchemaPolicy(policy Policy) *DriverSchema {
+	copy := *handle
+	policy.Dependency = "driver-schema"
+	copy.policy = mergePolicy(handle.policy, policy)
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
+	return &copy
+}
+
+// GetGroup calls DriverSchema.GetGroup with the client.
+func (handle *DriverSchema) GetGroup(ctx context.Context, argument1 driverschema.GetGroupParams) (driverschema.GetGroupRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (driverschema.GetGroupRes, error) {
+		var zeroResult driverschema.GetGroupRes
+		result, err := handle.client.GetGroup(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *driverschema.GetGroupInternalServerError:
+			return nil, MapServiceStatus(500)
+		case *driverschema.GetGroupNotFound:
+			return nil, MapServiceStatus(404)
+		case *driverschema.GetGroupServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		case *driverschema.GetGroupTooManyRequests:
+			return nil, MapServiceStatus(429)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// ListGroups calls DriverSchema.ListGroups with the client.
+func (handle *DriverSchema) ListGroups(ctx context.Context, argument1 driverschema.ListGroupsParams) (driverschema.ListGroupsRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (driverschema.ListGroupsRes, error) {
+		var zeroResult driverschema.ListGroupsRes
+		result, err := handle.client.ListGroups(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *driverschema.ListGroupsInternalServerError:
+			return nil, MapServiceStatus(500)
+		case *driverschema.ListGroupsServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		case *driverschema.ListGroupsTooManyRequests:
+			return nil, MapServiceStatus(429)
+		}
+		return result, nil
+	}, handle.transient)
 }
 
 // Occupancy calls the Occupancy service with its gRPC client.

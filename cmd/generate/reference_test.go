@@ -39,7 +39,7 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize"} {
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}
@@ -68,6 +68,8 @@ var referenceFeatures = []*Feature{
 	{Kind: "schedule", Trigger: "startup", Scope: "tenant", Task: "run", Deadline: "2m"},
 	{Kind: "schedule", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: "2m"},
 	{Kind: "schedule", Trigger: "cron", Cron: "review-tariffs", Scope: "tenant", Task: "sweep", Age: "24h", Deadline: "45s", Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Table: "tariffs"}, PageSize: 100},
+	{Kind: "schedule", Trigger: "cron", Cron: "check-driver-groups", Scope: "tenant", Task: "poll", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 100},
+	{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 100},
 }
 
 func TestScheduleVocabulary(test *testing.T) {
@@ -77,9 +79,15 @@ func TestScheduleVocabulary(test *testing.T) {
 	}{
 		{Feature{Kind: "schedule", Task: "run"}, "func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
 		{Feature{Kind: "schedule", Task: "ensure"}, "func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+		{Feature{Kind: "schedule", Task: "poll"}, "func Observe(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)"},
+		{Feature{Kind: "schedule", Task: "refresh"}, "func Fetch(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)"},
 	} {
 		_, contracts := fixture.feature.contracts()
-		if len(contracts) != 1 || contracts[0].signature() != fixture.signature || !contracts[0].required {
+		found := false
+		for _, each := range contracts {
+			found = found || each.signature() == fixture.signature && each.required
+		}
+		if !found {
 			test.Errorf("schedule task %q contracts = %#v, want required %s", fixture.feature.Task, contracts, fixture.signature)
 		}
 	}

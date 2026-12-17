@@ -19,6 +19,7 @@ type ScheduleTask struct {
 	Shared                                     []string
 	Flags                                      []string
 	Policies                                   map[string]Policy
+	Requires                                   []string
 	Transient                                  Transient
 	Run                                        func(context.Context, Env, Tick) error
 	Ensure                                     func(context.Context, Services, Tick) error

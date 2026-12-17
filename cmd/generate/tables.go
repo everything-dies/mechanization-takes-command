@@ -274,6 +274,29 @@ func checkTableHandle(root string, setting string, name string) error {
 	return fmt.Errorf("%s %q does not name a table in store/tables", setting, name)
 }
 
+func tableColumns(root, setting, name string) ([]catalogColumn, error) {
+	filename := filepath.Join(root, "store", "tables", "zz_catalog.json")
+	raw, err := os.ReadFile(filepath.Clean(filename))
+	if err != nil {
+		return nil, err
+	}
+	var catalog schemaCatalog
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		return nil, err
+	}
+	for _, schema := range catalog.Catalog.Schemas {
+		if schema.Name != "public" {
+			continue
+		}
+		for _, table := range schema.Tables {
+			if table.Rel.Name == name {
+				return table.Columns, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("%s %q is missing from the catalog", setting, name)
+}
+
 func modelColumns(file *ast.File, model string, modelImports, imports map[string]string) (map[string]tableColumn, error) {
 	for _, declaration := range file.Decls {
 		general, ok := declaration.(*ast.GenDecl)

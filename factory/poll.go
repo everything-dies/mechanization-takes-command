@@ -10,9 +10,9 @@ import (
 
 // RegisterPoll observes selected rows outside the database, then reconciles only the version observed.
 func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Service, task ScheduleTask, table store.Table[Row, Columns], size int,
-	version func(Row) int64, selectRows func(Tick) store.Filter[Row], observe func(context.Context, Services, Row, Tick) (Observation, error),
+	identity func(Row) string, selectRows func(Tick) store.Filter[Row], observe func(context.Context, Services, Row, Tick) (Observation, error),
 	reconcile func(context.Context, Env, Row, Observation, Tick) error) error {
-	if size < 1 || size > platform.MaxSweepPageSize || version == nil || selectRows == nil || observe == nil || reconcile == nil {
+	if size < 1 || size > platform.MaxSweepPageSize || identity == nil || selectRows == nil || observe == nil || reconcile == nil {
 		return errors.New("invalid poll page size or contracts")
 	}
 	task.Task = "poll"
@@ -42,7 +42,7 @@ func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Serv
 				}
 				return false, err
 			}
-			observedVersion := version(observed)
+			observedIdentity := identity(observed)
 			answer, err := observe(ctx, env.Services, observed, tick)
 			if err != nil {
 				return true, err
@@ -56,7 +56,7 @@ func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Serv
 				if loadErr != nil {
 					return loadErr
 				}
-				if version(current) != observedVersion {
+				if identity(current) != observedIdentity {
 					return nil
 				}
 				matched = true

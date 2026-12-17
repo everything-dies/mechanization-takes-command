@@ -3,6 +3,9 @@ package integration_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"sync"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
+	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
 	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -87,7 +91,7 @@ func TestPollDiscardsStaleObservation(test *testing.T) {
 	task := factory.ScheduleTask{Name: "poll-driver-groups", Trigger: "interval", Interval: "poll-driver-groups", Scope: "tenant",
 		Deadline: 3 * time.Second, MinHold: time.Second, MaxHold: 5 * time.Second}
 	mount := func(runtime *factory.Runtime, service *factory.Service) error {
-		return factory.RegisterPoll(runtime, service, task, tables.DriverGroups, 10, func(row tables.DriverGroup) int64 { return row.Version },
+		return factory.RegisterPoll(runtime, service, task, tables.DriverGroups, 10, func(row tables.DriverGroup) string { return fmt.Sprintf("%d:%s", row.Version, row.Generation) },
 			func(factory.Tick) store.Filter[tables.DriverGroup] { return store.Filter[tables.DriverGroup]{} },
 			func(context.Context, factory.Services, tables.DriverGroup, factory.Tick) (string, error) {
 				close(started)
@@ -106,12 +110,10 @@ func TestPollDiscardsStaleObservation(test *testing.T) {
 		test.Fatal("Observe did not start")
 	}
 	if err := database.Transaction(ctx, platform.TxOptions{Tenant: sweepCity}, func(tx platform.Tx) error {
-		row, err := tables.DriverGroups.Get(ctx, tx, "resident")
-		if err != nil {
+		if err := tables.DriverGroups.Delete(ctx, tx, "resident"); err != nil {
 			return err
 		}
-		row.Revision = "callback-r3"
-		_, err = tables.DriverGroups.Put(ctx, tx, row, row.Version)
+		_, err := tables.DriverGroups.Put(ctx, tx, tables.DriverGroup{ID: "resident", Revision: "replacement-r3", Name: "Replacement"}, platform.Absent)
 		return err
 	}); err != nil {
 		test.Fatal(err)
@@ -120,12 +122,97 @@ func TestPollDiscardsStaleObservation(test *testing.T) {
 	awaitFinish(test, leases)
 	if err := database.Transaction(ctx, platform.TxOptions{Tenant: sweepCity, ReadOnly: true}, func(tx platform.Tx) error {
 		row, err := tables.DriverGroups.Get(ctx, tx, "resident")
-		if err == nil && (row.Revision != "callback-r3" || row.Version != 2) {
+		if err == nil && (row.Revision != "replacement-r3" || row.Name != "Replacement" || row.Version != 1) {
 			test.Errorf("stale observation overwrote callback: %+v", row)
 		}
 		return err
 	}); err != nil {
 		test.Fatal(err)
+	}
+}
+
+func TestGeneratedPollDiscardsObservationForRecreatedRow(test *testing.T) {
+	pool, database := sweepDatabase(test)
+	ctx := test.Context()
+	options := platform.TxOptions{Tenant: sweepCity}
+	const id = "resident"
+	if err := database.Transaction(ctx, options, func(tx platform.Tx) error {
+		_, err := tables.DriverGroups.Put(ctx, tx, tables.DriverGroup{ID: id, Revision: "r1", Name: "Residents"}, platform.Absent)
+		return err
+	}); err != nil {
+		test.Fatal(err)
+	}
+
+	started, release := make(chan struct{}), make(chan struct{})
+	signalStarted := sync.OnceFunc(func() { close(started) })
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /groups/"+id, func(writer http.ResponseWriter, request *http.Request) {
+		signalStarted()
+		select {
+		case <-release:
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"id":"resident","revision":"outside-r2","name":"Outside residents"}`))
+		case <-request.Context().Done():
+		}
+	})
+	server := httptest.NewServer(mux)
+	test.Cleanup(server.Close)
+
+	var now time.Time
+	if err := pool.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+		test.Fatal(err)
+	}
+	clock := fake.NewControlledClock()
+	clock.Advance(now.Sub(clock.Now()))
+	leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(pool), finished: make(chan sweepCompletion, 1)}
+	deployment := platform.Deployment{Region: "west", Cron: map[string]string{"check-driver-groups": "* * * * *"},
+		Services: map[string]string{"driver-schema": server.URL}}
+	service, buildErr := checkdrivergroups.NewService(platform.Dependencies{Deployment: deployment, Config: startupConfig{},
+		Clock: clock, Store: database, Tenants: postgres.NewTenants(pool, deployment), Schedules: leases})
+	if buildErr != nil {
+		test.Fatal(buildErr)
+	}
+	if err := service.Start(ctx); err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := service.Stop(stop); err != nil {
+			test.Error(err)
+		}
+	})
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		test.Fatal("generated poll did not request the driver group")
+	}
+
+	var replacement tables.DriverGroup
+	if writeErr := database.Transaction(ctx, options, func(tx platform.Tx) error {
+		if err := tables.DriverGroups.Delete(ctx, tx, id); err != nil {
+			return err
+		}
+		var err error
+		replacement, err = tables.DriverGroups.Put(ctx, tx, tables.DriverGroup{ID: id, Revision: "replacement-r3", Name: "Replacement"}, platform.Absent)
+		return err
+	}); writeErr != nil {
+		test.Fatal(writeErr)
+	}
+	close(release)
+	finished := awaitFinish(test, &leases)
+	options.ReadOnly = true
+	if readErr := database.Transaction(ctx, options, func(tx platform.Tx) error {
+		row, err := tables.DriverGroups.Get(ctx, tx, id)
+		if err == nil && row != replacement {
+			test.Errorf("stale observation changed replacement: got %+v, want %+v", row, replacement)
+		}
+		return err
+	}); readErr != nil {
+		test.Fatal(readErr)
+	}
+	if finished.outcome != "empty" {
+		test.Errorf("generated poll outcome = %q, want empty", finished.outcome)
 	}
 }
 

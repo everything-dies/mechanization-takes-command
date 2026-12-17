@@ -1,13 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -51,26 +48,11 @@ func (list *List) checkSchema(root string) error {
 	if err := checkTableHandle(root, "list.row", list.Row); err != nil {
 		return err
 	}
-	filename := filepath.Join(root, "store", "tables", "zz_catalog.json")
-	raw, err := os.ReadFile(filepath.Clean(filename))
+	columns, err := tableColumns(root, "list.row", list.Row)
 	if err != nil {
 		return err
 	}
-	var catalog schemaCatalog
-	if err := json.Unmarshal(raw, &catalog); err != nil {
-		return err
-	}
-	for _, schema := range catalog.Catalog.Schemas {
-		if schema.Name != "public" {
-			continue
-		}
-		for _, table := range schema.Tables {
-			if table.Rel.Name == list.Row {
-				return list.checkColumns(table.Columns)
-			}
-		}
-	}
-	return fmt.Errorf("list.row %q is missing from the catalog", list.Row)
+	return list.checkColumns(columns)
 }
 
 func (list *List) checkColumns(columns []catalogColumn) error {

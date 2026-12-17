@@ -10,6 +10,12 @@ import (
 	"github.com/ogen-go/ogen/uri"
 )
 
+var (
+	rn2AllowedHeaders = map[string]string{
+		"PUT": "Content-Type",
+	}
+)
+
 func (s *Server) cutPrefix(path string) (string, bool) {
 	prefix := s.cfg.Prefix
 	if prefix == "" {
@@ -97,10 +103,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						s.handleGetGroupRequest([1]string{
 							args[0],
 						}, elemIsEscaped, w, r)
+					case "PUT":
+						s.handlePutGroupRequest([1]string{
+							args[0],
+						}, elemIsEscaped, w, r)
 					default:
 						s.notAllowed(w, r, notAllowedParams{
-							allowedMethods: "GET",
-							allowedHeaders: nil,
+							allowedMethods: "GET,PUT",
+							allowedHeaders: rn2AllowedHeaders,
 							acceptPost:     "",
 							acceptPatch:    "",
 						})
@@ -245,6 +255,15 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 						r.name = GetGroupOperation
 						r.summary = ""
 						r.operationID = "GetGroup"
+						r.operationGroup = ""
+						r.pathPattern = "/groups/{id}"
+						r.args = args
+						r.count = 1
+						return r, true
+					case "PUT":
+						r.name = PutGroupOperation
+						r.summary = ""
+						r.operationID = "PutGroup"
 						r.operationGroup = ""
 						r.pathPattern = "/groups/{id}"
 						r.args = args

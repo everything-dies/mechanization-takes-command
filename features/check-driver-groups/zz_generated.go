@@ -3,6 +3,7 @@
 package checkdrivergroups
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
@@ -19,8 +20,9 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Policies: map[string]factory.Policy{
 			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
 		},
+		Requires:  []string{"driver-schema"},
 		Transient: Transient,
-	}, tables.DriverGroups, 100, func(row Item) int64 { return row.Version }, Select, Observe, Reconcile)
+	}, tables.DriverGroups, 100, func(row Item) string { return fmt.Sprint(row.Version, ":", row.Generation) }, Select, Observe, Reconcile)
 }
 
 // NewService is the feature alone, as its tests build it.

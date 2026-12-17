@@ -6,6 +6,28 @@ servers:
   - url: http://localhost
 paths:
   /groups/{id}:
+    put:
+      operationId: PutGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DriverGroup'}
+      responses:
+        '201':
+          description: Group created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverGroup'}
+        '409': {description: Group already exists}
+        '429': {description: Rate limited}
+        '500': {description: Service failure}
+        '503': {description: Temporarily unavailable}
     get:
       operationId: GetGroup
       parameters:

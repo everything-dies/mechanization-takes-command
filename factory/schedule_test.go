@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -324,5 +325,25 @@ func TestStartupConverges(test *testing.T) {
 	}
 	if err := service.Start(context.Background()); err == nil {
 		test.Fatal("incompatible definition did not fail start")
+	}
+}
+
+func TestEnabledScheduleRejectsMissingServiceBeforeReadiness(test *testing.T) {
+	called := false
+	service, err := Build(platform.Dependencies{Clock: fake.NewClock()}, func(runtime *Runtime, service *Service) error {
+		service.mux.HandleFunc("GET /ready", func(http.ResponseWriter, *http.Request) {})
+		return RegisterSchedule(runtime, service, ScheduleTask{Name: "ensure", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: time.Minute,
+			Requires: []string{"driver-schema"}, Ensure: func(context.Context, Services, Tick) error { called = true; return nil }})
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(test.Context()); err == nil || !strings.Contains(err.Error(), `requires outside service "driver-schema"`) {
+		test.Fatalf("start error = %v", err)
+	}
+	response := httptest.NewRecorder()
+	service.HTTP.ServeHTTP(response, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/ready", nil))
+	if response.Code != http.StatusNotFound || called {
+		test.Fatalf("status=%d ensureCalled=%t", response.Code, called)
 	}
 }

@@ -131,7 +131,7 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 		assignments := make([]string, 0, len(columns))
 		for index, column := range columns {
 			switch column {
-			case "tenant", "version":
+			case "tenant", "version", "generation":
 				continue
 			}
 			insertColumns = append(insertColumns, column)
@@ -157,7 +157,7 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 		assignments := make([]string, 0, len(columns))
 		for index, column := range columns {
 			switch column {
-			case "tenant", "version":
+			case "tenant", "version", "generation":
 			case "id":
 				update.Where(update.Equal("id", values[index]))
 			default:

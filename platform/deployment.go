@@ -17,6 +17,7 @@ type Deployment struct {
 	Environment Environment
 	Cron        map[string]string
 	Intervals   map[string]time.Duration
+	Services    map[string]string
 }
 
 // Environment identifies the deployment environment. The empty value defaults to EnvProd.

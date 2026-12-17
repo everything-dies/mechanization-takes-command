@@ -41,7 +41,11 @@ type Mount func(runtime *Runtime, service *Service) error
 
 // Build validates feature declarations without doing I/O or publishing routes.
 func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
-	return BuildWithServices(deps, Services{}, mounts...)
+	services, err := configuredServices(deps)
+	if err != nil {
+		return Service{}, err
+	}
+	return BuildWithServices(deps, services, mounts...)
 }
 
 // BuildWithServices builds a service with its configured outside-service handles.
@@ -118,6 +122,11 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			}
 		}
 		for _, task := range enabledSchedules {
+			for _, dependency := range task.Requires {
+				if !runtime.Services.Has(dependency) {
+					return fmt.Errorf("schedule %q requires outside service %q", task.Name, dependency)
+				}
+			}
 			active.hasFlags = active.hasFlags || len(task.Flags) > 0
 		}
 		if active.hasFlags {

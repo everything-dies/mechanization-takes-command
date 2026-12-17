@@ -166,7 +166,7 @@ func TestScheduleStubsIncludeRunAndEnsure(test *testing.T) {
 
 func TestSweepContracts(test *testing.T) {
 	valid := Feature{Kind: "schedule", Trigger: "cron", Cron: "expire-price-pilots", Scope: "tenant", Task: "sweep", Deadline: "45s",
-		Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Table: "price-pilots"}, PageSize: 100, name: "expire-price-pilots"}
+		Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Row: "price-pilots"}, PageSize: 100, name: "expire-price-pilots"}
 	_, contracts := valid.contracts()
 	if len(contracts) != 2 || contracts[0].signature() != "func Select(tick factory.Tick) store.Filter[Item]" ||
 		contracts[1].signature() != "func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error" {
@@ -203,7 +203,7 @@ func TestSweepContracts(test *testing.T) {
 	if err := tablesRoot.WriteFile("zz_tables.go", generatedTables, 0o600); err != nil {
 		test.Fatal(err)
 	}
-	const declaration = `{"kind":"schedule","trigger":"interval","interval":"review-tariffs","scope":"tenant","task":"sweep","source":{"table":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}`
+	const declaration = `{"kind":"schedule","trigger":"interval","interval":"review-tariffs","scope":"tenant","task":"sweep","source":{"row":"tariffs"},"pageSize":100,"age":"24h","lock":{"min":"1s","max":"55s"},"deadline":"45s"}`
 	feature(test, root, "review-tariffs", declaration, "")
 	if err := run(test, root); err != nil {
 		test.Fatal(err)
@@ -234,7 +234,7 @@ func TestSweepContracts(test *testing.T) {
 		{`"pageSize":100`, `"pageSize":1001`, "pageSize must not exceed"},
 		{`"scope":"tenant"`, `"scope":"region"`, "a sweep requires tenant scope"},
 		{`"age":"24h"`, `"age":"0s"`, "age must be a positive duration"},
-		{`"table":"tariffs"`, `"table":"schedule_state"`, "does not name a table in store/tables"},
+		{`"row":"tariffs"`, `"row":"schedule_state"`, `source.row "schedule_state" does not name a table in store/tables`},
 		{`"task":"sweep"`, `"task":"run"`, "source, pageSize and age only apply to task sweep"},
 	} {
 		feature(test, root, "review-tariffs", strings.Replace(declaration, invalid.field, invalid.value, 1), string(stub))
@@ -242,9 +242,35 @@ func TestSweepContracts(test *testing.T) {
 	}
 }
 
+func TestPollRequiresGenerationColumn(test *testing.T) {
+	root := test.TempDir()
+	path := filepath.Join(root, "store", "tables")
+	if err := os.MkdirAll(path, 0o750); err != nil {
+		test.Fatal(err)
+	}
+	tablesRoot, err := os.OpenRoot(path)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = tablesRoot.Close() }()
+	for _, file := range []string{"zz_tables.go", "zz_catalog.json"} {
+		data := readFixture(test, filepath.Join("../../store/tables", file))
+		if writeErr := tablesRoot.WriteFile(file, data, 0o600); writeErr != nil {
+			test.Fatal(writeErr)
+		}
+	}
+	const declaration = `{"kind":"schedule","trigger":"cron","cron":"check-driver-groups","scope":"tenant","task":"poll","source":{"row":"driver-groups"},"pageSize":100,"lock":{"min":"5s","max":"4m"},"deadline":"3m"}`
+	feature(test, root, "check-driver-groups", strings.Replace(declaration, `"row":"driver-groups"`, `"row":"tariffs"`, 1), "")
+	expect(test, run(test, root), `source.row "tariffs" requires a generation column for poll`)
+	feature(test, root, "check-driver-groups", declaration, "")
+	if buildErr := run(test, root); buildErr != nil {
+		test.Fatal(buildErr)
+	}
+}
+
 func TestRefreshPageLimitValidation(test *testing.T) {
 	feature := Feature{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m",
-		Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 1001}
+		Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Row: "driver-groups"}, PageSize: 1001}
 	if problems := feature.check(nil, nil); !slices.Contains(problems, "pageSize must not exceed 1000") {
 		test.Fatalf("refresh page size validation = %v", problems)
 	}

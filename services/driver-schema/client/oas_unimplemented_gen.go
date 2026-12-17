@@ -26,3 +26,10 @@ func (UnimplementedHandler) GetGroup(ctx context.Context, params GetGroupParams)
 func (UnimplementedHandler) ListGroups(ctx context.Context, params ListGroupsParams) (r ListGroupsRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
+
+// PutGroup implements PutGroup operation.
+//
+// PUT /groups/{id}
+func (UnimplementedHandler) PutGroup(ctx context.Context, req *DriverGroup, params PutGroupParams) (r PutGroupRes, _ error) {
+	return r, ht.ErrNotImplemented
+}

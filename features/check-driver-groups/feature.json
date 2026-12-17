@@ -5,7 +5,7 @@
   "scope": "tenant",
   "task": "poll",
   "regionSwitch": true,
-  "source": {"table": "driver-groups"},
+  "source": {"row": "driver-groups"},
   "pageSize": 100,
   "lock": {"min": "5s", "max": "4m"},
   "deadline": "3m",

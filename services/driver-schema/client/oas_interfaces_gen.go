@@ -10,3 +10,7 @@ type GetGroupRes interface {
 type ListGroupsRes interface {
 	listGroupsRes()
 }
+
+type PutGroupRes interface {
+	putGroupRes()
+}

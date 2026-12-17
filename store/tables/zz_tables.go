@@ -115,15 +115,18 @@ type driverGroupsColumns struct {
 	Revision store.Text[DriverGroup]
 	// Name filters and sorts by name.
 	Name store.Text[DriverGroup]
+	// Generation filters and sorts by generation.
+	Generation store.Text[DriverGroup]
 }
 
 // DriverGroups is the typed handle for the driver_groups table.
 var DriverGroups = store.NewTable[DriverGroup](relational.Key(), "driver_groups", true, driverGroupsColumns{
-	Tenant:   store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "tenant")},
-	ID:       store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "id")},
-	Version:  store.NewColumn[int64, DriverGroup](relational.Key(), "version"),
-	Revision: store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "revision")},
-	Name:     store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "name")},
+	Tenant:     store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "tenant")},
+	ID:         store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "id")},
+	Version:    store.NewColumn[int64, DriverGroup](relational.Key(), "version"),
+	Revision:   store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "revision")},
+	Name:       store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "name")},
+	Generation: store.Text[DriverGroup]{Column: store.NewColumn[string, DriverGroup](relational.Key(), "generation")},
 })
 
 type facilitiesColumns struct {

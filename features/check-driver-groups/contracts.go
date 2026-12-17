@@ -31,6 +31,9 @@ func Observe(ctx context.Context, services factory.Services, item Item, _ factor
 	if !ok {
 		return Observation{}, errors.New("driver schema returned no group")
 	}
+	if value.ID != item.ID {
+		return Observation{}, errors.New("driver schema returned a different group")
+	}
 	return Observation{ID: value.ID, Revision: value.Revision, Name: value.Name}, nil
 }
 

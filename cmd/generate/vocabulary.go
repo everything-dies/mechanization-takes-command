@@ -25,6 +25,12 @@ type List struct {
 	Count bool                `json:"count"`
 }
 
+// SweepSource selects the city row read by a sweep or poll.
+// A poll requires a generation column to distinguish rows that reuse the same ID.
+type SweepSource struct {
+	Row string `json:"row"`
+}
+
 func (resource Resource) describe() string {
 	if resource.Row != "" {
 		return "row of " + resource.Row
@@ -135,7 +141,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 				{name: "Observe", params: []param{ctxParam, servicesParam, p("item", "Item"), p("tick", "factory.Tick")}, results: []string{"Observation", "error"}, required: true,
 					doc: "Observe reads the selected item's current state from an outside service, without holding a database transaction.", stub: "return Observation{}, errors.New(\"not decided yet\")"},
 				{name: "Reconcile", params: []param{ctxParam, envParam, p("item", "Item"), p("observation", "Observation"), p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
-					doc: "Reconcile applies an observation only when the selected row's version is still current.", stub: undecided},
+					doc: "Reconcile applies an observation only when the selected row's generation and version are still current.", stub: undecided},
 				transient(),
 			}
 		case "refresh":

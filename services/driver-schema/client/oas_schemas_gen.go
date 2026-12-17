@@ -40,6 +40,7 @@ func (s *DriverGroup) SetName(val string) {
 }
 
 func (*DriverGroup) getGroupRes() {}
+func (*DriverGroup) putGroupRes() {}
 
 // Ref: #/components/schemas/DriverGroupPage
 type DriverGroupPage struct {
@@ -103,3 +104,23 @@ func (*ListGroupsServiceUnavailable) listGroupsRes() {}
 type ListGroupsTooManyRequests struct{}
 
 func (*ListGroupsTooManyRequests) listGroupsRes() {}
+
+// PutGroupConflict is response for PutGroup operation.
+type PutGroupConflict struct{}
+
+func (*PutGroupConflict) putGroupRes() {}
+
+// PutGroupInternalServerError is response for PutGroup operation.
+type PutGroupInternalServerError struct{}
+
+func (*PutGroupInternalServerError) putGroupRes() {}
+
+// PutGroupServiceUnavailable is response for PutGroup operation.
+type PutGroupServiceUnavailable struct{}
+
+func (*PutGroupServiceUnavailable) putGroupRes() {}
+
+// PutGroupTooManyRequests is response for PutGroup operation.
+type PutGroupTooManyRequests struct{}
+
+func (*PutGroupTooManyRequests) putGroupRes() {}

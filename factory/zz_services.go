@@ -50,6 +50,34 @@ func (services Services) WithPolicies(policies map[string]Policy) Services {
 	return services
 }
 
+// Has reports whether a named outside-service handle is configured.
+func (services Services) Has(name string) bool {
+	switch name {
+	case "driver-schema":
+		return services.DriverSchema != nil
+	case "occupancy":
+		return services.Occupancy != nil
+	case "optimizer":
+		return services.Optimizer != nil
+	case "warehouse":
+		return services.Warehouse != nil
+	default:
+		return false
+	}
+}
+
+func configuredServices(deps platform.Dependencies) (Services, error) {
+	var services Services
+	if endpoint := deps.Deployment.Services["driver-schema"]; endpoint != "" {
+		var err error
+		services.DriverSchema, err = NewDriverSchema(endpoint)
+		if err != nil {
+			return Services{}, err
+		}
+	}
+	return services, nil
+}
+
 // WithTransient returns service handles that use the feature's retry rule.
 func (services Services) WithTransient(transient Transient) Services {
 	services.transient = transient
@@ -141,6 +169,28 @@ func (handle *DriverSchema) ListGroups(ctx context.Context, argument1 driversche
 		case *driverschema.ListGroupsServiceUnavailable:
 			return nil, MapServiceStatus(503)
 		case *driverschema.ListGroupsTooManyRequests:
+			return nil, MapServiceStatus(429)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// PutGroup calls DriverSchema.PutGroup with the client.
+func (handle *DriverSchema) PutGroup(ctx context.Context, argument1 *driverschema.DriverGroup, argument2 driverschema.PutGroupParams) (driverschema.PutGroupRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (driverschema.PutGroupRes, error) {
+		var zeroResult driverschema.PutGroupRes
+		result, err := handle.client.PutGroup(executionContext, argument1, argument2)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *driverschema.PutGroupConflict:
+			return nil, MapServiceStatus(409)
+		case *driverschema.PutGroupInternalServerError:
+			return nil, MapServiceStatus(500)
+		case *driverschema.PutGroupServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		case *driverschema.PutGroupTooManyRequests:
 			return nil, MapServiceStatus(429)
 		}
 		return result, nil

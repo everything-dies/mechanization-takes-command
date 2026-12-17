@@ -1,0 +1,18 @@
+{
+  "kind": "schedule",
+  "trigger": "startup",
+  "scope": "region",
+  "task": "ensure",
+  "regionSwitch": true,
+  "deadline": "2m",
+  "calls": {
+    "driver-schema": {
+      "attempts": 3,
+      "base": "100ms",
+      "max": "1s",
+      "timeout": "5s",
+      "failures": 5,
+      "cooldown": "30s"
+    }
+  }
+}

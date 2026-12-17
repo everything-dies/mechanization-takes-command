@@ -263,6 +263,20 @@ import (
 		fmt.Fprintf(&source, "\tif services.%s != nil { services.%s = services.%s.With%sPolicy(policies[%q]) }\n", service.field, service.field, service.field, service.name, service.key)
 	}
 	source.WriteString("\treturn services\n}\n")
+	source.WriteString("\n// Has reports whether a named outside-service handle is configured.\nfunc (services Services) Has(name string) bool { switch name {\n")
+	for index := range services {
+		fmt.Fprintf(&source, "case %q: return services.%s != nil\n", services[index].key, services[index].field)
+	}
+	source.WriteString("default: return false } }\n")
+	source.WriteString("\nfunc configuredServices(deps platform.Dependencies) (Services, error) {\n\tvar services Services\n")
+	for index := range services {
+		service := &services[index]
+		if service.protocol != "http" || service.config.Auth.Audience != "" {
+			continue
+		}
+		fmt.Fprintf(&source, "\tif endpoint := deps.Deployment.Services[%q]; endpoint != \"\" { var err error; services.%s, err = New%s(endpoint); if err != nil { return Services{}, err } }\n", service.key, service.field, service.name)
+	}
+	source.WriteString("\treturn services, nil\n}\n")
 	source.WriteString("\n// WithTransient returns service handles that use the feature's retry rule.\nfunc (services Services) WithTransient(transient Transient) Services {\n\tservices.transient = transient\n")
 	for index := range services {
 		service := &services[index]

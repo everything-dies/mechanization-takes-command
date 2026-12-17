@@ -36,11 +36,12 @@ type Document struct {
 }
 
 type DriverGroup struct {
-	Tenant   string `db:"tenant"`
-	ID       string `db:"id"`
-	Version  int64  `db:"version"`
-	Revision string `db:"revision"`
-	Name     string `db:"name"`
+	Tenant     string `db:"tenant"`
+	ID         string `db:"id"`
+	Version    int64  `db:"version"`
+	Revision   string `db:"revision"`
+	Name       string `db:"name"`
+	Generation string `db:"generation"`
 }
 
 type Facility struct {

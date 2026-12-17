@@ -11,7 +11,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-func (source SweepSource) name() string { return strings.ReplaceAll(source.Table, "-", "_") }
+func (source SweepSource) name() string { return strings.ReplaceAll(source.Row, "-", "_") }
 
 func (feature *Feature) sweepProblems(fields, shared []string) []string {
 	var problems []string
@@ -33,10 +33,26 @@ func (feature *Feature) sweepProblems(fields, shared []string) []string {
 }
 
 func (feature *Feature) checkSweepSource(root string) error {
-	if feature.Task != "sweep" && feature.Task != "poll" && feature.Task != "refresh" {
+	if feature.Task != "sweep" && feature.Task != "poll" {
 		return nil
 	}
-	return checkTableHandle(root, "source.table", feature.Source.name())
+	if feature.Source == nil || feature.Source.Row == "" {
+		return fmt.Errorf("%s task requires source.row", feature.Task)
+	}
+	name := feature.Source.name()
+	if err := checkTableHandle(root, "source.row", name); err != nil {
+		return err
+	}
+	if feature.Task == "poll" {
+		columns, err := tableColumns(root, "source.row", name)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(columns, func(column catalogColumn) bool { return column.Name == "generation" }) {
+			return fmt.Errorf("source.row %q requires a generation column for poll", name)
+		}
+	}
+	return nil
 }
 
 func (feature *Feature) checkSweepItem(item *ast.TypeSpec) string {
@@ -60,6 +76,14 @@ func (feature *Feature) scheduleWiring(present map[string]bool) string {
 		duration(feature.Deadline), duration(lock.Min), duration(lock.Max), feature.RegionSwitch,
 		stringList(feature.Shared, "string"), stringList(feature.Flags, "string"))
 	settings += policies(feature.Calls)
+	if len(feature.Calls) != 0 {
+		names := make([]string, 0, len(feature.Calls))
+		for name := range feature.Calls {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		settings += "Requires: " + stringList(names, "string") + ",\n"
+	}
 	if present["Transient"] {
 		settings += "Transient: Transient,\n"
 	}
@@ -74,7 +98,7 @@ func (feature *Feature) scheduleWiring(present map[string]bool) string {
 			settings, handle, feature.PageSize, duration(feature.Age))
 	case "poll":
 		handle, _ := tableNames(feature.Source.name())
-		return fmt.Sprintf("return factory.RegisterPoll(runtime, service, %s}, tables.%s, %d, func(row Item) int64 { return row.Version }, Select, Observe, Reconcile)\n",
+		return fmt.Sprintf("return factory.RegisterPoll(runtime, service, %s}, tables.%s, %d, func(row Item) string { return fmt.Sprint(row.Version, \":\", row.Generation) }, Select, Observe, Reconcile)\n",
 			settings, handle, feature.PageSize)
 	case "refresh":
 		return fmt.Sprintf("return factory.RegisterRefresh(runtime, service, %s}, %d, Fetch, Reconcile)\n", settings, feature.PageSize)

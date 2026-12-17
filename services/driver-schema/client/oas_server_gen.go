@@ -16,6 +16,10 @@ type Handler interface {
 	//
 	// GET /groups
 	ListGroups(ctx context.Context, params ListGroupsParams) (ListGroupsRes, error)
+	// PutGroup implements PutGroup operation.
+	//
+	// PUT /groups/{id}
+	PutGroup(ctx context.Context, req *DriverGroup, params PutGroupParams) (PutGroupRes, error)
 }
 
 // Server implements http server based on OpenAPI v3 specification and

@@ -12,6 +12,7 @@ import (
 	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
 	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
 	createtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/create-tariff"
+	ensurepilotlayers "github.com/fernandocamargo/contracts-experiment/service-contracts/features/ensure-pilot-layers"
 	estimatetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/estimate-tariff"
 	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
 	exportpilotresults "github.com/fernandocamargo/contracts-experiment/service-contracts/features/export-pilot-results"
@@ -40,6 +41,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		checkdrivergroups.Mount,
 		claimpilotcapacity.Mount,
 		createtariff.Mount,
+		ensurepilotlayers.Mount,
 		estimatetariff.Mount,
 		expirepricepilots.Mount,
 		exportpilotresults.Mount,

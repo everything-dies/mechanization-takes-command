@@ -8,4 +8,5 @@ type OperationName = string
 const (
 	GetGroupOperation   OperationName = "GetGroup"
 	ListGroupsOperation OperationName = "ListGroups"
+	PutGroupOperation   OperationName = "PutGroup"
 )

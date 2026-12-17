@@ -18,6 +18,7 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Policies: map[string]factory.Policy{
 			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
 		},
+		Requires: []string{"driver-schema"},
 	}, 100, Fetch, Reconcile)
 }
 

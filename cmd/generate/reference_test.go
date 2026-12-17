@@ -67,9 +67,9 @@ var referenceFeatures = []*Feature{
 	{Kind: "schedule", Trigger: "cron", Cron: "refresh-tariff-summary", Scope: "tenant", Task: "run", Deadline: "3m", Lock: &ScheduleLock{Min: "10s", Max: "4m"}},
 	{Kind: "schedule", Trigger: "startup", Scope: "tenant", Task: "run", Deadline: "2m"},
 	{Kind: "schedule", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: "2m"},
-	{Kind: "schedule", Trigger: "cron", Cron: "review-tariffs", Scope: "tenant", Task: "sweep", Age: "24h", Deadline: "45s", Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Table: "tariffs"}, PageSize: 100},
-	{Kind: "schedule", Trigger: "cron", Cron: "check-driver-groups", Scope: "tenant", Task: "poll", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 100},
-	{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Table: "driver-groups"}, PageSize: 100},
+	{Kind: "schedule", Trigger: "cron", Cron: "review-tariffs", Scope: "tenant", Task: "sweep", Age: "24h", Deadline: "45s", Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Row: "tariffs"}, PageSize: 100},
+	{Kind: "schedule", Trigger: "cron", Cron: "check-driver-groups", Scope: "tenant", Task: "poll", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Row: "driver-groups"}, PageSize: 100},
+	{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, PageSize: 100},
 }
 
 func TestScheduleVocabulary(test *testing.T) {
@@ -136,7 +136,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `task` |", "field task"},
 		{"| `lock.min` |", "field lock.min"},
 		{"| `lock.max` |", "field lock.max"},
-		{"| `source.table` |", "field source.table"},
+		{"| `source.row` |", "field source.row"},
 		{"| `pageSize` |", "field pageSize"},
 		{"| `age` |", "field age"},
 		{"| `Item` |", "type Item"},

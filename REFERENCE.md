@@ -222,6 +222,9 @@ func (env Env) Publish(topic string, body any) error
 | `RelayJobs` | Registers one queue per sink. River retries transient failures within the job's attempt limit and cancels permanent refusals. Persisting a send result gets a fresh timeout from River's configured job timeout. An unset or unlimited job timeout uses River's default for persistence. |
 | `RelayTx` | Resolves the job's city, loads its event in that city's scope and records the outcome. The sink call runs outside the transaction. A successful send and job completion commit together. A sent delivery completes without repeating the call. |
 | `outbox_deliveries.error_code` | Stores `refused` or `exhausted` for terminal failures. Outside error details stay out of the delivery and job records. |
+| `outbox_deliveries.attempts` | Records the attempt that committed a terminal outcome. For deliveries without a recorded count, status reads the River count when the job is available. |
+| `outbox_deliveries.updated_at` | Records when the delivery was staged or its terminal outcome was written. Deliveries predating this field use the event creation time. |
+| `Deliveries.Status` | Returns the delivery ID, state, attempts, last recorded delivery change and safe error code within the caller's city. A pending delivery whose job was discarded, cancelled or lost reports `failed` with code `discarded`, `cancelled` or `failed`, respectively. A recorded `sent` remains visible while the flow awaits an outside answer. |
 
 ```json
 {

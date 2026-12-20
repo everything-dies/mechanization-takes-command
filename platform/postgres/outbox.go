@@ -21,6 +21,51 @@ func (outboxJobArguments) Kind() string { return outboxDeliveryKind }
 var _ platform.OutboxTx = (*transaction)(nil)
 var _ platform.RelayTx = (*transaction)(nil)
 var _ platform.RelayJobs = (*Jobs)(nil)
+var _ platform.Deliveries = (*Store)(nil)
+
+// Status returns the durable delivery state and reconciles failures recorded by River.
+func (store *Store) Status(ctx context.Context, tenant string, deliveryID string) (platform.DeliveryState, error) {
+	if tenant == "" || tenant == platform.EveryTenant || deliveryID == "" {
+		return platform.DeliveryState{}, platform.ErrNotFound
+	}
+	var status platform.DeliveryState
+	// Read both records from one snapshot so a concurrent send cannot split the outcome.
+	err := store.Transaction(ctx, platform.TxOptions{Tenant: tenant, ReadOnly: true, Isolation: platform.RepeatableRead}, func(tx platform.Tx) error {
+		var job platform.JobRef
+		if queryError := tx.(*transaction).native.QueryRow(ctx, `
+			SELECT delivery.id, delivery.state, delivery.attempts, COALESCE(delivery.updated_at, event.created_at),
+			       delivery.error_code, delivery.job_id, delivery.sink
+			FROM public.outbox_deliveries AS delivery
+			JOIN public.outbox_messages AS event ON (event.tenant, event.id) = (delivery.tenant, delivery.message_id)
+			WHERE delivery.tenant = $1 AND delivery.id = $2`, tenant, deliveryID).
+			Scan(&status.DeliveryID, &status.State, &status.Attempts, &status.UpdatedAt, &status.ErrorCode, &job.ID, &job.Queue); queryError != nil {
+			return queryError
+		}
+		if status.State != "pending" && status.Attempts > 0 {
+			return nil
+		}
+		var jobs Jobs
+		jobState, stateError := jobs.State(ctx, tx, job)
+		if errors.Is(stateError, platform.ErrNotFound) {
+			if status.State == "pending" {
+				status.State, status.ErrorCode = "failed", "failed"
+			}
+			return nil
+		}
+		if stateError != nil {
+			return stateError
+		}
+		status.Attempts = jobState.Attempts
+		if status.State == "pending" && (jobState.State == "discarded" || jobState.State == "cancelled") {
+			status.State, status.ErrorCode = "failed", jobState.State
+		}
+		return nil
+	})
+	if err != nil {
+		return platform.DeliveryState{}, err
+	}
+	return status, nil
+}
 
 func (transaction *transaction) InsertDelivery(ctx context.Context, delivery platform.Delivery, attempts int) error {
 	// Reserve the job ID first so the delivery always has a job reference.
@@ -72,7 +117,7 @@ func (transaction *transaction) FinishDelivery(ctx context.Context, job platform
 	// Hold this attempt's job row until the delivery update and any completion commit.
 	result, err := transaction.native.Exec(ctx, `
 		UPDATE public.outbox_deliveries
-		SET state = $1, error_code = $2
+		SET state = $1, error_code = $2, attempts = $7, updated_at = statement_timestamp()
 		WHERE tenant = $3 AND id = $4 AND job_id = $5 AND sink = $6 AND state = 'pending'
 		  AND EXISTS (SELECT 1 FROM public.river_job
 		              WHERE id = $5 AND queue = $6 AND state = 'running' AND attempt = $7 FOR UPDATE)`,

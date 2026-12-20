@@ -102,7 +102,9 @@ const outboxOperation = "PublishEvent"
 
 const outboxWorkersField = "OutboxWorkers"
 
-var relayContracts = []string{"RelayJobs", "RelayTx", "outbox_deliveries.error_code"}
+var relayContracts = []string{
+	"RelayJobs", "RelayTx", "outbox_deliveries.error_code", "outbox_deliveries.attempts", "outbox_deliveries.updated_at", "Deliveries.Status",
+}
 
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},

@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 )
 
 const relayCrashDB = "SC_RELAY_CRASH_DATABASE"
+const relayCrashFailure = "SC_RELAY_CRASH_FAILURE"
 const relaySinkName = "tariff-changes"
 
 type relaySink func(context.Context, platform.Outbound, platform.Delivery) error
@@ -53,7 +56,7 @@ func TestRelayCrashAfterOutsideAcceptance(test *testing.T) {
 	pool := storetest.New(test)
 	stageRelay(test, ctx, pool, 3)
 	var first relayAcceptance
-	crashRelayWorker(test, ctx, pool, func(receipt relayAcceptance) {
+	crashRelayWorker(test, ctx, pool, false, func(receipt relayAcceptance) {
 		first = receipt
 		requireRelayState(test, ctx, pool, relayState{"pending", "", "running", 1, 3, 0}, false)
 	})
@@ -126,6 +129,99 @@ func TestRelayDeliveryOutcomes(test *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBrokerDeliveryFailureRemainsVisible(test *testing.T) {
+	test.Run("exhausted", func(test *testing.T) {
+		ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+		defer cancel()
+		pool := storetest.New(test)
+		store := postgres.New(pool)
+		job := stageRelay(test, ctx, pool, 3)
+		pending := requireDeliveryStatus(test, ctx, store, "pending", "", 0)
+		// Hold delayed retries for the explicit retry below.
+		config := river.Config{TestOnly: true, LeaderElectionDisabled: true}
+		startRelay(test, ctx, pool, store, config,
+			func(context.Context, platform.Outbound, platform.Delivery) error {
+				return fmt.Errorf("%w: private broker detail", platform.ErrUnavailable)
+			})
+		requireRelayState(test, ctx, pool, relayState{"pending", "", "retryable", 2, 3, 0}, true)
+		requireDeliveryStatus(test, ctx, store, "pending", "", 2)
+		retryRelay(test, ctx, pool, job)
+		requireRelayState(test, ctx, pool, relayState{"failed", "exhausted", "discarded", 3, 3, 0}, true)
+		failed := requireDeliveryStatus(test, ctx, store, "failed", "exhausted", 3)
+		if !failed.UpdatedAt.After(pending.UpdatedAt) {
+			test.Fatalf("failure timestamp %v did not advance from %v", failed.UpdatedAt, pending.UpdatedAt)
+		}
+		for _, tenant := range []string{"porto", platform.EveryTenant} {
+			if _, lookupError := store.Status(ctx, tenant, "day-rate-delivery"); !errors.Is(lookupError, platform.ErrNotFound) {
+				test.Fatalf("status error for city scope %q = %v, want not found", tenant, lookupError)
+			}
+		}
+	})
+	test.Run("interrupted", func(test *testing.T) {
+		ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+		defer cancel()
+		pool := storetest.New(test)
+		store := postgres.New(pool)
+		job := stageRelay(test, ctx, pool, 1)
+		pending := requireDeliveryStatus(test, ctx, store, "pending", "", 0)
+		crashRelayWorker(test, ctx, pool, true, func(receipt relayAcceptance) {
+			if receipt.Attempt != 1 {
+				test.Fatalf("worker stopped on attempt %d, want 1", receipt.Attempt)
+			}
+			requireRelayState(test, ctx, pool, relayState{"pending", "", "running", 1, 1, 0}, false)
+		})
+		// Make the crashed attempt eligible for River's normal rescue pass.
+		result, err := pool.Exec(ctx, "UPDATE public.river_job SET attempted_at = now() - interval '2 hours' WHERE id = $1 AND state = 'running'", job)
+		if err != nil || result.RowsAffected() != 1 {
+			test.Fatalf("age crashed relay: %v", err)
+		}
+		startRelay(test, ctx, pool, store, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error {
+			test.Error("River retried a crashed final attempt")
+			return platform.ErrRejected
+		})
+		requireRelayState(test, ctx, pool, relayState{"pending", "", "discarded", 1, 1, 0}, true)
+		failed := requireDeliveryStatus(test, ctx, store, "failed", "discarded", 1)
+		if !failed.UpdatedAt.Equal(pending.UpdatedAt) {
+			test.Fatalf("reconciled timestamp = %v, want last recorded delivery change %v", failed.UpdatedAt, pending.UpdatedAt)
+		}
+	})
+	test.Run("accepted", func(test *testing.T) {
+		ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+		defer cancel()
+		pool := storetest.New(test)
+		store := postgres.New(pool)
+		job := stageRelay(test, ctx, pool, 1)
+		pending := requireDeliveryStatus(test, ctx, store, "pending", "", 0)
+		startRelay(test, ctx, pool, store, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error { return nil })
+		requireRelayState(test, ctx, pool, relayState{"sent", "", "completed", 1, 1, 1}, true)
+		sent := requireDeliveryStatus(test, ctx, store, "sent", "", 1)
+		if !sent.UpdatedAt.After(pending.UpdatedAt) {
+			test.Fatalf("send timestamp %v did not advance from %v", sent.UpdatedAt, pending.UpdatedAt)
+		}
+		client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "public"})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if _, deleteError := client.JobDelete(ctx, job); deleteError != nil {
+			test.Fatal(deleteError)
+		}
+		retained := requireDeliveryStatus(test, ctx, store, "sent", "", 1)
+		if !retained.UpdatedAt.Equal(sent.UpdatedAt) {
+			test.Fatalf("retained send timestamp = %v, want %v", retained.UpdatedAt, sent.UpdatedAt)
+		}
+	})
+}
+
+func requireDeliveryStatus(test *testing.T, ctx context.Context, deliveries platform.Deliveries, state, code string, attempts int) platform.DeliveryState {
+	test.Helper()
+	status, err := deliveries.Status(ctx, "lisbon", "day-rate-delivery")
+	if err != nil || status.DeliveryID != "day-rate-delivery" || status.State != state ||
+		status.ErrorCode != code || status.Attempts != attempts || status.UpdatedAt.IsZero() {
+		test.Fatalf("delivery status = %+v, error %v, want %s/%q after %d attempts with a timestamp", status, err, state, code, attempts)
+	}
+	return status
 }
 
 func retryRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, job int64) {
@@ -220,7 +316,7 @@ func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store 
 	})
 }
 
-func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, verify func(relayAcceptance)) {
+func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, failure bool, verify func(relayAcceptance)) {
 	test.Helper()
 	binary, err := os.Executable()
 	if err != nil {
@@ -238,7 +334,8 @@ func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 	}
 	defer func() { _ = stderr.Close() }()
 	process, err := os.StartProcess(binary, []string{binary, "-test.run=^TestRelayCrashAfterOutsideAcceptance$"}, &os.ProcAttr{
-		Env: append(os.Environ(), relayCrashDB+"="+pool.Config().ConnConfig.Database), Files: []*os.File{os.Stdin, output, stderr},
+		Env:   append(os.Environ(), relayCrashDB+"="+pool.Config().ConnConfig.Database, relayCrashFailure+"="+strconv.FormatBool(failure)),
+		Files: []*os.File{os.Stdin, output, stderr},
 	})
 	if err != nil {
 		test.Fatal(err)
@@ -271,7 +368,8 @@ func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 
 type relayCrashStore struct {
 	platform.Store
-	job platform.JobRef
+	job     platform.JobRef
+	failure bool
 }
 
 func (store relayCrashStore) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
@@ -289,7 +387,11 @@ func (store relayCrashStore) Transaction(ctx context.Context, options platform.T
 			if err != nil {
 				return err
 			}
-			if deliveryState != "sent" || jobState.State != "completed" {
+			wantDelivery, wantJob := "sent", "completed"
+			if store.failure {
+				wantDelivery, wantJob = "failed", "running"
+			}
+			if deliveryState != wantDelivery || jobState.State != wantJob {
 				return fmt.Errorf("uncommitted delivery is %s and job is %s", deliveryState, jobState.State)
 			}
 			// The parent kills the subprocess while this transaction is still open.
@@ -319,9 +421,16 @@ func runRelayCrashWorker(test *testing.T, database string) {
 	if err := pool.QueryRow(test.Context(), "SELECT id FROM public.river_job WHERE queue = $1", job.Queue).Scan(&job.ID); err != nil {
 		test.Fatal("cannot read the crash fixture job")
 	}
-	startRelay(test, test.Context(), pool, relayCrashStore{Store: postgres.New(pool), job: job},
+	failure := os.Getenv(relayCrashFailure) == "true"
+	startRelay(test, test.Context(), pool, relayCrashStore{Store: postgres.New(pool), job: job, failure: failure},
 		river.Config{TestOnly: true, LeaderElectionDisabled: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
-			return json.NewEncoder(os.Stdout).Encode(acceptance(ctx, event, delivery))
+			if encodeError := json.NewEncoder(os.Stdout).Encode(acceptance(ctx, event, delivery)); encodeError != nil {
+				return encodeError
+			}
+			if failure {
+				return fmt.Errorf("%w: private broker detail", platform.ErrUnavailable)
+			}
+			return nil
 		})
 	<-test.Context().Done()
 }

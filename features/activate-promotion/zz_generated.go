@@ -12,6 +12,8 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	service.FeatureEvents["activate-promotion"] = []string{"pilot.promotion-history"}
+	service.OutboxRoutes["pilot.promotion-history"] = nil
 	policies := map[string]factory.Policy{}
 	return factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{
 		Name:          "activate-promotion",

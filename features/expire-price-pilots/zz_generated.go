@@ -13,6 +13,8 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	service.FeatureEvents["expire-price-pilots"] = []string{"price-pilot.changed"}
+	service.OutboxRoutes["price-pilot.changed"] = nil
 	return factory.RegisterSweep(runtime, service, factory.ScheduleTask{
 		Name: "expire-price-pilots", Trigger: "cron", Cron: "expire-price-pilots", Interval: "", Scope: "tenant", Task: "sweep",
 		Deadline: 45 * time.Second, MinHold: 1 * time.Second, MaxHold: 55 * time.Second, RegionSwitch: true,

@@ -204,7 +204,8 @@ func TestPublishUsesOriginatingFeatureDeclaration(test *testing.T) {
 		{name: "foreign topic", topic: fanoutTopic, closed: true, rejected: true, ignore: true},
 		{name: "foreign topic without a declaration", topic: fanoutTopic, rejected: true},
 		{name: "declared internal topic", topic: "tariff.proposal-reviewed", closed: true},
-		{name: "internal topic without a declaration", topic: "tariff.proposal-reviewed"},
+		{name: "internal topic without a declaration", topic: "tariff.proposal-reviewed", rejected: true},
+		{name: "ignored internal topic without a declaration", topic: "tariff.proposal-reviewed", rejected: true, ignore: true},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			ctx := test.Context()
@@ -229,8 +230,10 @@ func TestPublishUsesOriginatingFeatureDeclaration(test *testing.T) {
 						if _, err := env.Tx.Put("tariff_approvals", "day-rate", 120, platform.Absent); err != nil {
 							return "", err
 						}
-						if err := env.Publish("tariff.proposal-reviewed", "day-rate"); err != nil {
-							return "", err
+						if scenario.closed {
+							if err := env.Publish("tariff.proposal-reviewed", "day-rate"); err != nil {
+								return "", err
+							}
 						}
 						if !scenario.rejected {
 							return "reviewed", nil

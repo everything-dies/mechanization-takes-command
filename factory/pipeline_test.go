@@ -100,6 +100,7 @@ func TestThePipelineOrder(test *testing.T) {
 		limiter := runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 		limiter.clock = pipelineClock{deps.Clock, func() { record("rate limit") }}
 		for _, route := range []Endpoint[input, string, output]{endpoint, optional, background} {
+			instance.FeatureEvents[route.Name] = []string{"tariff.checked"}
 			if err := Serve(runtime, instance, route); err != nil {
 				return err
 			}

@@ -22,7 +22,7 @@ type Service struct {
 	Subscriptions map[string]platform.Subscription
 	// OutboxRoutes maps declared events to sink names. Every service includes audit.
 	OutboxRoutes map[string][]string
-	// FeatureEvents holds each feature's closed publish declaration, when present.
+	// FeatureEvents holds the events each feature is allowed to publish.
 	FeatureEvents map[string][]string
 	// OutboxAttempts holds each sink's attempt limit from the build.
 	OutboxAttempts map[string]int

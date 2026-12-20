@@ -12,6 +12,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 )
 
 // ---- What a contract receives -----------------------------------------------------------------------------------
@@ -62,7 +63,7 @@ func (env Env) Publish(topic string, body any) error {
 	return env.Tx.Publish(topic, message)
 }
 
-// traced adds message metadata and remembers the first enqueue error.
+// traced adds message metadata and remembers errors that must abort the transaction.
 type traced struct {
 	store.RelationalAccess
 	raw             platform.Tx
@@ -87,6 +88,23 @@ func (tx *traced) CheckTableWrite(table string, tenant bool) error {
 		tx.wroteBusiness.Store(true)
 		return nil
 	}
+}
+
+// CheckTableRowWrite refuses tenant writes outside the deployment region.
+func (tx *traced) CheckTableRowWrite(table string, row any) error {
+	if table != "tenants" {
+		return nil
+	}
+	if tenant, ok := row.(tables.Tenant); ok && tenant.Region == tx.runtime.Deps.Region {
+		return nil
+	}
+	err := fmt.Errorf("%w: tenant region must match deployment region", platform.ErrRejected)
+	tx.publishMutex.Lock()
+	defer tx.publishMutex.Unlock()
+	if tx.firstStageError == nil {
+		tx.firstStageError = err
+	}
+	return err
 }
 
 func (tx *traced) checkDocumentName(table string) error {
@@ -187,10 +205,10 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 }
 
 func (tx *traced) stageEvent(message platform.Message) error {
-	sinks, routed := tx.runtime.outboxRoutes[message.Topic]
+	sinks := tx.runtime.outboxRoutes[message.Topic]
 	if message.Topic != auditTopic {
-		events, closed := tx.runtime.featureEvents[tx.feature]
-		if (closed || routed) && !slices.Contains(events, message.Topic) {
+		events := tx.runtime.featureEvents[tx.feature]
+		if !slices.Contains(events, message.Topic) {
 			return fmt.Errorf("%w: event %q is not declared by this feature", platform.ErrRejected, message.Topic)
 		}
 	}

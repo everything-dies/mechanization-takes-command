@@ -21,6 +21,8 @@ func TestAuditDeclarationRequiredForWrites(test *testing.T) {
 		{"true", `{"route":"POST /tariffs","permission":"write","audit":true}`, "audit:"},
 		{"unknown property", `{"route":"POST /tariffs","permission":"write","audit":{"action":"tariff.changed","extra":true}}`, `unknown field "extra"`},
 		{"GET", `{"route":"GET /tariffs","permission":"read"}`, ""},
+		{"writing GET missing audit", `{"route":"GET /tariffs","permission":"write","readonly":false}`, "writing feature requires an audit field"},
+		{"writing GET with audit", `{"route":"GET /tariffs","permission":"write","readonly":false,"audit":{"action":"tariff.changed"}}`, ""},
 		{"readonly POST", `{"route":"POST /zone-of-position","permission":"read","readonly":true}`, ""},
 		{"ask", `{"route":"POST /tariffs/estimate","permission":"read","work":"ask"}`, ""},
 	} {

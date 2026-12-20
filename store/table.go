@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
@@ -112,15 +113,33 @@ func (table Table[Row, Columns]) checkWrite(transaction platform.Tx) error {
 	return nil
 }
 
+type tableRowWriteScope interface {
+	CheckTableRowWrite(string, any) error
+}
+
 // Put inserts, upserts or updates the row according to expected and returns its stored version.
 func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.Tx, row Row, expected int64) (Row, error) {
+	var empty Row
 	if err := table.checkWrite(transaction); err != nil {
-		var empty Row
 		return empty, err
 	}
 	columns := table.structure.Columns()
 	values := table.structure.Values(row)
 	identifier := table.identifier()
+	scope, scoped := transaction.(tableRowWriteScope)
+	checkTenant := scoped && table.name == "tenants"
+	var id string
+	if checkTenant {
+		if err := scope.CheckTableRowWrite(table.name, row); err != nil {
+			return empty, err
+		}
+		id = values[slices.Index(columns, "id")].(string)
+		if expected != platform.Absent {
+			if err := table.checkStoredTenant(ctx, transaction, scope, id); err != nil {
+				return empty, err
+			}
+		}
+	}
 
 	var query sqlbuilder.Builder
 	switch expected {
@@ -149,6 +168,9 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 		if expected == platform.Any {
 			assignments = append(assignments, "version = "+identifier+".version + 1")
 			conflict = "ON CONFLICT (" + key + ") DO UPDATE SET " + strings.Join(assignments, ", ")
+			if checkTenant {
+				conflict += " WHERE " + identifier + ".region = EXCLUDED.region"
+			}
 		}
 		insert.SQL(conflict)
 		query = insert.Returning(columns...)
@@ -162,6 +184,9 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 				update.Where(update.Equal("id", values[index]))
 			default:
 				assignments = append(assignments, update.Assign(column, values[index]))
+				if checkTenant && column == "region" {
+					update.Where(update.Equal(column, values[index]))
+				}
 			}
 		}
 		assignments = append(assignments, update.Incr("version"))
@@ -170,9 +195,26 @@ func (table Table[Row, Columns]) Put(ctx context.Context, transaction platform.T
 	}
 	stored, err := readOne[Row](ctx, transaction, query)
 	if errors.Is(err, platform.ErrNotFound) {
+		// The write predicate also checks rows inserted or changed after the first read.
+		if checkTenant && expected != platform.Absent {
+			if regionError := table.checkStoredTenant(ctx, transaction, scope, id); regionError != nil {
+				return stored, regionError
+			}
+		}
 		return stored, platform.ErrConflict
 	}
 	return stored, err
+}
+
+func (table Table[Row, Columns]) checkStoredTenant(ctx context.Context, transaction platform.Tx, scope tableRowWriteScope, id string) error {
+	stored, err := table.Get(ctx, transaction, id)
+	if errors.Is(err, platform.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return scope.CheckTableRowWrite(table.name, stored)
 }
 
 // Delete removes the row with id if it exists.
@@ -185,11 +227,40 @@ func (table Table[Row, Columns]) DeleteWhere(ctx context.Context, transaction pl
 	if err := table.checkWrite(transaction); err != nil {
 		return err
 	}
+	scope, scoped := transaction.(tableRowWriteScope)
+	checkTenant := scoped && table.name == "tenants"
+	if checkTenant {
+		var rejected error
+		if err := table.Each(ctx, transaction, filter, func(row Row) bool {
+			rejected = scope.CheckTableRowWrite(table.name, row)
+			return rejected == nil
+		}); err != nil {
+			return err
+		}
+		if rejected != nil {
+			return rejected
+		}
+	}
 	query := sqlbuilder.PostgreSQL.NewDeleteBuilder().DeleteFrom(table.identifier())
 	statement, arguments := query.Where(filter.render(&query.Cond)).Build()
 	rows, err := backend(transaction)
 	if err != nil {
 		return err
+	}
+	if checkTenant {
+		// Check the actual deleted rows as well, since the predicate can gain matches after the first read.
+		return rows.Query(ctx, func(result pgx.Rows) error {
+			for result.Next() {
+				row, err := pgx.RowToStructByName[Row](result)
+				if err != nil {
+					return err
+				}
+				if err := scope.CheckTableRowWrite(table.name, row); err != nil {
+					return err
+				}
+			}
+			return result.Err()
+		}, statement+" RETURNING "+strings.Join(table.structure.Columns(), ", "), arguments...)
 	}
 	return rows.Exec(ctx, statement, arguments...)
 }

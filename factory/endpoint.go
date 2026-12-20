@@ -203,6 +203,8 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
 	case endpoint.Tracked != nil && (endpoint.ReadOnly || endpoint.Capacity.Workers < 1):
 		return errors.New("tracked process requires a writable transaction and positive workers")
+	case endpoint.Tracked != nil && endpoint.Bind != nil:
+		return errors.New("tracked process cannot use a Bind function")
 	case endpoint.Replay != nil && (endpoint.Tracked == nil || !endpoint.Idempotent || endpoint.Permission != "write" ||
 		endpoint.Tenant.From == "none" || endpoint.AuditSettings.Action == "" || endpoint.Audit == nil ||
 		endpoint.Replay.Sink == "" || endpoint.Replay.MaxItems < 1 || endpoint.Replay.Attempts < 1):

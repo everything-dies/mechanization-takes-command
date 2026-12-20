@@ -11,6 +11,8 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	service.FeatureEvents["rollback-city-tariffs"] = []string{"tariff-rollback"}
+	service.OutboxRoutes["tariff-rollback"] = nil
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
 		Name:          "rollback-city-tariffs",
 		Route:         "POST /cities/{city}/tariff-rollbacks",

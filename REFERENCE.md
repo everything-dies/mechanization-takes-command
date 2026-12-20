@@ -216,13 +216,13 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 The outside delivery key combines the event ID and the sink name. It stays the same on retry and replay. HTTP sends it as `Idempotency-Key` and forwards `X-Trace-Id`. Push and broker sends carry the event ID, sink name and trace as metadata, with the delivery key in push metadata and the Kafka record key.
 
-A feature with a `publish` object may publish only the events named in that object. Each event maps to a nonempty list of sink names, or to `null` for an internal event, as in `"publish": {"price-pilot.changed": null}`. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build reserves the `audit` topic and routes it to the catalogue’s `audit` sink.
+A feature may publish only the events named in its `publish` object. This applies even to events whose names are unclaimed. Each event maps to a nonempty list of sink names, or to `null` for an internal event, as in `"publish": {"price-pilot.changed": null}`. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build reserves the `audit` topic and routes it to the catalogue’s `audit` sink.
 
 ```go
 func (env Env) Publish(topic string, body any) error
 ```
 
-`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. A feature that omits `publish` can still emit internal events whose names are unclaimed by other features. Internal events commit without deliveries.
+`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Internal events commit without deliveries.
 
 ```go
 func (env Env) Replay(deliveryIDs []string) error
@@ -291,10 +291,10 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route uses the registered authenticated partner's city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
 | `tenant.param` | the route path parameter that carries the city when `tenant.from` is `path`. |
 | `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. A route declared with `read` runs in a read-only transaction. Writing routes require `write` when they declare a permission. |
-| `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
+| `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. Writes to `tenants` require both the existing and incoming rows, where present, to belong to the deployment region. |
 | `environments` | limits HTTP features and sagas to a nonempty list drawn from `local`, `test`, `staging` and `prod`, for example `"environments": ["local", "test"]`. Omit to allow every environment. An empty deployment environment means `prod`. |
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
-| `audit` | Required for writing features. Use `"audit": {"action": "tariff.changed", "hide": ["event_surcharge"]}` or explicitly opt out with `"audit": false`. GET, read-only work and `ask` are exempt. |
+| `audit` | Required for writing features. Use `"audit": {"action": "tariff.changed", "hide": ["event_surcharge"]}` or explicitly opt out with `"audit": false`. Read-only work and `ask` are exempt. A GET is read-only by default and requires an audit declaration when it sets `readonly` to `false`. |
 | `audit.action` | The nonempty action written to the audit record. |
 | `audit.hide` | Column names omitted from both row snapshots and matching top-level keys omitted from custom detail. |
 | `publish` | maps events to sinks in `outbox/sinks.json`, for example `"publish": {"tariff.approved": ["tariff-changes"]}`. |
@@ -603,7 +603,7 @@ An idempotent declaration also requires `Same`. Admission commits the operation,
 
 At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
-Tracked process inputs cannot use `path` or `query` binding tags. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+Tracked process inputs cannot use `path`, `query` or `form` binding tags, or omit a field with `json:"-"`. Tracked endpoints cannot use a custom `Bind` function. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
 
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 

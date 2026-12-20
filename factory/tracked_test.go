@@ -4,14 +4,31 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 )
+
+func TestTrackedEndpointRejectsBind(test *testing.T) {
+	endpoint := Endpoint[struct{}, struct{}, struct{}]{
+		Process:   func(context.Context, Env, struct{}) error { return nil },
+		Validate:  func(struct{}) error { return nil },
+		Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+		Capacity:  &Capacity{Waiting: 1, Workers: 1},
+		Tracked:   &TrackedSettings{Route: "GET /work/{id}", Attempts: 1, Timeout: time.Second, Retain: time.Hour},
+		Bind:      func(*struct{}, *http.Request) error { return nil },
+	}
+	if err := endpoint.check(); err == nil || !strings.Contains(err.Error(), "cannot use a Bind function") {
+		test.Fatalf("check returned %v, want tracked Bind refusal", err)
+	}
+}
 
 type trackedAcceptanceInput struct {
 	Revision string `json:"revision"`

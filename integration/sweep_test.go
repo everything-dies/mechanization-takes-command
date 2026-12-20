@@ -94,11 +94,12 @@ func runTariffSweep(test *testing.T, pool *pgxpool.Pool, database platform.Store
 	clock := fake.NewControlledClock()
 	clock.Advance(now.Sub(clock.Now()))
 	leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(pool), finished: make(chan sweepCompletion, 1)}
-	deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: database,
+	deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: database, Logger: &fake.Logger{},
 		Tenants: postgres.NewTenants(pool, deployment), Schedules: leases}
 	task := factory.ScheduleTask{Name: "reconcile-tariffs", Scope: "tenant", Trigger: "interval", Interval: "reconcile-tariffs",
 		Deadline: sweepDeadline, MaxHold: time.Minute}
 	service, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+		service.FeatureEvents[task.Name] = []string{"tariff.retired"}
 		return factory.RegisterSweep(runtime, service, task, tables.Tariffs, size, time.Hour,
 			func(factory.Tick) store.Filter[tables.Tariff] { return tables.Tariffs.C.Status.Is("active") }, reconcile)
 	})

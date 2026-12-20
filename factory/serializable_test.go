@@ -53,6 +53,7 @@ func TestSerializableReplayStoresOnlyTheCommittedAttempt(test *testing.T) {
 		Tokens: fake.Tokens{"clerk": {UserID: "clerk", Tenant: "lisbon"}}}
 	attempts := 0
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		service.FeatureEvents["reorder"] = []string{"reordered"}
 		return Serve(runtime, service, Endpoint[struct{}, struct{}, int]{
 			Name: "reorder", Route: "PUT /reorder", Isolation: platform.Serializable, Retries: 1, Idempotent: true,
 			Validate:  func(struct{}) error { return nil },

@@ -526,6 +526,7 @@ func rateParkingRoute(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.
 		Tokens: fake.Tokens{"clerk": {Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read", "write"}}}}}
 	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
 		runtime.Services.Optimizer = optimizer
+		service.FeatureEvents["rate-tariff"] = []string{"tariff.rated"}
 		return Serve(runtime, service, Endpoint[parkingRateInput, struct{}, parkingRateOutput]{
 			Name: "rate-tariff", Route: "PUT /cities/{city}/tariffs/{id}/rate", Tenant: TenantSource{From: "path", Param: "city"}, Permission: "write",
 			Bind: func(input *parkingRateInput, request *http.Request) error {

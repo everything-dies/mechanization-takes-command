@@ -53,21 +53,25 @@ func Authorize(caller platform.Identity, input Input) error { return nil }
 func Process(ctx context.Context, env factory.Env, input Input) error { return nil }
 `
 	for _, scenario := range []struct {
-		name, field, tracking string
-		rejected              bool
+		name, field, tracking, want string
+		rejected                    bool
 	}{
-		{"path", "Revision string `json:\"-\" path:\"revision\"`", tracked, true},
-		{"query", "Revision string `json:\"-\" query:\"revision\"`", tracked, true},
-		{"body", "Revision string `json:\"revision\"`", tracked, false},
-		{"untracked path", "Revision string `json:\"-\" path:\"revision\"`", "", false},
-		{"untracked query", "Revision string `json:\"-\" query:\"revision\"`", "", false},
+		{"path", "Revision string `json:\"-\" path:\"revision\"`", tracked, "tracked processes cannot bind path or query fields", true},
+		{"query", "Revision string `json:\"-\" query:\"revision\"`", tracked, "tracked processes cannot bind path or query fields", true},
+		{"form", "Revision string `json:\"revision\" form:\"revision\"`", tracked, "tracked processes cannot use form or json:- fields", true},
+		{"empty form", "Revision string `form:\"\"`", tracked, "tracked processes cannot use form or json:- fields", true},
+		{"hidden", "Revision string `json:\"-\"`", tracked, "tracked processes cannot use form or json:- fields", true},
+		{"quoted hidden", `Revision string "json:\"-\""`, tracked, "tracked processes cannot use form or json:- fields", true},
+		{"body", "Revision string `json:\"revision\"`", tracked, "", false},
+		{"untracked path", "Revision string `json:\"-\" path:\"revision\"`", "", "", false},
+		{"untracked query", "Revision string `json:\"-\" query:\"revision\"`", "", "", false},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			root := test.TempDir()
 			feature(test, root, "rollback-city-tariffs", submit+scenario.tracking+"}", process+"type Input struct { "+scenario.field+" }\n")
 			err := run(test, root)
 			if scenario.rejected {
-				expect(test, err, "Input.Revision: tracked processes cannot bind path or query fields")
+				expect(test, err, "Input.Revision: "+scenario.want)
 			} else if err != nil {
 				test.Fatal(err)
 			}

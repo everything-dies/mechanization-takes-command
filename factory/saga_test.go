@@ -218,23 +218,28 @@ func newFixture(test *testing.T, finish func(context.Context, platform.Tx, strin
 	clock := fake.NewClock()
 	dependencies := platform.Dependencies{Store: postgres.New(pool), Clock: clock, Logger: &fake.Logger{}}
 	runtime := New(dependencies)
+	runtime.featureEvents = map[string][]string{"place-order": {"order.placed"}}
 	scripts := &sagaScripts{}
 	hooks := &hooks{at: map[string]func(){}}
 	runner, err := Register(runtime, orderSaga(scripts, hooks, finish))
 	if err != nil {
 		test.Fatal(err)
 	}
+	runner.scope.name = runner.saga.Name
 	return fixture{test, pool, dependencies, clock, scripts, runtime, hooks, runner}
 }
 
 // restart is a new process on the same store: a new runtime, the saga registered again, then Recover.
 func (fixture *fixture) restart(test *testing.T) error {
 	test.Helper()
+	events := fixture.runtime.featureEvents
 	fixture.runtime = New(fixture.dependencies)
+	fixture.runtime.featureEvents = events
 	runner, err := Register(fixture.runtime, orderSaga(fixture.scripts, fixture.hooks, nil))
 	if err != nil {
 		test.Fatal(err)
 	}
+	runner.scope.name = runner.saga.Name
 	fixture.runner = runner
 	return fixture.runtime.Recover(context.Background())
 }

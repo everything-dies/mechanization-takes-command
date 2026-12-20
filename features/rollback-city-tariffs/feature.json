@@ -1,4 +1,5 @@
 {
+  "publish": {"tariff-rollback": null},
   "route": "POST /cities/{city}/tariff-rollbacks",
   "tenant": {"from": "path", "param": "city"},
   "permission": "write",

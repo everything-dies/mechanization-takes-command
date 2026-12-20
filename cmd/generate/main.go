@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -582,7 +583,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 func (feature *Feature) writes() bool {
 	switch feature.Kind {
 	case "http":
-		return !strings.HasPrefix(feature.Route, "GET ") && !feature.readOnly()
+		return !feature.readOnly()
 	case "schedule":
 		return feature.Task != "export"
 	case "consumer", "projection", "saga":
@@ -784,8 +785,18 @@ func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked
 		if field.Tag == nil {
 			continue
 		}
-		tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`"))
-		path, query, form := tag.Get("path"), tag.Get("query"), tag.Get("form")
+		rawTag, _ := strconv.Unquote(field.Tag.Value)
+		tag := reflect.StructTag(rawTag)
+		path, query := tag.Get("path"), tag.Get("query")
+		form, hasForm := tag.Lookup("form")
+		if tracked && (hasForm || tag.Get("json") == "-" && path == "" && query == "") {
+			name := "Input"
+			if len(field.Names) > 0 {
+				name += "." + field.Names[0].Name
+			}
+			problems = append(problems, name+": tracked processes cannot use form or json:- fields")
+			continue
+		}
 		if tracked && (path != "" || query != "") {
 			name := "Input"
 			if len(field.Names) > 0 {

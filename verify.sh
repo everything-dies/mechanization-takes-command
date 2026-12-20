@@ -12,6 +12,14 @@ module_dir=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+git diff --binary > "$scratch/before-generation"
+go generate .
+git diff --binary > "$scratch/after-generation"
+if ! cmp -s "$scratch/before-generation" "$scratch/after-generation"; then
+    printf 'Generation changed tracked files.\n' >&2
+    exit 1
+fi
+
 (
     cd ..
     base=$(git merge-base main HEAD)

@@ -47,6 +47,7 @@ func trackedService(test *testing.T, ctx context.Context, store platform.Store, 
 		Tokens: fake.Tokens{"member": {UserID: "ana", Grants: map[string][]string{"lisbon": {"write"}}}},
 	}
 	instance, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+		service.FeatureEvents["rollback-city-tariffs"] = []string{"tariff-rollback"}
 		return factory.Serve(runtime, service, factory.Endpoint[rollbackInput, struct{}, struct{}]{
 			Name: "rollback-city-tariffs", Route: "POST /cities/{city}/tariff-rollbacks", Permission: "write",
 			Tenant: factory.TenantSource{From: "path", Param: "city"}, Capacity: &factory.Capacity{Waiting: 1, Workers: 1},

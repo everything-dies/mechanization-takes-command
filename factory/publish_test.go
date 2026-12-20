@@ -72,6 +72,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 			var runtime *Runtime
 			instance, err := Build(dependencies, func(created *Runtime, instance *Service) error {
 				runtime = created
+				instance.FeatureEvents["example"] = []string{"staged", "first", "second"}
 				switch scenario.path {
 				case "consumer":
 					return Subscribe(runtime, instance, Subscriber[struct{}]{
@@ -110,6 +111,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 			switch scenario.path {
 			case "background":
 				endpoint := Endpoint[struct{}, struct{}, struct{}]{
+					Name:    "example",
 					Process: func(_ context.Context, env Env, _ struct{}) error { return work(env) },
 				}
 				err := endpoint.process(runtime, Services{}, job[struct{}]{caller: platform.Identity{Tenant: "acme"}})

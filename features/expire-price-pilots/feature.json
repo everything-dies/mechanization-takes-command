@@ -1,4 +1,5 @@
 {
+  "publish": {"price-pilot.changed": null},
   "kind": "schedule",
   "trigger": "cron",
   "cron": "expire-price-pilots",

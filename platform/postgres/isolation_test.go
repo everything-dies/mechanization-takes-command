@@ -86,6 +86,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"facilities", "id, zone_id, name, kind, updated_at", "$2, $2, 'Facility', 'garage', now()", "id", "version"},
 		{"assignment_rules", "id, facility_id, tariff_id, position", "$2, $2, $2, 1", "id", "version"},
 		{"daily_coverage", "id, facility_id, tariff_id, day", "$2, $2, $2, '2026-01-01'", "id", "version"},
+		{"free_hour_rules", "id, minutes", "$2, 60", "id", "version"},
 		{"driver_groups", "id, revision, name", "$2, 'r1', 'Driver group'", "id", "version"},
 		{"documents", "name, key, doc", "'fixture', $2, '{}'", "name, key", "version"},
 		{"outbox_messages", "id, topic, trace_id, attempt", "$2, 'fixture', 'trace', 0", "id", "attempt"},

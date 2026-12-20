@@ -1,0 +1,9 @@
+{
+  "route": "PUT /cities/{city}/free-hour-rules/{id}",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "resource": {"row": "free_hour_rules", "param": "id"},
+  "work": "apply",
+  "audit": {"action": "free-hour-rule.changed"},
+  "publish": {"free-hour-rule.changed": ["loyalty-rules", "tariff-changes"]}
+}

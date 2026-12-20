@@ -8,6 +8,7 @@ import (
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
 	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
 	changedailycap "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-daily-cap"
+	changefreehourrule "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-free-hour-rule"
 	changetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-tariff"
 	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
 	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
@@ -39,6 +40,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		activatepromotion.Mount,
 		approvetariff.Mount,
 		changedailycap.Mount,
+		changefreehourrule.Mount,
 		changetariff.Mount,
 		checkdrivergroups.Mount,
 		claimpilotcapacity.Mount,
@@ -63,6 +65,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		zoneofposition.Mount,
 		func(_ *factory.Runtime, service *factory.Service) error {
 			service.OutboxRoutes["audit"] = []string{"audit"}
+			service.OutboxRoutes["free-hour-rule.changed"] = []string{"loyalty-rules", "tariff-changes"}
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
 			service.OutboxAttempts["audit"] = 8
 			service.OutboxWorkers["audit"] = 2

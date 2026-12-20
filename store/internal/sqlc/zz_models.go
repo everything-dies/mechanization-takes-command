@@ -54,6 +54,13 @@ type Facility struct {
 	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
 }
 
+type FreeHourRule struct {
+	Tenant  string `db:"tenant"`
+	ID      string `db:"id"`
+	Version int64  `db:"version"`
+	Minutes int64  `db:"minutes"`
+}
+
 type OutboxDelivery struct {
 	Tenant       string             `db:"tenant"`
 	ID           string             `db:"id"`

@@ -24,6 +24,9 @@ type DriverGroup = sqlc.DriverGroup
 // Facility is the generated database row model.
 type Facility = sqlc.Facility
 
+// FreeHourRule is the generated database row model.
+type FreeHourRule = sqlc.FreeHourRule
+
 // OutboxDelivery is the generated database row model.
 type OutboxDelivery = sqlc.OutboxDelivery
 
@@ -164,6 +167,25 @@ var Facilities = store.NewTable[Facility](relational.Key(), "facilities", true, 
 	Name:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "name")},
 	Kind:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "kind")},
 	UpdatedAt: store.NewColumn[pgtype.Timestamptz, Facility](relational.Key(), "updated_at"),
+})
+
+type freeHourRulesColumns struct {
+	// Tenant filters and sorts by tenant.
+	Tenant store.Text[FreeHourRule]
+	// ID filters and sorts by id.
+	ID store.Text[FreeHourRule]
+	// Version filters and sorts by version.
+	Version store.Column[int64, FreeHourRule]
+	// Minutes filters and sorts by minutes.
+	Minutes store.Column[int64, FreeHourRule]
+}
+
+// FreeHourRules is the typed handle for the free_hour_rules table.
+var FreeHourRules = store.NewTable[FreeHourRule](relational.Key(), "free_hour_rules", true, freeHourRulesColumns{
+	Tenant:  store.Text[FreeHourRule]{Column: store.NewColumn[string, FreeHourRule](relational.Key(), "tenant")},
+	ID:      store.Text[FreeHourRule]{Column: store.NewColumn[string, FreeHourRule](relational.Key(), "id")},
+	Version: store.NewColumn[int64, FreeHourRule](relational.Key(), "version"),
+	Minutes: store.NewColumn[int64, FreeHourRule](relational.Key(), "minutes"),
 })
 
 type pricePilotsColumns struct {

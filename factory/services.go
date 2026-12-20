@@ -22,6 +22,7 @@ type Env struct {
 	Caller platform.Identity
 	Flags  Flags
 	Services
+	replay *replayScope
 }
 
 // ReadEnv gives a snapshot contract a transaction opened with read-only options.
@@ -56,14 +57,14 @@ func (env Env) Publish(topic string, body any) error {
 // traced adds message metadata and remembers the first enqueue error.
 type traced struct {
 	store.RelationalAccess
-	raw               platform.Tx
-	ctx               context.Context
-	tenant            string
-	shared            []string
-	runtime           *Runtime
-	publishMutex      sync.Mutex
-	firstPublishError error
-	wroteBusiness     atomic.Bool
+	raw             platform.Tx
+	ctx             context.Context
+	tenant          string
+	shared          []string
+	runtime         *Runtime
+	publishMutex    sync.Mutex
+	firstStageError error
+	wroteBusiness   atomic.Bool
 }
 
 // CheckTableWrite restricts shared table writes and keeps regional work outside city tables.
@@ -170,8 +171,8 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 			}
 		}
 	}
-	if tx.firstPublishError == nil {
-		tx.firstPublishError = err
+	if tx.firstStageError == nil {
+		tx.firstStageError = err
 	}
 	return err
 }

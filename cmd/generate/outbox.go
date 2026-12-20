@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 type sinkDefinition struct {
@@ -20,6 +21,29 @@ type sinkDefinition struct {
 }
 
 type sinkCatalog map[string]sinkDefinition
+
+func (feature *Feature) checkReplay() error {
+	switch {
+	case feature.Replay == nil || !sinkName.MatchString(feature.Replay.Sink) || feature.Replay.MaxItems < 1:
+		return errors.New("replay requires a sink and positive maxItems")
+	case feature.Work != "process" || feature.Tracked == nil || !feature.Idempotent:
+		return errors.New("replay requires an idempotent tracked process")
+	case feature.Permission != "write" || (feature.Tenant != nil && feature.Tenant.From == "none"):
+		return errors.New("replay requires city write permission")
+	case strings.TrimSpace(feature.Audit.Action) == "":
+		return errors.New("replay requires an audit action")
+	}
+	return nil
+}
+
+func (catalog sinkCatalog) checkReplay(replay *Replay) error {
+	if replay != nil {
+		if _, ok := catalog[replay.Sink]; !ok {
+			return fmt.Errorf("replay names unknown sink %q", replay.Sink)
+		}
+	}
+	return nil
+}
 
 var (
 	eventName   = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`)

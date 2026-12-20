@@ -24,6 +24,7 @@ import (
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
 	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	refreshtariffsummary "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-tariff-summary"
+	resendloyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/resend-loyalty-rules"
 	rollbackcitytariffs "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rollback-city-tariffs"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
@@ -54,6 +55,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		promotionevents.Mount,
 		refreshdrivergroups.Mount,
 		refreshtariffsummary.Mount,
+		resendloyaltyrules.Mount,
 		rollbackcitytariffs.Mount,
 		seedtarifftemplates.Mount,
 		showpilothistory.Mount,
@@ -64,6 +66,8 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
 			service.OutboxAttempts["audit"] = 8
 			service.OutboxWorkers["audit"] = 2
+			service.OutboxAttempts["loyalty-rules"] = 8
+			service.OutboxWorkers["loyalty-rules"] = 2
 			service.OutboxAttempts["tariff-changes"] = 8
 			service.OutboxWorkers["tariff-changes"] = 2
 			service.OutboxAttempts["zone-rebalance"] = 8

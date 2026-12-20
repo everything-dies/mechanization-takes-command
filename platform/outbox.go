@@ -38,6 +38,12 @@ type OutboxTx interface {
 	InsertDelivery(ctx context.Context, delivery Delivery, attempts int) error
 }
 
+// ReplayTx locks an original delivery in the transaction's city and assigns its next replay number.
+type ReplayTx interface {
+	OutboxTx
+	LockReplay(ctx context.Context, id, sink, region string) (Delivery, error)
+}
+
 // RelayTx reads and finalizes an outbox delivery inside a store transaction.
 type RelayTx interface {
 	DeliveryTenant(ctx context.Context, job JobRef, id string, region string) (string, error)

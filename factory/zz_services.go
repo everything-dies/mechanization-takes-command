@@ -9,6 +9,7 @@ import (
 	"errors"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
+	loyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/services/loyalty-rules/client"
 	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
 	parkingaudit "github.com/fernandocamargo/contracts-experiment/service-contracts/services/parking-audit/client"
@@ -27,6 +28,8 @@ type Services struct {
 	transient Transient
 	// DriverSchema is the generated handle for DriverSchema.
 	DriverSchema *DriverSchema
+	// LoyaltyRules is the generated handle for LoyaltyRules.
+	LoyaltyRules *LoyaltyRules
 	// Occupancy is the generated handle for Occupancy.
 	Occupancy *Occupancy
 	// Optimizer is the generated handle for Optimizer.
@@ -41,6 +44,9 @@ type Services struct {
 func (services Services) WithPolicies(policies map[string]Policy) Services {
 	if services.DriverSchema != nil {
 		services.DriverSchema = services.DriverSchema.WithDriverSchemaPolicy(policies["driver-schema"])
+	}
+	if services.LoyaltyRules != nil {
+		services.LoyaltyRules = services.LoyaltyRules.WithLoyaltyRulesPolicy(policies["loyalty-rules"])
 	}
 	if services.Occupancy != nil {
 		services.Occupancy = services.Occupancy.WithOccupancyPolicy(policies["occupancy"])
@@ -62,6 +68,8 @@ func (services Services) Has(name string) bool {
 	switch name {
 	case "driver-schema":
 		return services.DriverSchema != nil
+	case "loyalty-rules":
+		return services.LoyaltyRules != nil
 	case "occupancy":
 		return services.Occupancy != nil
 	case "optimizer":
@@ -78,6 +86,10 @@ func (services Services) Has(name string) bool {
 // HTTPSink resolves a configured HTTP recipient by its services folder name.
 func (services Services) HTTPSink(name string) (platform.Sink, bool) {
 	switch name {
+	case "loyalty-rules":
+		if services.LoyaltyRules != nil {
+			return services.LoyaltyRules, true
+		}
 	case "parking-audit":
 		if services.ParkingAudit != nil {
 			return services.ParkingAudit, true
@@ -91,6 +103,13 @@ func configuredServices(deps platform.Dependencies) (Services, error) {
 	if endpoint := deps.Deployment.Services["driver-schema"]; endpoint != "" {
 		var err error
 		services.DriverSchema, err = NewDriverSchema(endpoint)
+		if err != nil {
+			return Services{}, err
+		}
+	}
+	if endpoint := deps.Deployment.Services["loyalty-rules"]; endpoint != "" {
+		var err error
+		services.LoyaltyRules, err = NewLoyaltyRules(endpoint, deps.Credentials)
 		if err != nil {
 			return Services{}, err
 		}
@@ -112,6 +131,11 @@ func (services Services) WithTransient(transient Transient) Services {
 		copy := *services.DriverSchema
 		copy.transient = transient
 		services.DriverSchema = &copy
+	}
+	if services.LoyaltyRules != nil {
+		copy := *services.LoyaltyRules
+		copy.transient = transient
+		services.LoyaltyRules = &copy
 	}
 	if services.Occupancy != nil {
 		copy := *services.Occupancy
@@ -227,6 +251,64 @@ func (handle *DriverSchema) PutGroup(ctx context.Context, argument1 *driverschem
 		}
 		return result, nil
 	}, handle.transient)
+}
+
+// LoyaltyRules calls the LoyaltyRules service with its client.
+type LoyaltyRules struct {
+	client    *loyaltyrules.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
+}
+
+// NewLoyaltyRules creates the typed handle for LoyaltyRules.
+func NewLoyaltyRules(serverURL string, credentials ...platform.Credentials) (*LoyaltyRules, error) {
+	if len(credentials) == 0 || credentials[0] == nil {
+		return nil, errors.New("loyalty-rules requires credentials")
+	}
+	serviceHTTPClient := newAuthenticatedHTTPClient(credentials[0], "loyalty-rules")
+	client, err := loyaltyrules.NewClient(serverURL, loyaltyrules.WithClient(serviceHTTPClient))
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "loyalty-rules", Attempts: 1, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	breakers := newBreakerSet()
+	return &LoyaltyRules{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
+}
+
+// WithLoyaltyRulesPolicy returns a handle that uses the feature's call policy.
+func (handle *LoyaltyRules) WithLoyaltyRulesPolicy(policy Policy) *LoyaltyRules {
+	copy := *handle
+	policy.Dependency = "loyalty-rules"
+	copy.policy = mergePolicy(handle.policy, policy)
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
+	return &copy
+}
+
+// PublishEvent calls LoyaltyRules.PublishEvent with the client.
+func (handle *LoyaltyRules) PublishEvent(ctx context.Context, argument1 loyaltyrules.PublishEventReq, argument2 loyaltyrules.PublishEventParams) (loyaltyrules.PublishEventRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (loyaltyrules.PublishEventRes, error) {
+		var zeroResult loyaltyrules.PublishEventRes
+		result, err := handle.client.PublishEvent(executionContext, argument1, argument2)
+		if err != nil {
+			return zeroResult, outboxHTTPError(err)
+		}
+		switch result.(type) {
+		case *loyaltyrules.PublishEventForbidden:
+			return nil, MapServiceStatus(403)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// Send delivers one outbox event with the folder's client and policy.
+func (handle *LoyaltyRules) Send(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+	_, err := handle.PublishEvent(platform.WithTrace(ctx, event.TraceID), loyaltyrules.PublishEventReq{Data: bytes.NewReader(event.Body)}, loyaltyrules.PublishEventParams{IdempotencyKey: event.DeliveryKey(delivery)})
+	if errors.Is(err, ErrBreakerOpen) {
+		return platform.ErrUnavailable
+	}
+	return err
 }
 
 // Occupancy calls the Occupancy service with its gRPC client.

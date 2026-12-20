@@ -89,8 +89,8 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 
 		failure = endpoint.executeTracked(business, runtime, services, tx, operation)
 		tx.publishMutex.Lock()
-		if tx.firstPublishError != nil {
-			failure = tx.firstPublishError
+		if tx.firstStageError != nil {
+			failure = tx.firstStageError
 		}
 		tx.publishMutex.Unlock()
 		if failure != nil {

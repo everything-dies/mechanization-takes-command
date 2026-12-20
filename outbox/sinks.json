@@ -1,5 +1,6 @@
 {
   "audit": {"type": "http", "handle": "parking-audit", "attempts": 8, "workers": 2},
+  "loyalty-rules": {"type": "http", "handle": "loyalty-rules", "attempts": 8, "workers": 2},
   "tariff-changes": {"type": "push", "handle": "tariffChanges", "attempts": 8, "workers": 2},
   "zone-rebalance": {"type": "broker", "handle": "rebalance", "attempts": 8, "workers": 2}
 }

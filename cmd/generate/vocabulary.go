@@ -31,6 +31,12 @@ type SweepSource struct {
 	Row string `json:"row"`
 }
 
+// Replay selects the destination and batch limit for a resend.
+type Replay struct {
+	Sink     string `json:"sink"`
+	MaxItems int    `json:"maxItems"`
+}
+
 func (resource Resource) describe() string {
 	if resource.Row != "" {
 		return "row of " + resource.Row
@@ -96,6 +102,8 @@ var (
 const undecided = `return errors.New("not decided yet")`
 
 const publishSignature = "func (env Env) Publish(topic string, body any) error"
+
+const replaySignature = "func (env Env) Replay(deliveryIDs []string) error"
 
 // outboxOperation is the OpenAPI operation a service folder exposes as a sink.
 const outboxOperation = "PublishEvent"
@@ -329,7 +337,7 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},

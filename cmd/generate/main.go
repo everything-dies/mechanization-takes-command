@@ -95,6 +95,7 @@ type Feature struct {
 	Allowance        *Allowance          `json:"allowance"`
 	Capacity         *Capacity           `json:"capacity"`
 	Tracked          *Tracked            `json:"tracked"`
+	Replay           *Replay             `json:"replay"`
 	Calls            map[string]Policy   `json:"calls"`
 	Deadline         string              `json:"deadline"`
 	Steps            []SagaStep          `json:"steps"`
@@ -121,7 +122,8 @@ type Feature struct {
 	Publish          map[string][]string `json:"publish"`
 	Audit            AuditDeclaration    `json:"audit"`
 
-	name string // the folder
+	name           string // the folder
+	replayAttempts int
 }
 
 // TenantSource declares where a feature gets its tenant scope.
@@ -247,6 +249,10 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("field %q only applies to work %q", field, "process")
 		case field == "tracked" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
+		case field == "replay":
+			if err := feature.checkReplay(); err != nil {
+				add("%s", err)
+			}
 		case field == "list" && feature.Work != "list":
 			add("field %q only applies to work %q", field, "list")
 		case field == "isolation" && feature.Isolation != "serializable":
@@ -857,6 +863,13 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, publishError))
 			continue
 		}
+		if replayError := catalog.checkReplay(feature.Replay); replayError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, replayError))
+			continue
+		}
+		if feature.Replay != nil {
+			feature.replayAttempts = catalog[feature.Replay.Sink].Attempts
+		}
 		generatedName := feature.generatedName()
 		if first := generatedNames[generatedName]; first != "" {
 			failures = append(failures, fmt.Sprintf("%s: generated name %q also used by %s", path, generatedName, first))
@@ -1232,6 +1245,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if tracked := feature.Tracked; tracked != nil {
 			text += fmt.Sprintf("Tracked: &factory.TrackedSettings{Route: %q, Attempts: %d, Timeout: %s, Retain: %s},\n",
 				tracked.Route, tracked.Attempts, duration(tracked.Timeout), duration(tracked.Retain))
+		}
+		if replay := feature.Replay; replay != nil {
+			text += fmt.Sprintf("Replay: &factory.ReplaySettings{Sink: %q, MaxItems: %d, Attempts: %d},\n",
+				replay.Sink, replay.MaxItems, feature.replayAttempts)
 		}
 		if feature.readOnly() {
 			text += "ReadOnly: true,\n"

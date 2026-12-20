@@ -182,6 +182,11 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `audit.hide` |", "field audit.hide"},
 		{"func Audit(input Input, output Output) factory.Change", "signature func Audit(input Input, output Output) factory.Change"},
 		{publishSignature, "signature " + publishSignature},
+		{replaySignature, "signature " + replaySignature},
+		{"| `replay` |", "field replay"},
+		{"| `replay.sink` |", "field replay.sink"},
+		{"| `replay.maxItems` |", "field replay.maxItems"},
+		{"| `ReplayTx` |", "replay contract ReplayTx"},
 		{"| `" + outboxOperation + "` |", "operation " + outboxOperation},
 		{"| `" + outboxWorkersField + "` |", "relay contract " + outboxWorkersField},
 		{"| `RelayJobs` |", "relay contract RelayJobs"},
@@ -222,6 +227,12 @@ func missingReferenceEntries(reference string) []string {
 	var missing []string
 	if !signatures[publishSignature] {
 		missing = append(missing, "signature "+publishSignature)
+	}
+	if !signatures[replaySignature] {
+		missing = append(missing, "signature "+replaySignature)
+	}
+	if !rows["ReplayTx"] {
+		missing = append(missing, "replay contract ReplayTx")
 	}
 	if !rows[outboxOperation] {
 		missing = append(missing, "operation "+outboxOperation)

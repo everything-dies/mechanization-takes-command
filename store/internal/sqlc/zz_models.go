@@ -55,14 +55,18 @@ type Facility struct {
 }
 
 type OutboxDelivery struct {
-	Tenant       string `db:"tenant"`
-	ID           string `db:"id"`
-	MessageID    string `db:"message_id"`
-	Sink         string `db:"sink"`
-	ReplayNumber int32  `db:"replay_number"`
-	JobID        int64  `db:"job_id"`
-	State        string `db:"state"`
-	ErrorCode    string `db:"error_code"`
+	Tenant       string             `db:"tenant"`
+	ID           string             `db:"id"`
+	MessageID    string             `db:"message_id"`
+	Sink         string             `db:"sink"`
+	ReplayNumber int32              `db:"replay_number"`
+	JobID        int64              `db:"job_id"`
+	State        string             `db:"state"`
+	ErrorCode    string             `db:"error_code"`
+	Attempts     int32              `db:"attempts"`
+	UpdatedAt    pgtype.Timestamptz `db:"updated_at"`
+	CreatedAt    pgtype.Timestamptz `db:"created_at"`
+	AlertedAt    pgtype.Timestamptz `db:"alerted_at"`
 }
 
 type OutboxMessage struct {

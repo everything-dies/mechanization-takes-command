@@ -78,12 +78,15 @@ func slotsManifest(paths []string) ([]manifestFolder, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(feature.Publish) != 0 {
+		if len(feature.Publish) != 0 || feature.Replay != nil {
 			catalog, err := readSinkCatalog(root)
 			if err != nil {
 				return nil, err
 			}
 			if err := catalog.addPublish(map[string][]string{}, feature.Publish); err != nil {
+				return nil, err
+			}
+			if err := catalog.checkReplay(feature.Replay); err != nil {
 				return nil, err
 			}
 		}

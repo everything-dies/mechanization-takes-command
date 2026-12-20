@@ -19,6 +19,7 @@ type outboxJobArguments struct {
 func (outboxJobArguments) Kind() string { return outboxDeliveryKind }
 
 var _ platform.OutboxTx = (*transaction)(nil)
+var _ platform.ReplayTx = (*transaction)(nil)
 var _ platform.RelayTx = (*transaction)(nil)
 var _ platform.RelayJobs = (*Jobs)(nil)
 var _ platform.Deliveries = (*Store)(nil)
@@ -80,6 +81,37 @@ func (transaction *transaction) InsertDelivery(ctx context.Context, delivery pla
 		VALUES ($1, $2, $3, $4, $5)`,
 		delivery.ID, delivery.MessageID, delivery.Sink, delivery.Replay, job.ID)
 	return mapError(err)
+}
+
+func (transaction *transaction) LockReplay(ctx context.Context, id, sink, region string) (platform.Delivery, error) {
+	delivery := platform.Delivery{Sink: sink}
+	// Lock the event before the delivery so retention cannot remove it during a replay.
+	err := transaction.native.QueryRow(ctx, `
+		SELECT event.id
+		FROM public.outbox_deliveries AS original
+		JOIN public.outbox_messages AS event ON (event.tenant, event.id) = (original.tenant, original.message_id)
+		WHERE original.tenant = $1 AND original.id = $2 AND original.sink = $3
+		  AND original.replay_number = 0 AND event.region = $4
+		FOR KEY SHARE OF event`, transaction.tenant, id, sink, region).Scan(&delivery.MessageID)
+	if err != nil {
+		return delivery, mapError(err)
+	}
+	// Advance the row version so a concurrent resend with an older snapshot retries.
+	result, err := transaction.native.Exec(ctx, `
+		UPDATE public.outbox_deliveries SET job_id = job_id
+		WHERE tenant = $1 AND id = $2 AND sink = $3 AND message_id = $4 AND replay_number = 0`,
+		transaction.tenant, id, sink, delivery.MessageID)
+	if err != nil {
+		return delivery, mapError(err)
+	}
+	if result.RowsAffected() != 1 {
+		return delivery, platform.ErrNotFound
+	}
+	err = transaction.native.QueryRow(ctx, `
+		SELECT max(replay_number) + 1 FROM public.outbox_deliveries
+		WHERE tenant = $1 AND message_id = $2 AND sink = $3`,
+		transaction.tenant, delivery.MessageID, sink).Scan(&delivery.Replay)
+	return delivery, mapError(err)
 }
 
 func (transaction *transaction) DeliveryTenant(ctx context.Context, job platform.JobRef, id string, region string) (string, error) {

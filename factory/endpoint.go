@@ -101,6 +101,7 @@ type Endpoint[I, R, O any] struct {
 	Policies      map[string]Policy
 	Capacity      *Capacity
 	Tracked       *TrackedSettings
+	Replay        *ReplaySettings
 	Environments  []platform.Environment // nil allows every environment
 	RegionSwitch  bool                   // requires the deployment switch for Name
 	Request       Request
@@ -202,6 +203,10 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
 	case endpoint.Tracked != nil && (endpoint.ReadOnly || endpoint.Capacity.Workers < 1):
 		return errors.New("tracked process requires a writable transaction and positive workers")
+	case endpoint.Replay != nil && (endpoint.Tracked == nil || !endpoint.Idempotent || endpoint.Permission != "write" ||
+		endpoint.Tenant.From == "none" || endpoint.AuditSettings.Action == "" || endpoint.Audit == nil ||
+		endpoint.Replay.Sink == "" || endpoint.Replay.MaxItems < 1 || endpoint.Replay.Attempts < 1):
+		return errors.New("replay requires an audited, idempotent tracked process with a city write grant, sink, and positive limits")
 	case endpoint.list != nil && (endpoint.Resource != nil || endpoint.Idempotent || endpoint.Optional != nil):
 		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:
@@ -607,10 +612,17 @@ func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, i
 }
 
 func (endpoint Endpoint[I, R, O]) runProcess(ctx context.Context, env Env, input I) error {
+	var output O
+	if endpoint.Replay != nil {
+		env.replay = &replayScope{
+			ReplaySettings: *endpoint.Replay, audit: endpoint.AuditSettings, feature: endpoint.Name,
+			change: endpoint.Audit(input, output),
+		}
+		return endpoint.Process(ctx, env, input)
+	}
 	if err := endpoint.Process(ctx, env, input); err != nil {
 		return err
 	}
-	var output O
 	return endpoint.recordAudit(env, input, output)
 }
 

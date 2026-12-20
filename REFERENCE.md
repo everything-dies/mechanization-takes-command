@@ -75,6 +75,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `claim-pilot-capacity` | `Claim` enrolls facilities without overbooking a price pilot. |
 | `import-facilities` | `Process` imports the city's facilities with a per-key rate limit and bounded queue. |
 | `rollback-city-tariffs` | A tracked `Process` restores tariff records from a saved city revision. Enable it with the region switch. |
+| `resend-loyalty-rules` | A tracked `Process` resends original loyalty-rule deliveries in the operator's city. Enable it with the region switch. |
 | `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
 | `pilot-history` | `Order` and `Project` maintain a sequenced promotion history. |
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
@@ -116,6 +117,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.NewID()` | a new id |
 | `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. An encoding or enqueue error forces a rollback even when the contract ignores the error. |
+| `env.Replay(deliveryIDs)` | stages new deliveries of existing events for the city and sink of a declared resend. |
 
 **`factory.Services`** gives `Optional` and saga steps the runtime clock. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
 
@@ -216,11 +218,18 @@ func (env Env) Publish(topic string, body any) error
 
 `Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Topics without a sink mapping keep the event-only behavior.
 
+```go
+func (env Env) Replay(deliveryIDs []string) error
+```
+
+`Replay` is available to an audited, idempotent tracked process with city write permission. It locks and verifies each original delivery in the caller's city and declared sink. Unknown, out-of-scope and duplicate IDs, and batches exceeding `replay.maxItems`, fail the operation. Each new delivery and its job commit with the operation. The original delivery, event bytes and outside delivery key remain the same. The `Audit` contract supplies a reason in `Change.Detail["reason"]`. The runtime records the initiating actor, original delivery ID and `replayNumber` for each resend. A duplicate accepted command returns the first operation.
+
 | Relay contract | Behavior |
 |---|---|
 | `OutboxWorkers` | Generated from the catalogue's `workers` setting. A deployment that supplies sinks and a job adapter uses it when starting the relay. |
 | `RelayJobs` | Registers one queue per sink. River retries transient failures within the job's attempt limit and cancels permanent refusals. Persisting a send result gets a fresh timeout from River's configured job timeout. An unset or unlimited job timeout uses River's default for persistence. |
 | `RelayTx` | Resolves the job's city, loads its event in that city's scope and records the outcome. The sink call runs outside the transaction. A successful send and job completion commit together. A sent delivery completes without repeating the call. |
+| `ReplayTx` | Locks each original delivery in its city and assigns the next replay number for its event and sink. |
 | `outbox_deliveries.error_code` | Stores `refused` or `exhausted` for terminal failures. Outside error details stay out of the delivery and job records. |
 | `outbox_deliveries.attempts` | Records the attempt that committed a terminal outcome. For deliveries without a recorded count, status reads the River count when the job is available. |
 | `outbox_deliveries.updated_at` | Records when the delivery was staged or its terminal outcome was written. Deliveries predating this field use the event creation time. |
@@ -304,6 +313,9 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `tracked.attempts` | the positive total execution attempt budget for the durable job. |
 | `tracked.timeout` | a positive timeout for one attempt. |
 | `tracked.retain` | a positive status and result retention duration. |
+| `replay` | enables resend for an audited, idempotent tracked process in a city. |
+| `replay.sink` | the allowed sink name from `outbox/sinks.json`. |
+| `replay.maxItems` | the positive limit on original deliveries per operation. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
 | `resource.table` | the document table holding the resource. |
 | `resource.row` | a relational table in `store/tables`. Declare its model as an alias, for example `type Resource = tables.Tariff`. |

@@ -88,8 +88,8 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 			}
 			tx.publishMutex.Lock()
 			defer tx.publishMutex.Unlock()
-			if tx.firstPublishError != nil {
-				return tx.firstPublishError
+			if tx.firstStageError != nil {
+				return tx.firstStageError
 			}
 			return err
 		})

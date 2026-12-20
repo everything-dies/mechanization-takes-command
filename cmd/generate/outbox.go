@@ -1,0 +1,122 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+)
+
+type sinkDefinition struct {
+	Type     string `json:"type"`
+	Handle   string `json:"handle"`
+	Attempts int    `json:"attempts"`
+	Workers  int    `json:"workers"`
+}
+
+type sinkCatalog map[string]sinkDefinition
+
+var (
+	eventName   = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`)
+	topicHandle = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
+)
+
+func readSinkCatalog(root string) (sinkCatalog, error) {
+	path := filepath.Join(root, "outbox", "sinks.json")
+	raw, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := declarationFields(raw); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	var catalog sinkCatalog
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&catalog); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	serviceHandles := serviceNames(root)
+	handleTypes := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(catalog)) {
+		sink := catalog[name]
+		if !namePattern.MatchString(name) {
+			return nil, fmt.Errorf("%s: invalid sink name %q", path, name)
+		}
+		if err := sink.checkHandle(root, serviceHandles); err != nil {
+			return nil, fmt.Errorf("%s: sink %q: %w", path, name, err)
+		}
+		if previous := handleTypes[sink.Handle]; previous != "" && previous != sink.Type {
+			return nil, fmt.Errorf("%s: sink %q handle %q already has type %q", path, name, sink.Handle, previous)
+		}
+		handleTypes[sink.Handle] = sink.Type
+		if sink.Attempts <= 0 || sink.Workers <= 0 {
+			return nil, fmt.Errorf("%s: sink %q attempts and workers must be positive", path, name)
+		}
+	}
+	return catalog, nil
+}
+
+func (sink sinkDefinition) checkHandle(root string, serviceHandles []string) error {
+	isService := slices.Contains(serviceHandles, sink.Handle)
+	switch sink.Type {
+	case "http":
+		if isService {
+			path := filepath.Join(root, "services", sink.Handle, "service.json")
+			raw, err := os.ReadFile(filepath.Clean(path))
+			if err != nil {
+				return err
+			}
+			var service serviceConfig
+			if err := json.Unmarshal(raw, &service); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			if service.Protocol == "http" {
+				return nil
+			}
+		}
+		return fmt.Errorf("http handle %q must name an HTTP services folder", sink.Handle)
+	case "push", "broker":
+		if !topicHandle.MatchString(sink.Handle) || isService {
+			return fmt.Errorf("%s handle %q must name a deployment topic", sink.Type, sink.Handle)
+		}
+	default:
+		return fmt.Errorf("invalid sink type %q", sink.Type)
+	}
+	return nil
+}
+
+func (catalog sinkCatalog) addPublish(routes, publish map[string][]string) error {
+	for _, event := range slices.Sorted(maps.Keys(publish)) {
+		if !eventName.MatchString(event) {
+			return fmt.Errorf("invalid event name %q", event)
+		}
+		if _, exists := routes[event]; exists {
+			return fmt.Errorf("duplicate event %q", event)
+		}
+		sinks := publish[event]
+		if len(sinks) == 0 {
+			return fmt.Errorf("event %q must name at least one sink", event)
+		}
+		seen := map[string]bool{}
+		for _, name := range sinks {
+			if seen[name] {
+				return fmt.Errorf("event %q lists sink %q more than once", event, name)
+			}
+			if _, exists := catalog[name]; !exists {
+				return fmt.Errorf("event %q names unknown sink %q", event, name)
+			}
+			seen[name] = true
+		}
+		routes[event] = sinks
+	}
+	return nil
+}

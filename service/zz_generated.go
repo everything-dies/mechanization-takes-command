@@ -59,5 +59,9 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		showpilothistory.Mount,
 		showtariff.Mount,
 		zoneofposition.Mount,
+		func(_ *factory.Runtime, service *factory.Service) error {
+			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
+			return nil
+		},
 	)
 }

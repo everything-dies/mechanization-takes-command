@@ -18,6 +18,8 @@ type Service struct {
 	HTTP http.Handler
 	// Subscriptions lists declared consumers at Build and enabled consumers after Start.
 	Subscriptions map[string]platform.Subscription
+	// OutboxRoutes maps declared events to sink names. Every service includes audit.
+	OutboxRoutes map[string][]string
 	// Start runs the start-up checks and starts background work. The host can serve when it returns nil.
 	Start func(context.Context) error
 	// Stop closes background admission and waits for accepted work within the context.
@@ -63,6 +65,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		}),
 		mux:           http.NewServeMux(),
 		Subscriptions: map[string]platform.Subscription{},
+		OutboxRoutes:  map[string][]string{"audit": nil},
 	}
 	for _, mount := range mounts {
 		if err := mount(runtime, &service); err != nil {

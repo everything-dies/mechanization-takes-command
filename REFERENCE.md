@@ -200,6 +200,10 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 ### 2.1 `feature.json`
 
+`outbox/sinks.json` names the sinks for outside deliveries. Each entry specifies `type` (`http`, `push` or `broker`), a `handle`, and positive integers for `attempts` and `workers`. An HTTP handle names an HTTP service folder under `services/`. Push and broker handles name logical topics that deployment resolves to physical topics.
+
+A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build always includes the `audit` topic.
+
 ```json
 {
   "route": "POST /tariff-approvals/{id}",
@@ -207,6 +211,7 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
   "permission": "write",
   "resource": {"table": "tariff_approvals", "param": "id"},
   "idempotent": true,
+  "publish": {"tariff.approved": ["tariff-changes"]},
   "status": 201
 }
 ```
@@ -237,6 +242,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
 | `environments` | limits HTTP features and sagas to a nonempty list drawn from `local`, `test`, `staging` and `prod`, for example `"environments": ["local", "test"]`. Omit to allow every environment. An empty deployment environment means `prod`. |
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
+| `publish` | maps events to sinks in `outbox/sinks.json`, for example `"publish": {"tariff.approved": ["tariff-changes"]}`. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
 | `work` | `steps` (the default), `apply`, `claim`, `process`, `list` or `ask`. It selects the contracts that do the work. |

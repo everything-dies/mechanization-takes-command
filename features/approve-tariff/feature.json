@@ -4,5 +4,6 @@
   "permission": "write",
   "resource": {"table": "tariff_approvals", "param": "id"},
   "idempotent": true,
+  "publish": {"tariff.approved": ["tariff-changes"]},
   "status": 201
 }

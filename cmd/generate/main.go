@@ -77,47 +77,48 @@ func main() {
 
 // Feature is one feature.json.
 type Feature struct {
-	Kind             string            `json:"kind"`  // http (the default), saga, consumer, projection, schedule
-	Route            string            `json:"route"` // "POST /tariff-approvals/{id}"
-	Roles            []string          `json:"roles"`
-	Status           int               `json:"status"`
-	Resource         *Resource         `json:"resource"`
-	ReadOnly         *bool             `json:"readonly"`
-	Scan             int               `json:"scan"`
-	Flags            []string          `json:"flags"`
-	Restrict         bool              `json:"restrict"`
-	Work             string            `json:"work"` // steps (the default), apply, claim, process, list, ask
-	List             *List             `json:"list"`
-	Isolation        string            `json:"isolation"`
-	Retries          *int              `json:"retries"`
-	Idempotent       bool              `json:"idempotent"`
-	Optional         bool              `json:"optional"`
-	Allowance        *Allowance        `json:"allowance"`
-	Capacity         *Capacity         `json:"capacity"`
-	Tracked          *Tracked          `json:"tracked"`
-	Calls            map[string]Policy `json:"calls"`
-	Deadline         string            `json:"deadline"`
-	Steps            []SagaStep        `json:"steps"`
-	Topic            string            `json:"topic"`
-	Attempts         int               `json:"attempts"`
-	View             string            `json:"view"`
-	Tenant           *TenantSource     `json:"tenant"`
-	Shared           []string          `json:"shared"`
-	Permission       string            `json:"permission"`
-	Environments     []string          `json:"environments"`     // environments where the route can run
-	RegionSwitch     bool              `json:"regionSwitch"`     // requires a regional feature switch
-	SkipMissingQueue bool              `json:"skipMissingQueue"` // makes the topic optional at start-up
-	Request          *RequestSettings  `json:"request"`
-	Response         *ResponseSettings `json:"response"`
-	Trigger          string            `json:"trigger"`
-	Cron             string            `json:"cron"`
-	Interval         string            `json:"interval"`
-	Scope            string            `json:"scope"`
-	Task             string            `json:"task"` // run, ensure, sweep, poll or refresh
-	Lock             *ScheduleLock     `json:"lock"`
-	Source           *SweepSource      `json:"source"`
-	PageSize         int               `json:"pageSize"`
-	Age              string            `json:"age"`
+	Kind             string              `json:"kind"`  // http (the default), saga, consumer, projection, schedule
+	Route            string              `json:"route"` // "POST /tariff-approvals/{id}"
+	Roles            []string            `json:"roles"`
+	Status           int                 `json:"status"`
+	Resource         *Resource           `json:"resource"`
+	ReadOnly         *bool               `json:"readonly"`
+	Scan             int                 `json:"scan"`
+	Flags            []string            `json:"flags"`
+	Restrict         bool                `json:"restrict"`
+	Work             string              `json:"work"` // steps (the default), apply, claim, process, list, ask
+	List             *List               `json:"list"`
+	Isolation        string              `json:"isolation"`
+	Retries          *int                `json:"retries"`
+	Idempotent       bool                `json:"idempotent"`
+	Optional         bool                `json:"optional"`
+	Allowance        *Allowance          `json:"allowance"`
+	Capacity         *Capacity           `json:"capacity"`
+	Tracked          *Tracked            `json:"tracked"`
+	Calls            map[string]Policy   `json:"calls"`
+	Deadline         string              `json:"deadline"`
+	Steps            []SagaStep          `json:"steps"`
+	Topic            string              `json:"topic"`
+	Attempts         int                 `json:"attempts"`
+	View             string              `json:"view"`
+	Tenant           *TenantSource       `json:"tenant"`
+	Shared           []string            `json:"shared"`
+	Permission       string              `json:"permission"`
+	Environments     []string            `json:"environments"`     // environments where the route can run
+	RegionSwitch     bool                `json:"regionSwitch"`     // requires a regional feature switch
+	SkipMissingQueue bool                `json:"skipMissingQueue"` // makes the topic optional at start-up
+	Request          *RequestSettings    `json:"request"`
+	Response         *ResponseSettings   `json:"response"`
+	Trigger          string              `json:"trigger"`
+	Cron             string              `json:"cron"`
+	Interval         string              `json:"interval"`
+	Scope            string              `json:"scope"`
+	Task             string              `json:"task"` // run, ensure, sweep, poll or refresh
+	Lock             *ScheduleLock       `json:"lock"`
+	Source           *SweepSource        `json:"source"`
+	PageSize         int                 `json:"pageSize"`
+	Age              string              `json:"age"`
+	Publish          map[string][]string `json:"publish"`
 
 	name string // the folder
 }
@@ -208,6 +209,9 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		feature.Work = "steps"
 	}
 	problems := feature.check(fields, sharedTables)
+	if slices.Contains(fields, "publish") && feature.Publish == nil {
+		problems = append(problems, "publish must be an object")
+	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
 	for dependency := range feature.Calls {
 		if !slices.Contains(serviceNames(root), dependency) {
@@ -790,6 +794,11 @@ func generate(featuresDir string, serviceDir string) error {
 	if err != nil {
 		return err
 	}
+	catalog, err := readSinkCatalog(root)
+	if err != nil {
+		return err
+	}
+	publish := map[string][]string{}
 	sharedTables, err := readSharedTables(filepath.Join(root, "store"))
 	if err != nil {
 		return err
@@ -818,6 +827,10 @@ func generate(featuresDir string, serviceDir string) error {
 		feature, err := read(path, sharedTables)
 		if err != nil {
 			failures = append(failures, err.Error())
+			continue
+		}
+		if publishError := catalog.addPublish(publish, feature.Publish); publishError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, publishError))
 			continue
 		}
 		generatedName := feature.generatedName()
@@ -872,7 +885,7 @@ func generate(featuresDir string, serviceDir string) error {
 	if len(failures) > 0 {
 		return fmt.Errorf("%w:\n%s", errorsInFiles, strings.Join(failures, "\n"))
 	}
-	return writeService(serviceDir, modulePath, root, mounted)
+	return writeService(serviceDir, modulePath, root, mounted, publish)
 }
 
 func routeOwner(routes map[string]string, route string, owner string) string {
@@ -1326,7 +1339,7 @@ func module(start string) (string, string, error) {
 	}
 }
 
-func writeService(serviceDir string, modulePath string, root string, mounted []mount) error {
+func writeService(serviceDir string, modulePath string, root string, mounted []mount, publish map[string][]string) error {
 	if err := os.MkdirAll(filepath.Clean(serviceDir), 0o750); err != nil {
 		return err
 	}
@@ -1349,6 +1362,13 @@ func writeService(serviceDir string, modulePath string, root string, mounted []m
 		used[each.pkg]++
 		imported = fmt.Appendf(imported, "\t%s %q\n", alias, modulePath+"/"+filepath.ToSlash(relative))
 		list = fmt.Appendf(list, "\t\t%s.Mount,\n", alias)
+	}
+	if len(publish) != 0 {
+		list = append(list, "\t\tfunc(_ *factory.Runtime, service *factory.Service) error {\n"...)
+		for _, event := range slices.Sorted(maps.Keys(publish)) {
+			list = fmt.Appendf(list, "\t\t\tservice.OutboxRoutes[%q] = %s\n", event, stringList(publish[event], "string"))
+		}
+		list = append(list, "\t\t\treturn nil\n\t\t},\n"...)
 	}
 	code := header + "// Package service mounts every feature on one runtime.\npackage service\n\n" + string(imported) + ")\n\n" +
 		"// NewService returns the service with every feature.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\n\treturn factory.Build(deps,\n" + string(list) + "\t)\n}\n"

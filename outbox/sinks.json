@@ -1,0 +1,4 @@
+{
+  "tariff-changes": {"type": "push", "handle": "tariffChanges", "attempts": 8, "workers": 2},
+  "zone-rebalance": {"type": "broker", "handle": "rebalance", "attempts": 8, "workers": 2}
+}

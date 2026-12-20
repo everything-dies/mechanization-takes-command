@@ -4,5 +4,6 @@
   "scope": "tenant",
   "task": "run",
   "regionSwitch": true,
-  "deadline": "2m"
+  "deadline": "2m",
+  "audit": {"action": "tariff-template.seeded"}
 }

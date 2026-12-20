@@ -60,7 +60,10 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		showtariff.Mount,
 		zoneofposition.Mount,
 		func(_ *factory.Runtime, service *factory.Service) error {
+			service.OutboxRoutes["audit"] = []string{"audit"}
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
+			service.OutboxAttempts["audit"] = 8
+			service.OutboxWorkers["audit"] = 2
 			service.OutboxAttempts["tariff-changes"] = 8
 			service.OutboxWorkers["tariff-changes"] = 2
 			service.OutboxAttempts["zone-rebalance"] = 8

@@ -39,7 +39,7 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age", "publish"} {
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age", "publish", "audit"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}
@@ -96,6 +96,13 @@ var referenceFeatures = []*Feature{
 	{Kind: "schedule", Trigger: "cron", Cron: "review-tariffs", Scope: "tenant", Task: "sweep", Age: "24h", Deadline: "45s", Lock: &ScheduleLock{Min: "1s", Max: "55s"}, Source: &SweepSource{Row: "tariffs"}, PageSize: 100},
 	{Kind: "schedule", Trigger: "cron", Cron: "check-driver-groups", Scope: "tenant", Task: "poll", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, Source: &SweepSource{Row: "driver-groups"}, PageSize: 100},
 	{Kind: "schedule", Trigger: "cron", Cron: "refresh-driver-groups", Scope: "tenant", Task: "refresh", Deadline: "3m", Lock: &ScheduleLock{Min: "5s", Max: "4m"}, PageSize: 100},
+	{Kind: "http", Work: "steps", Audit: AuditDeclaration{Action: "tariff.created"}},
+	{Kind: "saga", Audit: AuditDeclaration{Action: "promotion.activated"}},
+	{Kind: "consumer", Audit: AuditDeclaration{Action: "promotion.joined"}},
+	{Kind: "schedule", Task: "run", Audit: AuditDeclaration{Action: "tariff-summary.refreshed"}},
+	{Kind: "schedule", Task: "sweep", Audit: AuditDeclaration{Action: "price-pilot.transitioned"}},
+	{Kind: "schedule", Task: "poll", Audit: AuditDeclaration{Action: "driver-group.checked"}},
+	{Kind: "schedule", Task: "refresh", Audit: AuditDeclaration{Action: "driver-group.refreshed"}},
 }
 
 func TestScheduleVocabulary(test *testing.T) {
@@ -170,6 +177,10 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `tracked.attempts` |", "field tracked.attempts"},
 		{"| `tracked.timeout` |", "field tracked.timeout"},
 		{"| `tracked.retain` |", "field tracked.retain"},
+		{"| `audit` |", "field audit"},
+		{"| `audit.action` |", "field audit.action"},
+		{"| `audit.hide` |", "field audit.hide"},
+		{"func Audit(input Input, output Output) factory.Change", "signature func Audit(input Input, output Output) factory.Change"},
 		{publishSignature, "signature " + publishSignature},
 		{"| `" + outboxOperation + "` |", "operation " + outboxOperation},
 		{"| `" + outboxWorkersField + "` |", "relay contract " + outboxWorkersField},
@@ -258,6 +269,8 @@ func declarationSettingPaths(structure reflect.Type, prefix string) []string {
 		setting := prefix + name
 		paths = append(paths, setting)
 		switch field.Type.Kind() {
+		case reflect.Struct:
+			paths = append(paths, declarationSettingPaths(field.Type, setting+".")...)
 		case reflect.Pointer:
 			if field.Type.Elem().Kind() == reflect.Struct {
 				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".")...)

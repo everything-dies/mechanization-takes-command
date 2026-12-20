@@ -102,3 +102,8 @@ func Finish(_ context.Context, env factory.Env, id string, state State) (Output,
 	event := parking.HistoryEvent{PilotID: state.PilotID, Sequence: state.Request.Sequence, Officer: state.Officer, Promotion: promotion}
 	return promotion, env.Publish("pilot.promotion-history", event)
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ State, output Output) factory.Change {
+	return factory.Change{Subject: "promotions/" + output.ID}
+}

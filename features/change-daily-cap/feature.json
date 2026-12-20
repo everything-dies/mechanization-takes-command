@@ -2,5 +2,6 @@
   "route": "PATCH /tariffs/{id}/daily-cap",
   "permission": "write",
   "resource": {"row": "tariffs", "param": "id"},
-  "work": "apply"
+  "work": "apply",
+  "audit": {"action": "tariff.daily-cap-changed"}
 }

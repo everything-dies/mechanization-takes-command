@@ -3,6 +3,7 @@
 package checkdrivergroups
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -22,7 +23,12 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		},
 		Requires:  []string{"driver-schema"},
 		Transient: Transient,
-	}, tables.DriverGroups, 100, func(row Item) string { return fmt.Sprint(row.Version, ":", row.Generation) }, Select, Observe, Reconcile)
+	}, tables.DriverGroups, 100, func(row Item) string { return fmt.Sprint(row.Version, ":", row.Generation) }, Select, Observe, func(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error {
+		if err := Reconcile(ctx, env, item, observation, tick); err != nil {
+			return err
+		}
+		return (factory.AuditSettings{Action: "driver-group.checked", Hide: nil}).Record(env, "check-driver-groups", Audit(item, observation, tick))
+	})
 }
 
 // NewService is the feature alone, as its tests build it.

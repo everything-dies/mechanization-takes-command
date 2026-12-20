@@ -55,8 +55,8 @@ type Response struct {
 
 // Change describes the subject and details of an audited write.
 type Change struct {
-	Subject string
-	Detail  map[string]any
+	Subject string         `json:"subject"`
+	Detail  map[string]any `json:"detail,omitempty"`
 }
 
 // Flags reads values from the flag dataset revision selected for one unit of work.

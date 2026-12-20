@@ -45,3 +45,11 @@ func Process(ctx context.Context, env factory.Env, input Input) error {
 	}
 	return env.Publish("tariff-rollback", map[string]string{"revision": input.Revision, "operation": factory.OperationID(ctx)})
 }
+
+// Output is empty because the background work returns only an error.
+type Output = struct{}
+
+// Audit identifies the change committed by this feature.
+func Audit(input Input, _ Output) factory.Change {
+	return factory.Change{Subject: "tariff-revisions/" + input.Revision}
+}

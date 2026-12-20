@@ -67,7 +67,7 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 	ctx = platform.WithTrace(ctx, event.TraceID)
 	write := (featureScope{isolation: platform.RepeatableRead}).context(ctx)
 	if state == "sent" {
-		return runtime.transaction(write, tenant, func(tx *traced) error {
+		return runtime.relayTransaction(write, tenant, func(tx platform.Tx, _ platform.RelayTx) error {
 			return runtime.Deps.Jobs.Complete(write, tx, job)
 		})
 	}
@@ -115,6 +115,11 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 }
 
 func (runtime *Runtime) relayTransaction(ctx context.Context, tenant string, work func(platform.Tx, platform.RelayTx) error) error {
+	if tenant == regionalTenant {
+		scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+		scope.regional = true
+		ctx, tenant = scope.context(ctx), ""
+	}
 	return runtime.transaction(ctx, tenant, func(tx *traced) error {
 		relay, ok := tx.raw.(platform.RelayTx)
 		if !ok {

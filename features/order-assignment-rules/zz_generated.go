@@ -12,15 +12,17 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
-		Name:       "order-assignment-rules",
-		Route:      "PUT /cities/{city}/assignment-rules/order",
-		Roles:      nil,
-		Tenant:     factory.TenantSource{From: "path", Param: "city"},
-		Permission: "write",
-		Isolation:  platform.Serializable,
-		Retries:    3,
-		Validate:   Validate,
-		Authorize:  func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
+		Name:          "order-assignment-rules",
+		Route:         "PUT /cities/{city}/assignment-rules/order",
+		Roles:         nil,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "assignment-rules.reordered", Hide: nil},
+		Audit:         Audit,
+		Isolation:     platform.Serializable,
+		Retries:       3,
+		Validate:      Validate,
+		Authorize:     func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
 		Steps: func(ctx context.Context, env factory.Env, _ struct{}, input Input) (Output, error) {
 			return Steps(ctx, env, input)
 		},

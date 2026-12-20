@@ -137,15 +137,20 @@ type view struct {
 // inside the view until the events before it arrive; an event already applied is skipped. project is the feature's
 // contract: it turns the current value and one event into the next value.
 func Project[V any](tx platform.Tx, table string, event Event, project func(current V, event Event) (V, error)) error {
+	_, err := projectEvent(tx, table, event, project)
+	return err
+}
+
+func projectEvent[V any](tx platform.Tx, table string, event Event, project func(current V, event Event) (V, error)) (bool, error) {
 	var stored view
 	version, err := tx.Get(table, event.Key, &stored)
 	if errors.Is(err, platform.ErrNotFound) {
 		version = platform.Absent
 	} else if err != nil {
-		return err
+		return false, err
 	}
 	if event.Sequence <= stored.Applied {
-		return nil
+		return false, nil
 	}
 	if stored.Waiting == nil {
 		stored.Waiting = map[int64]Event{}
@@ -159,23 +164,23 @@ func Project[V any](tx platform.Tx, table string, event Event, project func(curr
 		var current V
 		if len(stored.Value) > 0 {
 			if decodeError := json.Unmarshal(stored.Value, &current); decodeError != nil {
-				return decodeError
+				return false, decodeError
 			}
 		}
 		updated, projectionError := project(current, next)
 		if projectionError != nil {
-			return projectionError
+			return false, projectionError
 		}
 		encoded, encodingError := json.Marshal(updated)
 		if encodingError != nil {
-			return encodingError
+			return false, encodingError
 		}
 		stored.Value = encoded
 		stored.Applied++
 		delete(stored.Waiting, stored.Applied)
 	}
 	_, err = tx.Put(table, event.Key, stored, version)
-	return err
+	return err == nil, err
 }
 
 // Read returns a read model's current value.

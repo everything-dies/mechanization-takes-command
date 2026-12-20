@@ -12,14 +12,16 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
-		Name:       "approve-tariff",
-		Route:      "POST /tariff-approvals/{id}",
-		Roles:      []string{"pricing-officer"},
-		Status:     201,
-		Permission: "write",
-		Resource:   &factory.Source{Table: "tariff_approvals", Param: "id"},
-		Idempotent: true,
-		Same:       Same,
+		Name:          "approve-tariff",
+		Route:         "POST /tariff-approvals/{id}",
+		Roles:         []string{"pricing-officer"},
+		Status:        201,
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "tariff.approved", Hide: nil},
+		Audit:         Audit,
+		Resource:      &factory.Source{Table: "tariff_approvals", Param: "id"},
+		Idempotent:    true,
+		Same:          Same,
 		Bind: func(input *Input, request *http.Request) error {
 			input.ID = factory.Text(request, "id", "")
 			return nil

@@ -10,12 +10,14 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Follow(runtime, service, factory.Projection[Event, View]{
-		Name:     "pilot-history",
-		Topic:    "pilot.promotion-history",
-		View:     "pilot_history",
-		Attempts: 3,
-		Order:    Order,
-		Project:  Project,
+		Name:          "pilot-history",
+		Topic:         "pilot.promotion-history",
+		View:          "pilot_history",
+		Attempts:      3,
+		AuditSettings: factory.AuditSettings{Action: "pilot-history.updated", Hide: nil},
+		Audit:         Audit,
+		Order:         Order,
+		Project:       Project,
 	})
 }
 

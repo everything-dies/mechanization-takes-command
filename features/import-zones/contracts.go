@@ -86,3 +86,8 @@ func Steps(ctx context.Context, env factory.Env, input Input) (Output, error) {
 	}
 	return Output{Imported: len(input.Zones)}, nil
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ Input, output Output) factory.Change {
+	return factory.Change{Subject: "zones", Detail: map[string]any{"imported": output.Imported}}
+}

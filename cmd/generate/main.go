@@ -119,6 +119,7 @@ type Feature struct {
 	PageSize         int                 `json:"pageSize"`
 	Age              string              `json:"age"`
 	Publish          map[string][]string `json:"publish"`
+	Audit            AuditDeclaration    `json:"audit"`
 
 	name string // the folder
 }
@@ -209,6 +210,9 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		feature.Work = "steps"
 	}
 	problems := feature.check(fields, sharedTables)
+	if feature.Audit.Action != "" && !feature.writes() {
+		problems = append(problems, "audit requires a writing feature")
+	}
 	if slices.Contains(fields, "publish") && feature.Publish == nil {
 		problems = append(problems, "publish must be an object")
 	}
@@ -251,7 +255,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("retries requires serializable isolation and a nonnegative integer")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
-		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "tenant", "permission", "environments", "regionSwitch"}, field):
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
 	}
@@ -568,6 +572,19 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	return problems
 }
 
+func (feature *Feature) writes() bool {
+	switch feature.Kind {
+	case "http":
+		return !strings.HasPrefix(feature.Route, "GET ") && !feature.readOnly()
+	case "schedule":
+		return feature.Task != "export"
+	case "consumer", "projection", "saga":
+		return true
+	default:
+		return false
+	}
+}
+
 func (feature *Feature) readOnly() bool {
 	if feature.Work == "list" || feature.Work == "ask" {
 		return true
@@ -799,6 +816,9 @@ func generate(featuresDir string, serviceDir string) error {
 		return err
 	}
 	publish := map[string][]string{}
+	if _, ok := catalog["audit"]; ok {
+		publish["audit"] = []string{"audit"}
+	}
 	sharedTables, err := readSharedTables(filepath.Join(root, "store"))
 	if err != nil {
 		return err
@@ -827,6 +847,10 @@ func generate(featuresDir string, serviceDir string) error {
 		feature, err := read(path, sharedTables)
 		if err != nil {
 			failures = append(failures, err.Error())
+			continue
+		}
+		if feature.writes() && !feature.Audit.specified {
+			failures = append(failures, path+": writing feature requires an audit field")
 			continue
 		}
 		if publishError := catalog.addPublish(publish, feature.Publish); publishError != nil {
@@ -1145,6 +1169,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		return ""
 	}
+	settings += feature.auditWiring(present)
 	if len(feature.Flags) != 0 {
 		settings += "Flags: " + stringList(feature.Flags, "string") + ",\n"
 	}
@@ -1183,7 +1208,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.Resource != nil {
 			resource = "Resource"
 		}
-		if feature.Work == "process" {
+		if feature.Work == "process" && !present["Audit"] {
 			output = "struct{}"
 		}
 		text := common(feature) + settings
@@ -1191,7 +1216,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			switch {
 			case source.Row != "":
 				handle, _ := tableNames(source.Row)
-				text += fmt.Sprintf("Resource: &factory.Source{Param: %q},\nRow: factory.RowResource(tables.%s, func(row Resource) (string, int64) { return row.ID, row.Version }),\n", source.Param, handle)
+				text += fmt.Sprintf("Resource: &factory.Source{Param: %q, Row: %q},\nRow: factory.RowResource(tables.%s, func(row Resource) (string, int64) { return row.ID, row.Version }),\n", source.Param, source.Row, handle)
 			case source.Table != "":
 				text += fmt.Sprintf("Resource: &factory.Source{Table: %q, Param: %q},\n", source.Table, source.Param)
 			default:

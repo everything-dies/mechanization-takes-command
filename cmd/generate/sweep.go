@@ -87,21 +87,40 @@ func (feature *Feature) scheduleWiring(present map[string]bool) string {
 	if present["Transient"] {
 		settings += "Transient: Transient,\n"
 	}
+	run, reconcile := "Run", "Reconcile"
+	if present["Audit"] {
+		wrap := func(work, params, args string) string {
+			return fmt.Sprintf(`func(ctx context.Context, env factory.Env, %s) error {
+				if err := %s(ctx, env, %s); err != nil { return err }
+				return (%s).Record(env, %q, Audit(%s))
+			}`, params, work, args, feature.auditSettings(), feature.name, args)
+		}
+		switch feature.Task {
+		case "run":
+			run = wrap("Run", "tick factory.Tick", "tick")
+		case "sweep":
+			reconcile = wrap("Reconcile", "item Item, tick factory.Tick", "item, tick")
+		case "poll":
+			reconcile = wrap("Reconcile", "item Item, observation Observation, tick factory.Tick", "item, observation, tick")
+		case "refresh":
+			reconcile = wrap("Reconcile", "observation Observation, tick factory.Tick", "observation, tick")
+		}
+	}
 	switch feature.Task {
 	case "run":
-		settings += "Run: Run,\n"
+		settings += "Run: " + run + ",\n"
 	case "ensure":
 		settings += "Ensure: Ensure,\n"
 	case "sweep":
 		handle, _ := tableNames(feature.Source.name())
-		return fmt.Sprintf("return factory.RegisterSweep(runtime, service, %s}, tables.%s, %d, %s, Select, Reconcile)\n",
-			settings, handle, feature.PageSize, duration(feature.Age))
+		return fmt.Sprintf("return factory.RegisterSweep(runtime, service, %s}, tables.%s, %d, %s, Select, %s)\n",
+			settings, handle, feature.PageSize, duration(feature.Age), reconcile)
 	case "poll":
 		handle, _ := tableNames(feature.Source.name())
-		return fmt.Sprintf("return factory.RegisterPoll(runtime, service, %s}, tables.%s, %d, func(row Item) string { return fmt.Sprint(row.Version, \":\", row.Generation) }, Select, Observe, Reconcile)\n",
-			settings, handle, feature.PageSize)
+		return fmt.Sprintf("return factory.RegisterPoll(runtime, service, %s}, tables.%s, %d, func(row Item) string { return fmt.Sprint(row.Version, \":\", row.Generation) }, Select, Observe, %s)\n",
+			settings, handle, feature.PageSize, reconcile)
 	case "refresh":
-		return fmt.Sprintf("return factory.RegisterRefresh(runtime, service, %s}, %d, Fetch, Reconcile)\n", settings, feature.PageSize)
+		return fmt.Sprintf("return factory.RegisterRefresh(runtime, service, %s}, %d, Fetch, %s)\n", settings, feature.PageSize, reconcile)
 	}
 	return "return factory.RegisterSchedule(runtime, service, " + settings + "})\n"
 }

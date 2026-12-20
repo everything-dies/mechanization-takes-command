@@ -14,12 +14,14 @@ import (
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	policies := map[string]factory.Policy{}
 	return factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{
-		Name:       "activate-promotion",
-		Route:      "POST /price-pilots/{id}/promotions",
-		Roles:      nil,
-		Status:     201,
-		Permission: "write",
-		Deadline:   10 * time.Second,
+		Name:          "activate-promotion",
+		Route:         "POST /price-pilots/{id}/promotions",
+		Roles:         nil,
+		Status:        201,
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "promotion.activated", Hide: nil},
+		Audit:         Audit,
+		Deadline:      10 * time.Second,
 		Bind: func(input *Input, request *http.Request) error {
 			input.PilotID = factory.Text(request, "id", "")
 			return nil

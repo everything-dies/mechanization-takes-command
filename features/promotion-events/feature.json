@@ -1,5 +1,6 @@
 {
   "kind": "consumer",
   "topic": "promotion.events",
-  "attempts": 3
+  "attempts": 3,
+  "audit": {"action": "promotion.participation-changed"}
 }

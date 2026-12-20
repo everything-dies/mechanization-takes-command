@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -409,7 +410,15 @@ func (runner *Runner[S]) finish(ctx context.Context, record *sagaRecord) (int, j
 	if runner.scope.regional {
 		tenant = ""
 	}
-	ctx = context.WithValue(runner.scope.context(ctx), tenantContext{}, tenant)
+	caller := platform.Identity{Tenant: tenant}
+	kind, principal, _ := strings.Cut(record.Principal, ":")
+	switch kind {
+	case "user":
+		caller.UserID = principal
+	case "partner":
+		caller.Partner = principal
+	}
+	ctx = context.WithValue(runner.scope.context(ctx), sagaCallerKey{}, caller)
 	err = runner.runtime.transaction(ctx, tenant, func(tx *traced) error {
 		code, body, finishError := runner.saga.Finish(ctx, tx, record.ID, state)
 		if finishError != nil {

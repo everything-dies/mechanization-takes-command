@@ -3,5 +3,6 @@
   "tenant": {"from": "path", "param": "city"},
   "permission": "write",
   "resource": {"row": "tariffs", "param": "id"},
-  "work": "apply"
+  "work": "apply",
+  "audit": {"action": "tariff.changed", "hide": ["event_surcharge"]}
 }

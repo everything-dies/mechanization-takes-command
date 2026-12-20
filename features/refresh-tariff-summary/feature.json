@@ -6,5 +6,6 @@
   "task": "run",
   "regionSwitch": true,
   "lock": {"min": "1s", "max": "55s"},
-  "deadline": "45s"
+  "deadline": "45s",
+  "audit": {"action": "tariff-summary.refreshed"}
 }

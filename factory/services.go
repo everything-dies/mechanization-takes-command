@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
@@ -37,6 +38,13 @@ func (env Env) Publish(topic string, body any) error {
 	encoded, err := json.Marshal(body)
 	message := platform.Message{Body: encoded}
 	if transaction, ok := env.Tx.(*traced); ok {
+		if topic == auditTopic {
+			record, audited := body.(auditRecord)
+			if !audited {
+				err = fmt.Errorf("%w: audit is reserved for the runtime", platform.ErrRejected)
+			}
+			message.ID = record.ID
+		}
 		return transaction.publish(topic, message, err)
 	}
 	if err != nil {
@@ -55,6 +63,7 @@ type traced struct {
 	runtime           *Runtime
 	publishMutex      sync.Mutex
 	firstPublishError error
+	wroteBusiness     atomic.Bool
 }
 
 // CheckTableWrite restricts shared table writes and keeps regional work outside city tables.
@@ -65,6 +74,7 @@ func (tx *traced) CheckTableWrite(table string, tenant bool) error {
 	case !tenant && !slices.Contains(tx.shared, table):
 		return fmt.Errorf("%w: shared table %q is not declared by this feature", platform.ErrRejected, table)
 	default:
+		tx.wroteBusiness.Store(true)
 		return nil
 	}
 }
@@ -100,7 +110,11 @@ func (tx *traced) Put(table string, key string, value any, expected int64) (int6
 	if err := tx.checkDocumentName(table); err != nil {
 		return 0, err
 	}
-	return tx.raw.Put(table, key, value, expected)
+	version, err := tx.raw.Put(table, key, value, expected)
+	if err == nil {
+		tx.wroteBusiness.Store(true)
+	}
+	return version, err
 }
 
 // Delete removes a document outside the runtime's namespaces.
@@ -108,7 +122,11 @@ func (tx *traced) Delete(table string, key string) error {
 	if err := tx.checkDocumentName(table); err != nil {
 		return err
 	}
-	return tx.raw.Delete(table, key)
+	err := tx.raw.Delete(table, key)
+	if err == nil {
+		tx.wroteBusiness.Store(true)
+	}
+	return err
 }
 
 // Lock locks a document outside the runtime's namespaces.
@@ -120,14 +138,18 @@ func (tx *traced) Lock(table string, key string) error {
 }
 
 func (tx *traced) Publish(topic string, message platform.Message) error {
-	return tx.publish(topic, message, nil)
+	var err error
+	if topic == auditTopic {
+		err = fmt.Errorf("%w: audit is reserved for the runtime", platform.ErrRejected)
+	}
+	return tx.publish(topic, message, err)
 }
 
 func (tx *traced) publish(topic string, message platform.Message, err error) error {
 	tx.publishMutex.Lock()
 	defer tx.publishMutex.Unlock()
 	if err == nil {
-		if tx.tenant == "" {
+		if tx.tenant == "" && topic != auditTopic {
 			err = errReservedTenant
 		} else {
 			if message.ID == "" {
@@ -138,8 +160,14 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 			}
 			message.Topic = topic
 			message.Tenant = tx.tenant
+			if message.Tenant == "" {
+				message.Tenant = regionalTenant
+			}
 			message.Region = tx.runtime.Deps.Region
 			err = tx.stageEvent(message)
+			if err == nil && topic != auditTopic {
+				tx.wroteBusiness.Store(true)
+			}
 		}
 	}
 	if tx.firstPublishError == nil {

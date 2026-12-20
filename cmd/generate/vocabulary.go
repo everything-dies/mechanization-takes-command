@@ -133,6 +133,39 @@ func (feature *Feature) withTenant(contracts ...contract) []contract {
 
 // contracts returns the types and the contracts a feature needs.
 func (feature *Feature) contracts() ([]kind, []contract) {
+	kinds, contracts := feature.workContracts()
+	if feature.Audit.Action == "" || feature.automaticAudit() || feature.Kind == "schedule" && feature.Task == "ensure" {
+		return kinds, contracts
+	}
+	params := []param{inputParam, p("output", "Output")}
+	switch feature.Kind {
+	case "http":
+		if feature.Work == "process" {
+			kinds = append(kinds, kind{"Output", "Output is the empty result of a process."})
+		}
+	case "saga":
+		params = []param{p("state", "State"), p("output", "Output")}
+	case "consumer":
+		params = []param{p("event", "Event")}
+	case "projection":
+		params = []param{p("event", "Event")}
+	case "schedule":
+		tick := p("tick", "factory.Tick")
+		params = []param{tick}
+		switch feature.Task {
+		case "sweep":
+			params = []param{p("item", "Item"), tick}
+		case "poll":
+			params = []param{p("item", "Item"), p("observation", "Observation"), tick}
+		case "refresh":
+			params = []param{p("observation", "Observation"), tick}
+		}
+	}
+	return kinds, append(contracts, contract{name: "Audit", params: params, results: []string{"factory.Change"}, required: true,
+		doc: "Audit describes the change from the values already available to the work.", stub: "return factory.Change{}"})
+}
+
+func (feature *Feature) workContracts() ([]kind, []contract) {
 	switch feature.Kind {
 	case "schedule":
 		var task contract
@@ -296,9 +329,9 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish"},
-	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "publish"},
-	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish"},
-	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish"},
-	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit"},
+	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
+	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
+	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
+	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
 }

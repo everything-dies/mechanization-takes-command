@@ -11,15 +11,16 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
-		Name:       "change-daily-cap",
-		Route:      "PATCH /tariffs/{id}/daily-cap",
-		Roles:      nil,
-		Permission: "write",
-		Resource:   &factory.Source{Param: "id"},
-		Row:        factory.RowResource(tables.Tariffs, func(row Resource) (string, int64) { return row.ID, row.Version }),
-		Validate:   Validate,
-		Authorize:  Authorize,
-		Apply:      Apply,
+		Name:          "change-daily-cap",
+		Route:         "PATCH /tariffs/{id}/daily-cap",
+		Roles:         nil,
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "tariff.daily-cap-changed", Hide: nil},
+		Resource:      &factory.Source{Param: "id", Row: "tariffs"},
+		Row:           factory.RowResource(tables.Tariffs, func(row Resource) (string, int64) { return row.ID, row.Version }),
+		Validate:      Validate,
+		Authorize:     Authorize,
+		Apply:         Apply,
 	})
 }
 

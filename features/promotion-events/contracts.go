@@ -42,3 +42,8 @@ func Handle(_ context.Context, env factory.Env, event Event) error {
 	_, err = env.Tx.Put("promotions", event.PromotionID, promotion, version)
 	return err
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(event Event) factory.Change {
+	return factory.Change{Subject: "promotions/" + event.PromotionID, Detail: map[string]any{"event": event.Type}}
+}

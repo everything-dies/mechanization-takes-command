@@ -4,5 +4,6 @@
   "permission": "write",
   "status": 201,
   "flags": ["event-surcharge"],
-  "restrict": true
+  "restrict": true,
+  "audit": {"action": "tariff.created"}
 }

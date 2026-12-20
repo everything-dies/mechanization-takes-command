@@ -11,20 +11,22 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
-	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, struct{}]{
-		Name:         "rollback-city-tariffs",
-		Route:        "POST /cities/{city}/tariff-rollbacks",
-		Roles:        nil,
-		Tenant:       factory.TenantSource{From: "path", Param: "city"},
-		Permission:   "write",
-		RegionSwitch: true,
-		Idempotent:   true,
-		Same:         Same,
-		Capacity:     &factory.Capacity{Waiting: 10, Workers: 2},
-		Tracked:      &factory.TrackedSettings{Route: "GET /cities/{city}/tariff-rollbacks/{operation}", Attempts: 3, Timeout: 600 * time.Second, Retain: 2592000 * time.Second},
-		Validate:     Validate,
-		Authorize:    func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
-		Process:      Process,
+	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
+		Name:          "rollback-city-tariffs",
+		Route:         "POST /cities/{city}/tariff-rollbacks",
+		Roles:         nil,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		RegionSwitch:  true,
+		AuditSettings: factory.AuditSettings{Action: "tariffs.rolled-back", Hide: nil},
+		Audit:         Audit,
+		Idempotent:    true,
+		Same:          Same,
+		Capacity:      &factory.Capacity{Waiting: 10, Workers: 2},
+		Tracked:       &factory.TrackedSettings{Route: "GET /cities/{city}/tariff-rollbacks/{operation}", Attempts: 3, Timeout: 600 * time.Second, Retain: 2592000 * time.Second},
+		Validate:      Validate,
+		Authorize:     func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
+		Process:       Process,
 	})
 }
 

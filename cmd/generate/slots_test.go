@@ -19,7 +19,7 @@ import (
 
 func TestManifestIncludesOptionalSlotsWithoutReadingContracts(t *testing.T) {
 	root := t.TempDir()
-	feature(t, root, "consume", `{"kind":"consumer","topic":"events"}`, "invalid Go")
+	writeFeature(t, root, "consume", `{"kind":"consumer","topic":"events"}`, "invalid Go")
 	dir := filepath.Join(root, "features")
 	if err := os.Mkdir(filepath.Clean(filepath.Join(dir, "request")), 0o750); err != nil {
 		t.Fatal(err)

@@ -48,15 +48,46 @@ func (endpoint Endpoint[I, R, O]) loadResource(ctx context.Context, tx platform.
 	return resource, version, err
 }
 
-func (endpoint Endpoint[I, R, O]) putResource(ctx context.Context, tx platform.Tx, key string, resource R, expected int64) (int64, error) {
-	if row := endpoint.Row; row != nil {
-		id, _ := row.identity(resource)
-		if id != key {
-			return 0, platform.FieldError{Field: endpoint.Resource.Param, Message: "the resource ID cannot change"}
+func (endpoint Endpoint[I, R, O]) updateResource(ctx context.Context, env Env, key string, resource R, input I, expected int64) (O, int64, error) {
+	var output O
+	var before map[string]any
+	if endpoint.Row != nil {
+		var err error
+		before, err = endpoint.AuditSettings.snapshot(resource)
+		if err != nil {
+			return output, 0, err
 		}
-		stored, err := row.table.Put(ctx, tx, resource, expected)
-		_, version := row.identity(stored)
-		return version, err
 	}
-	return tx.Put(endpoint.Resource.Table, key, resource, expected)
+	change := endpoint.Apply
+	if change == nil {
+		change = endpoint.Claim
+		if endpoint.Row == nil {
+			expected = platform.Any
+		}
+	}
+	next, output, err := change(ctx, env, resource, input)
+	if err != nil {
+		return output, 0, err
+	}
+	if row := endpoint.Row; row != nil {
+		id, _ := row.identity(next)
+		if id != key {
+			return output, 0, platform.FieldError{Field: endpoint.Resource.Param, Message: "the resource ID cannot change"}
+		}
+		stored, writeError := row.table.Put(ctx, env.Tx, next, expected)
+		if writeError != nil {
+			return output, 0, endpoint.stale(writeError)
+		}
+		_, version := row.identity(stored)
+		after, snapshotError := endpoint.AuditSettings.snapshot(stored)
+		if snapshotError != nil {
+			return output, 0, snapshotError
+		}
+		return output, version, endpoint.AuditSettings.record(env, endpoint.Name, Change{Subject: endpoint.Resource.Row + "/" + key}, before, after)
+	}
+	version, err := env.Tx.Put(endpoint.Resource.Table, key, next, expected)
+	if err != nil {
+		return output, 0, endpoint.stale(err)
+	}
+	return output, version, endpoint.recordAudit(env, input, output)
 }

@@ -3,6 +3,7 @@
 package expirepricepilots
 
 import (
+	"context"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
@@ -16,7 +17,12 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Name: "expire-price-pilots", Trigger: "cron", Cron: "expire-price-pilots", Interval: "", Scope: "tenant", Task: "sweep",
 		Deadline: 45 * time.Second, MinHold: 1 * time.Second, MaxHold: 55 * time.Second, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-	}, tables.PricePilots, 100, 0, Select, Reconcile)
+	}, tables.PricePilots, 100, 0, Select, func(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error {
+		if err := Reconcile(ctx, env, item, tick); err != nil {
+			return err
+		}
+		return (factory.AuditSettings{Action: "price-pilot.transitioned", Hide: nil}).Record(env, "expire-price-pilots", Audit(item, tick))
+	})
 }
 
 // NewService is the feature alone, as its tests build it.

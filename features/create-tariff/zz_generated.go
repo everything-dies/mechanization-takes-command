@@ -12,16 +12,18 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
-		Name:       "create-tariff",
-		Route:      "POST /cities/{city}/tariffs",
-		Roles:      nil,
-		Status:     201,
-		Tenant:     factory.TenantSource{From: "path", Param: "city"},
-		Permission: "write",
-		Flags:      []string{"event-surcharge"},
-		Validate:   Validate,
-		Restrict:   Restrict,
-		Authorize:  func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
+		Name:          "create-tariff",
+		Route:         "POST /cities/{city}/tariffs",
+		Roles:         nil,
+		Status:        201,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "tariff.created", Hide: nil},
+		Audit:         Audit,
+		Flags:         []string{"event-surcharge"},
+		Validate:      Validate,
+		Restrict:      Restrict,
+		Authorize:     func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
 		Steps: func(ctx context.Context, env factory.Env, _ struct{}, input Input) (Output, error) {
 			return Steps(ctx, env, input)
 		},

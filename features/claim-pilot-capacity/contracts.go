@@ -11,6 +11,7 @@ import (
 
 // Input identifies the facility claiming a place in the pilot.
 type Input struct {
+	PilotID    string `json:"-" path:"id"`
 	FacilityID string `json:"facilityId"`
 }
 
@@ -42,5 +43,10 @@ func Claim(_ context.Context, _ factory.Env, pilot Resource, input Input) (Resou
 		return pilot, Output{}, factory.Conflict("this facility cannot claim a place in the pilot")
 	}
 	pilot.Facilities = append(pilot.Facilities, input.FacilityID)
-	return pilot, Output(input), nil
+	return pilot, Output{FacilityID: input.FacilityID}, nil
+}
+
+// Audit identifies the change committed by this feature.
+func Audit(input Input, _ Output) factory.Change {
+	return factory.Change{Subject: "price_pilots/" + input.PilotID, Detail: map[string]any{"facilityId": input.FacilityID}}
 }

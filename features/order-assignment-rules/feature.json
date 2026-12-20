@@ -3,5 +3,6 @@
   "tenant": {"from": "path", "param": "city"},
   "permission": "write",
   "isolation": "serializable",
-  "retries": 3
+  "retries": 3,
+  "audit": {"action": "assignment-rules.reordered"}
 }

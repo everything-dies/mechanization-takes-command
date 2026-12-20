@@ -3,6 +3,7 @@
 package refreshtariffsummary
 
 import (
+	"context"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
@@ -15,7 +16,12 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Name: "refresh-tariff-summary", Trigger: "cron", Cron: "refresh-tariff-summary", Interval: "", Scope: "tenant", Task: "run",
 		Deadline: 45 * time.Second, MinHold: 1 * time.Second, MaxHold: 55 * time.Second, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-		Run: Run,
+		Run: func(ctx context.Context, env factory.Env, tick factory.Tick) error {
+			if err := Run(ctx, env, tick); err != nil {
+				return err
+			}
+			return (factory.AuditSettings{Action: "tariff-summary.refreshed", Hide: nil}).Record(env, "refresh-tariff-summary", Audit(tick))
+		},
 	})
 }
 

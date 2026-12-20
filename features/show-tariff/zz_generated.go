@@ -16,7 +16,7 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Roles:      nil,
 		Tenant:     factory.TenantSource{From: "path", Param: "city"},
 		Permission: "read",
-		Resource:   &factory.Source{Param: "id"},
+		Resource:   &factory.Source{Param: "id", Row: "tariffs"},
 		Row:        factory.RowResource(tables.Tariffs, func(row Resource) (string, int64) { return row.ID, row.Version }),
 		ReadOnly:   true,
 		Validate:   Validate,

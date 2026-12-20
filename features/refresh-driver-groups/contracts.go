@@ -53,3 +53,8 @@ func Reconcile(ctx context.Context, env factory.Env, observation Observation, _ 
 	_, err = tables.DriverGroups.Put(ctx, env.Tx, row, platform.Absent)
 	return err
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(observation Observation, _ factory.Tick) factory.Change {
+	return factory.Change{Subject: "driver_groups/" + observation.ID}
+}

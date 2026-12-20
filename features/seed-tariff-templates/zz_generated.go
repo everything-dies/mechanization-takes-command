@@ -3,6 +3,7 @@
 package seedtarifftemplates
 
 import (
+	"context"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
@@ -15,7 +16,12 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Name: "seed-tariff-templates", Trigger: "startup", Cron: "", Interval: "", Scope: "tenant", Task: "run",
 		Deadline: 120 * time.Second, MinHold: 0, MaxHold: 0, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-		Run: Run,
+		Run: func(ctx context.Context, env factory.Env, tick factory.Tick) error {
+			if err := Run(ctx, env, tick); err != nil {
+				return err
+			}
+			return (factory.AuditSettings{Action: "tariff-template.seeded", Hide: nil}).Record(env, "seed-tariff-templates", Audit(tick))
+		},
 	})
 }
 

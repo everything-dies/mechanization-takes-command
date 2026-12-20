@@ -52,3 +52,8 @@ func pilotStatus(status string, startsAt, endsAt, now time.Time) string {
 		return status
 	}
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(item Item, _ factory.Tick) factory.Change {
+	return factory.Change{Subject: "price_pilots/" + item.ID}
+}

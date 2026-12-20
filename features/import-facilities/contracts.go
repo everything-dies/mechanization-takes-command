@@ -43,3 +43,11 @@ func Process(ctx context.Context, env factory.Env, input Input) error {
 	_, err := tables.Facilities.Put(ctx, env.Tx, facility, platform.Any)
 	return err
 }
+
+// Output is empty because the background work returns only an error.
+type Output = struct{}
+
+// Audit identifies the change committed by this feature.
+func Audit(input Input, _ Output) factory.Change {
+	return factory.Change{Subject: "facilities/" + input.ID}
+}

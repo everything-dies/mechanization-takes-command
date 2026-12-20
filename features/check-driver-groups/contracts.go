@@ -49,3 +49,8 @@ func Reconcile(ctx context.Context, env factory.Env, item Item, observation Obse
 func Transient(err error) bool {
 	return errors.Is(err, platform.ErrUnavailable) || errors.Is(err, platform.ErrTimeout)
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(item Item, _ Observation, _ factory.Tick) factory.Change {
+	return factory.Change{Subject: "driver_groups/" + item.ID}
+}

@@ -3,5 +3,6 @@
   "permission": "write",
   "resource": {"table": "price_pilots", "param": "id"},
   "work": "claim",
-  "status": 201
+  "status": 201,
+  "audit": {"action": "price-pilot.capacity-claimed"}
 }

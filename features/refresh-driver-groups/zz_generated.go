@@ -3,6 +3,7 @@
 package refreshdrivergroups
 
 import (
+	"context"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
@@ -19,7 +20,12 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
 		},
 		Requires: []string{"driver-schema"},
-	}, 100, Fetch, Reconcile)
+	}, 100, Fetch, func(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error {
+		if err := Reconcile(ctx, env, observation, tick); err != nil {
+			return err
+		}
+		return (factory.AuditSettings{Action: "driver-group.refreshed", Hide: nil}).Record(env, "refresh-driver-groups", Audit(observation, tick))
+	})
 }
 
 // NewService is the feature alone, as its tests build it.

@@ -100,7 +100,7 @@ func (catalog sinkCatalog) addPublish(routes, publish map[string][]string) error
 		if !eventName.MatchString(event) {
 			return fmt.Errorf("invalid event name %q", event)
 		}
-		if _, exists := routes[event]; exists {
+		if _, exists := routes[event]; exists || event == "audit" {
 			return fmt.Errorf("duplicate event %q", event)
 		}
 		sinks := publish[event]

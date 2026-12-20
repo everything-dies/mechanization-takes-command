@@ -50,6 +50,7 @@ func (service *Service) consume(name string, topic string, regionSwitch bool, sk
 
 // Source supplies the path key and the document table or projection, when applicable.
 type Source struct {
+	Row   string
 	Table string
 	View  string
 	Param string
@@ -81,29 +82,31 @@ type TrackedSettings struct {
 // build fills the settings from feature.json and the functions from contracts.go. Exactly one of Steps, Apply,
 // Claim, Process and the list reader is set.
 type Endpoint[I, R, O any] struct {
-	Name         string
-	Route        string // "POST /tariff-approvals/{id}"
-	Roles        []string
-	Status       int
-	Allowance    *Allowance
-	Tenant       TenantSource
-	Permission   string
-	Shared       []string
-	Resource     *Source
-	Row          *RowSource[R]
-	ReadOnly     bool
-	Scan         int
-	Isolation    platform.Isolation
-	Retries      int
-	Flags        []string
-	Idempotent   bool
-	Policies     map[string]Policy
-	Capacity     *Capacity
-	Tracked      *TrackedSettings
-	Environments []platform.Environment // nil allows every environment
-	RegionSwitch bool                   // requires the deployment switch for Name
-	Request      Request
-	Response     Response
+	Name          string
+	Route         string // "POST /tariff-approvals/{id}"
+	Roles         []string
+	Status        int
+	Allowance     *Allowance
+	Tenant        TenantSource
+	Permission    string
+	Shared        []string
+	Resource      *Source
+	Row           *RowSource[R]
+	ReadOnly      bool
+	Scan          int
+	Isolation     platform.Isolation
+	Retries       int
+	Flags         []string
+	Idempotent    bool
+	Policies      map[string]Policy
+	Capacity      *Capacity
+	Tracked       *TrackedSettings
+	Environments  []platform.Environment // nil allows every environment
+	RegionSwitch  bool                   // requires the deployment switch for Name
+	Request       Request
+	Response      Response
+	AuditSettings AuditSettings
+	Audit         func(I, O) Change
 
 	Bind      func(input *I, request *http.Request) error // path and query parameters
 	Validate  func(input I) error
@@ -352,38 +355,13 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 				return 0, nil, authorizationError
 			}
 			version, loaded = current, resource
-			switch {
-			case endpoint.Apply != nil:
-				if current != expected {
+			if endpoint.Apply != nil || endpoint.Claim != nil {
+				if endpoint.Apply != nil && current != expected {
 					return 0, nil, ErrStale
 				}
-				next, result, applyError := endpoint.Apply(ctx, env, resource, input)
-				if applyError != nil {
-					return 0, nil, applyError
-				}
 				var writeError error
-				if version, writeError = endpoint.putResource(ctx, raw, key, next, current); errors.Is(writeError, platform.ErrConflict) {
-					return 0, nil, ErrStale
-				} else if writeError != nil {
-					return 0, nil, writeError
-				}
-				output = result
-				return endpoint.Status, result, nil
-			case endpoint.Claim != nil:
-				next, result, claimError := endpoint.Claim(ctx, env, resource, input)
-				if claimError != nil {
-					return 0, nil, claimError
-				}
-				expectedVersion := platform.Any
-				if endpoint.Row != nil {
-					expectedVersion = current
-				}
-				var writeError error
-				if version, writeError = endpoint.putResource(ctx, raw, key, next, expectedVersion); writeError != nil {
-					return 0, nil, writeError
-				}
-				output = result
-				return endpoint.Status, result, nil
+				output, version, writeError = endpoint.updateResource(ctx, env, key, resource, input, current)
+				return endpoint.Status, output, writeError
 			}
 		}
 		if list != nil {
@@ -395,7 +373,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			return 0, nil, stepsError
 		}
 		output = result
-		return endpoint.Status, result, nil
+		return endpoint.Status, result, endpoint.recordAudit(env, input, result)
 	}
 	var status int
 	var body json.RawMessage
@@ -621,11 +599,26 @@ func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, i
 	ctx := platform.WithTrace(context.Background(), item.traceID)
 	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
-		return endpoint.Process(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
+		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
 	})
 	status, _ := Answer(err)
 	runtime.Log(ctx, endpoint.Name+" (work)", item.caller.Tenant, status, map[string]any{"caller": item.caller.UserID})
 	return err
+}
+
+func (endpoint Endpoint[I, R, O]) runProcess(ctx context.Context, env Env, input I) error {
+	if err := endpoint.Process(ctx, env, input); err != nil {
+		return err
+	}
+	var output O
+	return endpoint.recordAudit(env, input, output)
+}
+
+func (endpoint Endpoint[I, R, O]) recordAudit(env Env, input I, output O) error {
+	if endpoint.Audit == nil {
+		return nil
+	}
+	return endpoint.AuditSettings.Record(env, endpoint.Name, endpoint.Audit(input, output))
 }
 
 // ---- Path and query parameters ------------------------------------------------------------------------------------
@@ -683,13 +676,15 @@ type SagaEndpoint[I, S, O any] struct {
 	Environments []platform.Environment // nil allows every environment
 	RegionSwitch bool                   // requires the deployment switch for Name
 
-	Bind      func(input *I, request *http.Request) error
-	Validate  func(input I) error
-	Authorize func(caller platform.Identity, input I) error
-	Same      func(input I) any
-	Begin     func(caller platform.Identity, input I) S
-	Steps     []Step[S]
-	Finish    func(ctx context.Context, env Env, id string, state S) (O, error)
+	Bind          func(input *I, request *http.Request) error
+	Validate      func(input I) error
+	Authorize     func(caller platform.Identity, input I) error
+	Same          func(input I) any
+	Begin         func(caller platform.Identity, input I) S
+	Steps         []Step[S]
+	Finish        func(ctx context.Context, env Env, id string, state S) (O, error)
+	AuditSettings AuditSettings
+	Audit         func(S, O) Change
 }
 
 // SagaStep makes a saga step from a contract. The contract gets the plain services and the step's stable key.
@@ -724,8 +719,12 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
-			tenant, _ := ctx.Value(tenantContext{}).(string)
-			output, err := endpoint.Finish(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: tenant}, Services: services}, id, state)
+			caller, _ := ctx.Value(sagaCallerKey{}).(platform.Identity)
+			env := Env{Tx: tx, Caller: caller, Services: services}
+			output, err := endpoint.Finish(ctx, env, id, state)
+			if err == nil && endpoint.Audit != nil {
+				err = endpoint.AuditSettings.Record(env, endpoint.Name, endpoint.Audit(state, output))
+			}
 			return endpoint.Status, output, err
 		}})
 	if err != nil {
@@ -756,7 +755,7 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	}, endpoint.Route)
 }
 
-type tenantContext struct{}
+type sagaCallerKey struct{}
 
 func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtime, runner *Runner[S], limiter *Limiter,
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
@@ -822,6 +821,8 @@ func DefaultPoison(err error) bool {
 
 // Subscriber is one queue consumer. E is the event in the message's body.
 type Subscriber[E any] struct {
+	AuditSettings    AuditSettings
+	Audit            func(E) Change
 	Flags            []string
 	Name             string
 	Topic            string
@@ -861,7 +862,14 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if err != nil {
 				return ErrMalformed
 			}
-			return subscriber.Handle(ctx, Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}, event)
+			env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
+			if err := subscriber.Handle(ctx, env, event); err != nil {
+				return err
+			}
+			if subscriber.Audit != nil {
+				return subscriber.AuditSettings.Record(env, subscriber.Name, subscriber.Audit(event))
+			}
+			return nil
 		},
 		Poison: poison(subscriber.Poison),
 	})
@@ -897,6 +905,8 @@ func poison(contract func(error) bool) func(error) bool {
 
 // Projection is a read model fed by a topic. E is the event, V the view.
 type Projection[E, V any] struct {
+	AuditSettings    AuditSettings
+	Audit            func(E) Change
 	Name             string
 	Topic            string
 	View             string
@@ -937,13 +947,18 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 			if key == "" || sequence < 1 {
 				return ErrMalformed
 			}
-			return Project(tx, projection.View, Event{Key: key, Sequence: sequence, Body: message.Body}, func(current V, next Event) (V, error) {
-				event, err := decodeEvent[E](next.Body)
-				if err != nil {
-					return current, err
+			changed, err := projectEvent(tx, projection.View, Event{Key: key, Sequence: sequence, Body: message.Body}, func(current V, next Event) (V, error) {
+				waiting, decodeError := decodeEvent[E](next.Body)
+				if decodeError != nil {
+					return current, decodeError
 				}
-				return projection.Project(current, event)
+				return projection.Project(current, waiting)
 			})
+			if err != nil || !changed || projection.Audit == nil {
+				return err
+			}
+			env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: Services{Clock: runtime.Deps.Clock}}
+			return projection.AuditSettings.Record(env, projection.Name, projection.Audit(event))
 		},
 		Poison: poison(projection.Poison),
 	})

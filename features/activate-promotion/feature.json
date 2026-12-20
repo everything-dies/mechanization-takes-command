@@ -8,5 +8,6 @@
     {"name": "plan-capacity", "undo": true},
     {"name": "plan-funding", "after": ["plan-capacity"], "undo": true},
     {"name": "check-consent", "after": ["plan-funding"]}
-  ]
+  ],
+  "audit": {"action": "promotion.activated"}
 }

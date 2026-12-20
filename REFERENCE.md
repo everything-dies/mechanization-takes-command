@@ -208,7 +208,7 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 The outside delivery key combines the event ID and the sink name. It stays the same on retry and replay. HTTP sends it as `Idempotency-Key` and forwards `X-Trace-Id`. Push and broker sends carry the event ID, sink name and trace as metadata, with the delivery key in push metadata and the Kafka record key.
 
-A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build always includes the `audit` topic.
+A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build reserves the `audit` topic and routes it to the catalogue’s `audit` sink.
 
 ```go
 func (env Env) Publish(topic string, body any) error
@@ -279,6 +279,9 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. |
 | `environments` | limits HTTP features and sagas to a nonempty list drawn from `local`, `test`, `staging` and `prod`, for example `"environments": ["local", "test"]`. Omit to allow every environment. An empty deployment environment means `prod`. |
 | `regionSwitch` | set `"regionSwitch": true` to require `Config.FeatureEnabled(featureName)` at start-up. Applies to every kind. An absent configuration leaves switched features disabled. |
+| `audit` | Required for writing features. Use `"audit": {"action": "tariff.changed", "hide": ["event_surcharge"]}` or explicitly opt out with `"audit": false`. GET, read-only work and `ask` are exempt. |
+| `audit.action` | The nonempty action written to the audit record. |
+| `audit.hide` | Column names omitted from both row snapshots and matching top-level keys omitted from custom detail. |
 | `publish` | maps events to sinks in `outbox/sinks.json`, for example `"publish": {"tariff.approved": ["tariff-changes"]}`. |
 | `status` | the status of a success. Default 200. |
 | `resource` | the row (`table`) or the view (`view`) that the request acts on. `param` is the path parameter that holds its key. |
@@ -353,11 +356,34 @@ For each request, the build does these steps in this order:
 11. With `idempotent`, it uses the `Idempotency-Key` (400 when missing) and calls **`Same`**.
 12. It opens the work transaction, scoped to the resolved city or to regional work. Under the idempotency lock, a matching repeat by the same principal returns the stored answer, a changed request gets 422, and a principal mismatch gets 409. With a resource, it locks the row (for `claim`), loads it (404 when missing or in another tenant), and calls **`Authorize`** (403).
 13. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
-14. It stages the outbox entries in the work transaction. An enqueue failure forces a rollback.
+14. It stages the audit record and outbox entries in the work transaction. An enqueue failure forces a rollback.
 15. It commits the work and outbox entries together.
 16. With `optional`, it calls **`Optional`**.
 17. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
 18. It writes one log line.
+
+### Audit
+
+A successful business transaction stages one `audit` event when an action is configured. The event includes its ID, timestamp, tenant, region, actor, action, subject, feature and trace ID. The actor is the initiating user or partner. Queue handlers and jobs use `system:<feature>`. An idempotent HTTP repeat returns its stored answer without staging another event. An audit insert or delivery enqueue error rolls back the transaction.
+
+For `apply` and `claim` on a relational row, the build records the row before work and the stored row after the write, using database column names. Other writes supply a `factory.Change` with the subject and optional detail. Keep secrets out of the detail. For `process`, declare `type Output = struct{}` and the worker audits the completed work using the submitted input.
+
+```go
+func Audit(input Input, output Output) factory.Change
+```
+
+A saga uses its persisted state at `Finish`. A consumer or projection uses the decoded event. A transactional schedule uses the tick and any item or observation available to its work contract.
+
+```go
+func Audit(state State, output Output) factory.Change
+func Audit(event Event) factory.Change
+func Audit(tick factory.Tick) factory.Change
+func Audit(item Item, tick factory.Tick) factory.Change
+func Audit(item Item, observation Observation, tick factory.Tick) factory.Change
+func Audit(observation Observation, tick factory.Tick) factory.Change
+```
+
+The startup `ensure` task declares its outside write. Its external service owns the write transaction, so the local audit hook has no transaction in which to record it.
 
 ### 2.3 `Validate`
 

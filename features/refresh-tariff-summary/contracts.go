@@ -29,3 +29,8 @@ func Run(ctx context.Context, env factory.Env, _ factory.Tick) error {
 	_, err = env.Tx.Put("tariff-summary", "active", active, version)
 	return err
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ factory.Tick) factory.Change {
+	return factory.Change{Subject: "tariff-summary/active"}
+}

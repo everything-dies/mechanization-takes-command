@@ -4,6 +4,7 @@ package pilothistory
 import (
 	"slices"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
 )
 
@@ -28,4 +29,9 @@ func Project(view View, event Event) (View, error) {
 		view.Promotions[index] = event.Promotion
 	}
 	return view, nil
+}
+
+// Audit identifies the change committed by this feature.
+func Audit(event Event) factory.Change {
+	return factory.Change{Subject: "pilot_history/" + event.PilotID}
 }

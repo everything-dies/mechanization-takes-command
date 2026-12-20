@@ -4,5 +4,6 @@
   "permission": "write",
   "work": "process",
   "allowance": {"rate": 1, "burst": 5},
-  "capacity": {"waiting": 8, "workers": 1}
+  "capacity": {"waiting": 8, "workers": 1},
+  "audit": {"action": "facility.imported"}
 }

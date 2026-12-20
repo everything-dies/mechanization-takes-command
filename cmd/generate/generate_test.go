@@ -27,6 +27,20 @@ func feature(test *testing.T, root string, name string, spec string, contracts s
 		}
 		spec = string(encoded)
 	}
+	var settings Feature
+	if fields, err := declarationFields([]byte(spec)); err == nil && json.Unmarshal([]byte(spec), &settings) == nil {
+		if settings.Kind == "" {
+			settings.Kind = "http"
+		}
+		if settings.writes() && !slices.Contains(fields, "audit") {
+			spec = strings.TrimSuffix(strings.TrimSpace(spec), "}") + `,"audit":false}`
+		}
+	}
+	writeFeature(test, root, name, spec, contracts)
+}
+
+func writeFeature(test *testing.T, root, name, spec, contracts string) {
+	test.Helper()
 	dir := filepath.Join(root, "features", name)
 	if err := os.MkdirAll(filepath.Clean(dir), 0o750); err != nil {
 		test.Fatal(err)

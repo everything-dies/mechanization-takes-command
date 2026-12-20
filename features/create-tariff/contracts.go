@@ -54,3 +54,8 @@ func Steps(ctx context.Context, env factory.Env, input Input) (Output, error) {
 	stored, err := tables.Tariffs.Put(ctx, env.Tx, row, platform.Absent)
 	return Output{ID: stored.ID}, err
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ Input, output Output) factory.Change {
+	return factory.Change{Subject: "tariffs/" + output.ID}
+}

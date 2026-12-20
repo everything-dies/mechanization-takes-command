@@ -10,11 +10,13 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Subscribe(runtime, service, factory.Subscriber[Event]{
-		Name:     "promotion-events",
-		Topic:    "promotion.events",
-		Attempts: 3,
-		Identify: Identify,
-		Handle:   Handle,
+		Name:          "promotion-events",
+		Topic:         "promotion.events",
+		Attempts:      3,
+		AuditSettings: factory.AuditSettings{Action: "promotion.participation-changed", Hide: nil},
+		Audit:         Audit,
+		Identify:      Identify,
+		Handle:        Handle,
 	})
 }
 

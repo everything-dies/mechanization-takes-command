@@ -64,3 +64,8 @@ func Steps(ctx context.Context, env factory.Env, input Input) (Output, error) {
 	}
 	return Output{Rules: len(current)}, nil
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ Input, output Output) factory.Change {
+	return factory.Change{Subject: "assignment_rules", Detail: map[string]any{"rules": output.Rules}}
+}

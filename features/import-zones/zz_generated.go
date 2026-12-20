@@ -13,13 +13,15 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
-		Name:       "import-zones",
-		Route:      "POST /cities/{city}/zones/import",
-		Roles:      nil,
-		Status:     201,
-		Tenant:     factory.TenantSource{From: "path", Param: "city"},
-		Permission: "write",
-		Request:    factory.Request{Format: "multipart", FileField: "file", MaxBytes: 10485760, Accept: []string{"application/geo+json", "application/json"}},
+		Name:          "import-zones",
+		Route:         "POST /cities/{city}/zones/import",
+		Roles:         nil,
+		Status:        201,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		Request:       factory.Request{Format: "multipart", FileField: "file", MaxBytes: 10485760, Accept: []string{"application/geo+json", "application/json"}},
+		AuditSettings: factory.AuditSettings{Action: "zones.imported", Hide: nil},
+		Audit:         Audit,
 		Bind: func(input *Input, request *http.Request) error {
 			input.City = factory.Text(request, "city", "")
 			return nil

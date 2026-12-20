@@ -132,7 +132,7 @@ func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *R
 	ctx = platform.WithTrace(ctx, operation.TraceID)
 	ctx = context.WithValue(ctx, operationIDKey{}, operation.ID)
 	tx.ctx = ctx
-	return endpoint.Process(ctx, Env{Tx: tx, Caller: caller, Services: services, Flags: runtime.flags(ctx, caller.Tenant, endpoint.Flags)}, input)
+	return endpoint.runProcess(ctx, Env{Tx: tx, Caller: caller, Services: services, Flags: runtime.flags(ctx, caller.Tenant, endpoint.Flags)}, input)
 }
 
 func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runtime *Runtime, tenant string, id string, attempt int, failure error) error {

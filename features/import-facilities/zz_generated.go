@@ -9,16 +9,18 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
-	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, struct{}]{
-		Name:       "import-facilities",
-		Route:      "POST /facility-imports",
-		Roles:      []string{"registry-importer"},
-		Allowance:  &factory.Allowance{Rate: 1, Burst: 5},
-		Permission: "write",
-		Capacity:   &factory.Capacity{Waiting: 8, Workers: 1},
-		Validate:   Validate,
-		Authorize:  func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
-		Process:    Process,
+	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
+		Name:          "import-facilities",
+		Route:         "POST /facility-imports",
+		Roles:         []string{"registry-importer"},
+		Allowance:     &factory.Allowance{Rate: 1, Burst: 5},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "facility.imported", Hide: nil},
+		Audit:         Audit,
+		Capacity:      &factory.Capacity{Waiting: 8, Workers: 1},
+		Validate:      Validate,
+		Authorize:     func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },
+		Process:       Process,
 	})
 }
 

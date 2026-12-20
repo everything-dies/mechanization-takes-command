@@ -3,6 +3,8 @@
 package claimpilotcapacity
 
 import (
+	"net/http"
+
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -10,15 +12,21 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
-		Name:       "claim-pilot-capacity",
-		Route:      "POST /price-pilots/{id}/claims",
-		Roles:      nil,
-		Status:     201,
-		Permission: "write",
-		Resource:   &factory.Source{Table: "price_pilots", Param: "id"},
-		Validate:   Validate,
-		Authorize:  Authorize,
-		Claim:      Claim,
+		Name:          "claim-pilot-capacity",
+		Route:         "POST /price-pilots/{id}/claims",
+		Roles:         nil,
+		Status:        201,
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "price-pilot.capacity-claimed", Hide: nil},
+		Audit:         Audit,
+		Resource:      &factory.Source{Table: "price_pilots", Param: "id"},
+		Bind: func(input *Input, request *http.Request) error {
+			input.PilotID = factory.Text(request, "id", "")
+			return nil
+		},
+		Validate:  Validate,
+		Authorize: Authorize,
+		Claim:     Claim,
 	})
 }
 

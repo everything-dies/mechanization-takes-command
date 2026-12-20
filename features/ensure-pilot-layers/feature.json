@@ -14,5 +14,6 @@
       "failures": 5,
       "cooldown": "30s"
     }
-  }
+  },
+  "audit": {"action": "pilot-layer.ensured"}
 }

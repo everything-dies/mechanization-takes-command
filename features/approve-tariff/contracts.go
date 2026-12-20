@@ -65,3 +65,8 @@ func Steps(_ context.Context, env factory.Env, proposal Resource, input Input) (
 	output := Output(input)
 	return output, env.Publish("tariff.approved", output)
 }
+
+// Audit identifies the change committed by this feature.
+func Audit(_ Input, output Output) factory.Change {
+	return factory.Change{Subject: "tariff_approvals/" + output.ID, Detail: map[string]any{"hourly": output.Hourly}}
+}

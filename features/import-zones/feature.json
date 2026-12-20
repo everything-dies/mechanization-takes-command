@@ -8,5 +8,6 @@
     "fileField": "file",
     "maxBytes": 10485760,
     "accept": ["application/geo+json", "application/json"]
-  }
+  },
+  "audit": {"action": "zones.imported"}
 }

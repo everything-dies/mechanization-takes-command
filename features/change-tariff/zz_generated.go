@@ -11,16 +11,17 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
-		Name:       "change-tariff",
-		Route:      "PUT /cities/{city}/tariffs/{id}",
-		Roles:      nil,
-		Tenant:     factory.TenantSource{From: "path", Param: "city"},
-		Permission: "write",
-		Resource:   &factory.Source{Param: "id"},
-		Row:        factory.RowResource(tables.Tariffs, func(row Resource) (string, int64) { return row.ID, row.Version }),
-		Validate:   Validate,
-		Authorize:  Authorize,
-		Apply:      Apply,
+		Name:          "change-tariff",
+		Route:         "PUT /cities/{city}/tariffs/{id}",
+		Roles:         nil,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "tariff.changed", Hide: []string{"event_surcharge"}},
+		Resource:      &factory.Source{Param: "id", Row: "tariffs"},
+		Row:           factory.RowResource(tables.Tariffs, func(row Resource) (string, int64) { return row.ID, row.Version }),
+		Validate:      Validate,
+		Authorize:     Authorize,
+		Apply:         Apply,
 	})
 }
 

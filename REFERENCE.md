@@ -202,6 +202,12 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 `outbox/sinks.json` names the sinks for outside deliveries. Each entry specifies `type` (`http`, `push` or `broker`), a `handle`, and positive integers for `attempts` and `workers`. An HTTP handle names an HTTP service folder under `services/`. Push and broker handles name logical topics that deployment resolves to physical topics.
 
+| HTTP sink operation | Contract |
+|---|---|
+| `PublishEvent` | Accepts the immutable event bytes as `application/octet-stream` and requires an `Idempotency-Key` header. The service contract defines the path and acknowledgment status. The folder's generated handle sends once with its authentication, timeout and breaker. |
+
+The outside delivery key combines the event ID and the sink name. It stays the same on retry and replay. HTTP sends it as `Idempotency-Key` and forwards `X-Trace-Id`. Push and broker sends carry the event ID, sink name and trace as metadata, with the delivery key in push metadata and the Kafka record key.
+
 A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build always includes the `audit` topic.
 
 ```go

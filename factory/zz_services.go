@@ -3,6 +3,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
 	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+	parkingaudit "github.com/fernandocamargo/contracts-experiment/service-contracts/services/parking-audit/client"
 	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/warehouse/client"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -29,6 +31,8 @@ type Services struct {
 	Occupancy *Occupancy
 	// Optimizer is the generated handle for Optimizer.
 	Optimizer *Optimizer
+	// ParkingAudit is the generated handle for ParkingAudit.
+	ParkingAudit *ParkingAudit
 	// Warehouse is the generated handle for Warehouse.
 	Warehouse *Warehouse
 }
@@ -43,6 +47,9 @@ func (services Services) WithPolicies(policies map[string]Policy) Services {
 	}
 	if services.Optimizer != nil {
 		services.Optimizer = services.Optimizer.WithOptimizerPolicy(policies["optimizer"])
+	}
+	if services.ParkingAudit != nil {
+		services.ParkingAudit = services.ParkingAudit.WithParkingAuditPolicy(policies["parking-audit"])
 	}
 	if services.Warehouse != nil {
 		services.Warehouse = services.Warehouse.WithWarehousePolicy(policies["warehouse"])
@@ -59,6 +66,8 @@ func (services Services) Has(name string) bool {
 		return services.Occupancy != nil
 	case "optimizer":
 		return services.Optimizer != nil
+	case "parking-audit":
+		return services.ParkingAudit != nil
 	case "warehouse":
 		return services.Warehouse != nil
 	default:
@@ -66,11 +75,29 @@ func (services Services) Has(name string) bool {
 	}
 }
 
+// HTTPSink resolves a configured HTTP recipient by its services folder name.
+func (services Services) HTTPSink(name string) (platform.Sink, bool) {
+	switch name {
+	case "parking-audit":
+		if services.ParkingAudit != nil {
+			return services.ParkingAudit, true
+		}
+	}
+	return nil, false
+}
+
 func configuredServices(deps platform.Dependencies) (Services, error) {
 	var services Services
 	if endpoint := deps.Deployment.Services["driver-schema"]; endpoint != "" {
 		var err error
 		services.DriverSchema, err = NewDriverSchema(endpoint)
+		if err != nil {
+			return Services{}, err
+		}
+	}
+	if endpoint := deps.Deployment.Services["parking-audit"]; endpoint != "" {
+		var err error
+		services.ParkingAudit, err = NewParkingAudit(endpoint, deps.Credentials)
 		if err != nil {
 			return Services{}, err
 		}
@@ -95,6 +122,11 @@ func (services Services) WithTransient(transient Transient) Services {
 		copy := *services.Optimizer
 		copy.transient = transient
 		services.Optimizer = &copy
+	}
+	if services.ParkingAudit != nil {
+		copy := *services.ParkingAudit
+		copy.transient = transient
+		services.ParkingAudit = &copy
 	}
 	if services.Warehouse != nil {
 		copy := *services.Warehouse
@@ -363,6 +395,64 @@ func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.E
 		}
 		return result, nil
 	}, handle.transient)
+}
+
+// ParkingAudit calls the ParkingAudit service with its client.
+type ParkingAudit struct {
+	client    *parkingaudit.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
+}
+
+// NewParkingAudit creates the typed handle for ParkingAudit.
+func NewParkingAudit(serverURL string, credentials ...platform.Credentials) (*ParkingAudit, error) {
+	if len(credentials) == 0 || credentials[0] == nil {
+		return nil, errors.New("parking-audit requires credentials")
+	}
+	serviceHTTPClient := newAuthenticatedHTTPClient(credentials[0], "parking-audit")
+	client, err := parkingaudit.NewClient(serverURL, parkingaudit.WithClient(serviceHTTPClient))
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "parking-audit", Attempts: 3, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	breakers := newBreakerSet()
+	return &ParkingAudit{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
+}
+
+// WithParkingAuditPolicy returns a handle that uses the feature's call policy.
+func (handle *ParkingAudit) WithParkingAuditPolicy(policy Policy) *ParkingAudit {
+	copy := *handle
+	policy.Dependency = "parking-audit"
+	copy.policy = mergePolicy(handle.policy, policy)
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
+	return &copy
+}
+
+// PublishEvent calls ParkingAudit.PublishEvent with the client.
+func (handle *ParkingAudit) PublishEvent(ctx context.Context, argument1 parkingaudit.PublishEventReq, argument2 parkingaudit.PublishEventParams) (parkingaudit.PublishEventRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (parkingaudit.PublishEventRes, error) {
+		var zeroResult parkingaudit.PublishEventRes
+		result, err := handle.client.PublishEvent(executionContext, argument1, argument2)
+		if err != nil {
+			return zeroResult, outboxHTTPError(err)
+		}
+		switch result.(type) {
+		case *parkingaudit.PublishEventForbidden:
+			return nil, MapServiceStatus(403)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// Send delivers one outbox event with the folder's client and policy.
+func (handle *ParkingAudit) Send(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+	_, err := handle.PublishEvent(platform.WithTrace(ctx, event.TraceID), parkingaudit.PublishEventReq{Data: bytes.NewReader(event.Body)}, parkingaudit.PublishEventParams{IdempotencyKey: event.DeliveryKey(delivery)})
+	if errors.Is(err, ErrBreakerOpen) {
+		return platform.ErrUnavailable
+	}
+	return err
 }
 
 // Warehouse calls the Warehouse service with its client.

@@ -243,8 +243,12 @@ import (
 	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.protocol == "grpc" }) {
 		source.WriteString("\t\"crypto/tls\"\n\t\"google.golang.org/grpc\"\n\t\"google.golang.org/grpc/credentials\"\n")
 	}
-	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.config.Auth.Audience != "" }) {
+	hasOutbox := slices.ContainsFunc(services, servicePackage.hasOutboxOperation)
+	if hasOutbox || slices.ContainsFunc(services, func(service servicePackage) bool { return service.config.Auth.Audience != "" }) {
 		source.WriteString("\t\"errors\"\n")
+	}
+	if hasOutbox {
+		source.WriteString("\t\"bytes\"\n")
 	}
 	for index := range services {
 		service := &services[index]
@@ -268,13 +272,24 @@ import (
 		fmt.Fprintf(&source, "case %q: return services.%s != nil\n", services[index].key, services[index].field)
 	}
 	source.WriteString("default: return false } }\n")
+	source.WriteString("\n// HTTPSink resolves a configured HTTP recipient by its services folder name.\nfunc (services Services) HTTPSink(name string) (platform.Sink, bool) { switch name {\n")
+	for _, service := range services {
+		if service.hasOutboxOperation() {
+			fmt.Fprintf(&source, "case %q: if services.%s != nil { return services.%s, true }\n", service.key, service.field, service.field)
+		}
+	}
+	source.WriteString("}; return nil, false }\n")
 	source.WriteString("\nfunc configuredServices(deps platform.Dependencies) (Services, error) {\n\tvar services Services\n")
 	for index := range services {
 		service := &services[index]
-		if service.protocol != "http" || service.config.Auth.Audience != "" {
+		if service.protocol != "http" || (service.config.Auth.Audience != "" && !service.hasOutboxOperation()) {
 			continue
 		}
-		fmt.Fprintf(&source, "\tif endpoint := deps.Deployment.Services[%q]; endpoint != \"\" { var err error; services.%s, err = New%s(endpoint); if err != nil { return Services{}, err } }\n", service.key, service.field, service.name)
+		arguments := "endpoint"
+		if service.config.Auth.Audience != "" {
+			arguments += ", deps.Credentials"
+		}
+		fmt.Fprintf(&source, "\tif endpoint := deps.Deployment.Services[%q]; endpoint != \"\" { var err error; services.%s, err = New%s(%s); if err != nil { return Services{}, err } }\n", service.key, service.field, service.name, arguments)
 	}
 	source.WriteString("\treturn services, nil\n}\n")
 	source.WriteString("\n// WithTransient returns service handles that use the feature's retry rule.\nfunc (services Services) WithTransient(transient Transient) Services {\n\tservices.transient = transient\n")
@@ -318,12 +333,30 @@ import (
 		if err := writeServiceMethods(&source, service); err != nil {
 			return err
 		}
+		if service.hasOutboxOperation() {
+			if slices.Contains(service.config.Repeatable, outboxOperation) {
+				return fmt.Errorf("%s: %s must be single-attempt", service.key, outboxOperation)
+			}
+			fmt.Fprintf(&source, "\n// Send delivers one outbox event with the folder's client and policy.\nfunc (handle *%s) Send(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {\n\t_, err := handle.%s(platform.WithTrace(ctx, event.TraceID), %s.%sReq{Data: bytes.NewReader(event.Body)}, %s.%sParams{IdempotencyKey: event.DeliveryKey(delivery)})\n\tif errors.Is(err, ErrBreakerOpen) { return platform.ErrUnavailable }; return err\n}\n", service.name, outboxOperation, service.clientPkg.Name, outboxOperation, service.clientPkg.Name, outboxOperation)
+		}
 	}
 	data, err := format.Source([]byte(source.String()))
 	if err != nil {
 		return fmt.Errorf("format generated service handles: %w\n%s", err, source.String())
 	}
 	return os.WriteFile(filepath.Join(root, "factory", "zz_services.go"), data, 0o600)
+}
+
+func (service servicePackage) hasOutboxOperation() bool {
+	if service.protocol != "http" {
+		return false
+	}
+	client := service.clientPkg.Types.Scope().Lookup(service.clientType)
+	if client == nil {
+		return false
+	}
+	method, _, _ := types.LookupFieldOrMethod(client.Type(), true, service.clientPkg.Types, outboxOperation)
+	return method != nil
 }
 
 func serviceHTTPClient(audience string) string {
@@ -395,7 +428,11 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			callArgs[len(callArgs)-1] = "append(append([]grpc.CallOption(nil), " + callOptions + "...), grpc.PerRPCCredentials(tokenSource))..."
 			fmt.Fprintf(source, "\n// %s calls %s.%s with the gRPC client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunGRPCService(ctx, handle.policy, handle.breaker, %t, handle.credentials, func(executionContext context.Context, tokenSource *grpcTokenSource) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "))
 		} else {
-			fmt.Fprintf(source, "\n// %s calls %s.%s with the client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunService(ctx, handle.policy, handle.breaker, %t, func(executionContext context.Context) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, err }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "))
+			mappedError := "err"
+			if service.protocol == "http" && operation == outboxOperation {
+				mappedError = "outboxHTTPError(err)"
+			}
+			fmt.Fprintf(source, "\n// %s calls %s.%s with the client.\nfunc (handle *%s) %s(%s) (%s, error) {\n\treturn RunService(ctx, handle.policy, handle.breaker, %t, func(executionContext context.Context) (%s, error) {\n\t\tvar zeroResult %s\n\t\tresult, err := handle.client.%s(%s)\n\t\tif err != nil { return zeroResult, %s }\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), resultName, slices.Contains(service.config.Repeatable, operation), resultName, resultName, operation, strings.Join(callArgs, ", "), mappedError)
 		}
 		writeResultMappings(source, service, resultType)
 		source.WriteString("\t\treturn result, nil\n\t}, handle.transient)\n}\n")

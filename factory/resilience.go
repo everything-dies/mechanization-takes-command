@@ -147,7 +147,8 @@ func newOutsideHTTPClient(sources ...oauth2.TokenSource) *http.Client {
 }
 
 func serviceCheckRedirect(request *http.Request, via []*http.Request) error {
-	if request.Context().Value(repeatableCallKey{}) != true && (request.Response.StatusCode == http.StatusTemporaryRedirect || request.Response.StatusCode == http.StatusPermanentRedirect) {
+	repeatable := request.Context().Value(repeatableCallKey{})
+	if repeatable == false || repeatable != true && (request.Response.StatusCode == http.StatusTemporaryRedirect || request.Response.StatusCode == http.StatusPermanentRedirect) {
 		return http.ErrUseLastResponse
 	}
 	if len(via) > 10 {

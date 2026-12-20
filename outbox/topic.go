@@ -9,22 +9,27 @@ import (
 	gcp "cloud.google.com/go/pubsub/v2"
 	pubsubapi "cloud.google.com/go/pubsub/v2/apiv1"
 	"github.com/IBM/sarama"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/googleapis/gax-go/v2"
+	"gocloud.dev/gcerrors"
 	"gocloud.dev/pubsub"
 	"gocloud.dev/pubsub/batcher"
 	"gocloud.dev/pubsub/gcppubsubv2"
 	"gocloud.dev/pubsub/kafkapubsub"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const messageIDKey = "message-id"
 
 // TopicSink publishes events to one push or broker topic.
 type TopicSink struct {
-	topic *pubsub.Topic
-	push  *gcp.Client
+	topic   *pubsub.Topic
+	push    *gcp.Client
+	breaker *factory.Breaker
 }
 
 var _ platform.Sink = (*TopicSink)(nil)
@@ -43,7 +48,7 @@ func OpenPush(ctx context.Context, project, topic string, options ...option.Clie
 	destination := gcppubsubv2.OpenTopic(client, topic, &gcppubsubv2.TopicOptions{
 		BatcherOptions: batcher.Options{MaxBatchSize: 1},
 	})
-	return &TopicSink{topic: destination, push: client}, nil
+	return &TopicSink{topic: destination, push: client, breaker: factory.NewBreaker(5, 30*time.Second)}, nil
 }
 
 type noPublishRetry struct{}
@@ -67,21 +72,63 @@ func OpenBroker(brokers []string, config *sarama.Config, topic string) (*TopicSi
 	if err != nil {
 		return nil, err
 	}
-	return &TopicSink{topic: destination}, nil
+	return &TopicSink{topic: destination, breaker: factory.NewBreaker(5, 30*time.Second)}, nil
 }
 
 // Send waits for the result of publishing the event to the configured topic.
-func (sink *TopicSink) Send(ctx context.Context, event platform.Outbound, _ platform.Delivery) error {
-	return sink.topic.Send(ctx, &pubsub.Message{
+func (sink *TopicSink) Send(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+	message := &pubsub.Message{
 		Body: event.Body,
 		Metadata: map[string]string{
-			messageIDKey: event.ID,
+			messageIDKey: event.DeliveryKey(delivery),
+			"event-id":   event.ID,
+			"sink":       delivery.Sink,
 			"event":      event.Topic,
 			"region":     event.Region,
 			"tenant":     event.Tenant,
 			"trace-id":   event.TraceID,
 		},
+	}
+	_, err := factory.RunService(platform.WithTrace(ctx, event.TraceID), factory.Policy{}, sink.breaker, false, func(callCtx context.Context) (struct{}, error) {
+		return struct{}{}, topicError(sink.topic.Send(callCtx, message))
 	})
+	if errors.Is(err, factory.ErrBreakerOpen) {
+		return platform.ErrUnavailable
+	}
+	return err
+}
+
+func topicError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var batch sarama.ProducerErrors
+	if errors.As(err, &batch) && len(batch) == 1 {
+		err = batch[0].Unwrap()
+	}
+	var brokerError sarama.KError
+	if errors.As(err, &brokerError) {
+		switch brokerError {
+		case sarama.ErrTopicAuthorizationFailed, sarama.ErrClusterAuthorizationFailed, sarama.ErrSASLAuthenticationFailed,
+			sarama.ErrInvalidTopic, sarama.ErrMessageSizeTooLarge, sarama.ErrMessageSetSizeTooLarge,
+			sarama.ErrInvalidRecord, sarama.ErrInvalidRequest, sarama.ErrPolicyViolation:
+			return platform.ErrRejected
+		case sarama.ErrRequestTimedOut:
+			return platform.ErrTimeout
+		default:
+			return platform.ErrUnavailable
+		}
+	}
+	switch gcerrors.Code(err) {
+	case gcerrors.DeadlineExceeded, gcerrors.Canceled:
+		return platform.ErrTimeout
+	case gcerrors.InvalidArgument, gcerrors.PermissionDenied, gcerrors.FailedPrecondition, gcerrors.NotFound, gcerrors.Unimplemented:
+		return platform.ErrRejected
+	}
+	if status.Code(err) == codes.Unauthenticated {
+		return platform.ErrRejected
+	}
+	return platform.ErrUnavailable
 }
 
 // Close drains the topic and closes its transport.

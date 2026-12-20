@@ -25,6 +25,14 @@ type Delivery struct {
 	Replay    int
 }
 
+// DeliveryKey is the outside identity of an event and its destination.
+func (event Outbound) DeliveryKey(delivery Delivery) string {
+	if delivery.Sink == "" {
+		return event.ID
+	}
+	return event.ID + ":" + delivery.Sink
+}
+
 // OutboxTx stages a delivery and its job in the transaction that staged the event.
 type OutboxTx interface {
 	InsertDelivery(ctx context.Context, delivery Delivery, attempts int) error

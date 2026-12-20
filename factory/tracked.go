@@ -11,6 +11,11 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
+type trackedInput struct {
+	Version int             `json:"version"`
+	Input   json.RawMessage `json:"input"`
+}
+
 func trackedPrincipal(identity platform.Identity) string {
 	if identity.Partner != "" {
 		return "partner:" + identity.Partner
@@ -32,16 +37,13 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 		if err != nil {
 			return 0, nil, err
 		}
-		encoded, err := json.Marshal(struct {
-			Version int             `json:"version"`
-			Input   json.RawMessage `json:"input"`
-		}{Version: 1, Input: inputJSON})
+		encoded, err := json.Marshal(trackedInput{Version: 1, Input: inputJSON})
 		if err != nil {
 			return 0, nil, err
 		}
 		id := NewID()
 		job, err := runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
-			Kind: endpoint.Name + "_process", Queue: endpoint.Name, RecordID: id,
+			Kind: platform.TrackedJobKind, Queue: endpoint.Name, RecordID: id,
 			Attempts: endpoint.Tracked.Attempts, Timeout: endpoint.Tracked.Timeout,
 		})
 		if err != nil {
@@ -116,19 +118,12 @@ func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer
 		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return caller, status
 	}
-	if runtime.Deps.Operations == nil {
+	if runtime.Deps.Operations == nil || runtime.Deps.Jobs == nil {
 		status := Fail(writer, platform.ErrUnavailable)
 		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return caller, status
 	}
-	scope := featureScope{readOnly: true}
-	ctx = scope.context(ctx)
-	var operation platform.Operation
-	err := runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
-		var lookupError error
-		operation, lookupError = runtime.Deps.Operations.Lookup(ctx, tx, feature, request.PathValue("operation"))
-		return lookupError
-	})
+	operation, err := runtime.lookupTracked(ctx, caller.Tenant, feature, request.PathValue("operation"))
 	if err != nil {
 		status := Fail(writer, err)
 		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
@@ -141,10 +136,67 @@ func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer
 	if !operation.FinishedAt.IsZero() {
 		status.FinishedAt = &operation.FinishedAt
 	}
-	if operation.FailureCode != "" {
+	if operation.State == "failed" && operation.FailureCode != "" {
 		status.Error = &platform.StatusError{Code: operation.FailureCode}
 	}
 	platform.WriteStatus(writer, status)
 	runtime.Log(ctx, feature, caller.Tenant, http.StatusOK, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 	return caller, http.StatusOK
+}
+
+func (runtime *Runtime) lookupTracked(ctx context.Context, tenant string, feature string, id string) (platform.Operation, error) {
+	operations := runtime.Deps.Operations
+	var operation platform.Operation
+	var changed bool
+	read := (featureScope{readOnly: true}).context(ctx)
+	err := runtime.transaction(read, tenant, func(tx *traced) error {
+		var lookupError error
+		operation, lookupError = operations.Lookup(read, tx, feature, id)
+		if lookupError != nil {
+			return lookupError
+		}
+		changed, lookupError = runtime.reconcileTracked(read, tx, &operation)
+		return lookupError
+	})
+	if err != nil || !changed {
+		return operation, err
+	}
+	err = runtime.transaction(ctx, tenant, func(tx *traced) error {
+		var lookupError error
+		operation, lookupError = operations.Lock(ctx, tx, feature, id)
+		if lookupError != nil {
+			return lookupError
+		}
+		changed, lookupError = runtime.reconcileTracked(ctx, tx, &operation)
+		if lookupError != nil || !changed {
+			return lookupError
+		}
+		return operations.Save(ctx, tx, operation)
+	})
+	return operation, err
+}
+
+func (runtime *Runtime) reconcileTracked(ctx context.Context, tx platform.Tx, operation *platform.Operation) (bool, error) {
+	if operation.State == "succeeded" || operation.State == "failed" {
+		return false, nil
+	}
+	state, err := runtime.Deps.Jobs.State(ctx, tx, operation.Job)
+	if errors.Is(err, platform.ErrNotFound) {
+		operation.State, operation.FailureCode = "failed", "failed"
+		operation.FinishedAt = trackedNow(runtime)
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case state.State == "discarded" || state.State == "cancelled":
+		operation.State, operation.FailureCode = "failed", state.State
+		operation.Attempts, operation.FinishedAt = state.Attempts, state.FinalizedAt
+		return true, nil
+	case state.Waiting() && operation.State == "running":
+		operation.State = "queued"
+		return true, nil
+	}
+	return false, nil
 }

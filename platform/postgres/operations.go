@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/jackc/pgx/v5"
 )
 
 // Operations is the PostgreSQL store for tracked work.
@@ -26,14 +28,36 @@ func (Operations) Accept(ctx context.Context, tx platform.Tx, operation platform
 		operation.Tenant == "" || operation.Principal == "" || operation.Job.ID <= 0 || operation.Job.Queue == "" {
 		return fmt.Errorf("%w: invalid tracked operation", platform.ErrRejected)
 	}
-	var admitted bool
-	err = backend.transaction.native.QueryRow(ctx, `SELECT public.reserve_tracked_capacity($1,$2,$3,$4)`,
-		capacityID(operation.Region, operation.Feature), operation.Region, operation.Feature, waiting).Scan(&admitted)
+	slot := capacityID(operation.Region, operation.Feature)
+	rows, err := backend.transaction.native.Query(ctx, `SELECT job_id, job_queue, state FROM public.lock_tracked_capacity($1,$2,$3)`,
+		slot, operation.Region, operation.Feature)
 	if err != nil {
 		return mapError(err)
 	}
-	if !admitted {
-		return platform.ErrUnavailable
+	type activeJob struct {
+		ID    int64
+		Queue string
+		State string
+	}
+	active, err := pgx.CollectRows(rows, pgx.RowToStructByPos[activeJob])
+	if err != nil {
+		return mapError(err)
+	}
+	var jobs Jobs
+	for _, current := range active {
+		state, stateError := jobs.State(ctx, tx, platform.JobRef{ID: current.ID, Queue: current.Queue})
+		if errors.Is(stateError, platform.ErrNotFound) {
+			continue
+		}
+		if stateError != nil {
+			return stateError
+		}
+		if state.Waiting() || (state.State == "running" && current.State == "queued") {
+			waiting--
+			if waiting == 0 {
+				return platform.ErrUnavailable
+			}
+		}
 	}
 	_, err = backend.transaction.native.Exec(ctx, `
 		INSERT INTO public.tracked_operations
@@ -49,7 +73,20 @@ func capacityID(region string, feature string) string {
 	return hex.EncodeToString(key[:])
 }
 
+const trackedOperationQuery = `
+	SELECT id, feature, region, tenant, principal, trace_id, input, job_id, job_queue,
+		state, attempts, accepted_at, started_at, finished_at, COALESCE(failure_code, '')
+	FROM public.tracked_operations WHERE tenant=$1 AND feature=$2 AND id=$3`
+
 func (Operations) Lookup(ctx context.Context, tx platform.Tx, feature string, id string) (platform.Operation, error) {
+	return lookupOperation(ctx, tx, feature, id, trackedOperationQuery)
+}
+
+func (Operations) Lock(ctx context.Context, tx platform.Tx, feature string, id string) (platform.Operation, error) {
+	return lookupOperation(ctx, tx, feature, id, trackedOperationQuery+" FOR UPDATE")
+}
+
+func lookupOperation(ctx context.Context, tx platform.Tx, feature string, id string, query string) (platform.Operation, error) {
 	backend, err := operationTransaction(tx)
 	if err != nil {
 		return platform.Operation{}, err
@@ -57,10 +94,7 @@ func (Operations) Lookup(ctx context.Context, tx platform.Tx, feature string, id
 	var operation platform.Operation
 	var input []byte
 	var started, finished *time.Time
-	err = backend.transaction.native.QueryRow(ctx, `
-		SELECT id, feature, region, tenant, principal, trace_id, input, job_id, job_queue,
-			state, attempts, accepted_at, started_at, finished_at, COALESCE(failure_code, '')
-		FROM public.tracked_operations WHERE tenant=$1 AND feature=$2 AND id=$3`,
+	err = backend.transaction.native.QueryRow(ctx, query,
 		backend.transaction.tenant, feature, id).Scan(&operation.ID, &operation.Feature, &operation.Region, &operation.Tenant,
 		&operation.Principal, &operation.TraceID, &input, &operation.Job.ID, &operation.Job.Queue, &operation.State,
 		&operation.Attempts, &operation.AcceptedAt, &started, &finished, &operation.FailureCode)
@@ -84,12 +118,13 @@ func (Operations) Save(ctx context.Context, tx platform.Tx, operation platform.O
 	}
 	result, err := backend.transaction.native.Exec(ctx, `
 		UPDATE public.tracked_operations SET state=$4, attempts=$5, started_at=$6, finished_at=$7, failure_code=$8
-		WHERE tenant=$1 AND feature=$2 AND id=$3`, operation.Tenant, operation.Feature, operation.ID,
-		operation.State, operation.Attempts, nullableTime(operation.StartedAt), nullableTime(operation.FinishedAt), operation.FailureCode)
+		WHERE tenant=$1 AND feature=$2 AND id=$3`,
+		operation.Tenant, operation.Feature, operation.ID, operation.State, operation.Attempts,
+		nullableTime(operation.StartedAt), nullableTime(operation.FinishedAt), operation.FailureCode)
 	if err != nil {
 		return mapError(err)
 	}
-	if result.RowsAffected() != 1 {
+	if result.RowsAffected() == 0 {
 		return platform.ErrNotFound
 	}
 	return nil

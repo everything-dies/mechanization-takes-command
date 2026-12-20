@@ -464,6 +464,9 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			if tracked.Attempts < 1 || timeoutError != nil || deadline <= 0 || retentionError != nil || retention <= 0 {
 				add("tracked attempts, timeout and retain must be positive")
 			}
+			if feature.readOnly() {
+				add("tracked process requires a writable transaction")
+			}
 			if !strings.HasPrefix(tracked.Route, "GET ") || !routePattern.MatchString(tracked.Route) ||
 				!slices.Contains(paramPattern.FindAllString(tracked.Route, -1), "{operation}") {
 				add("tracked.route must be a GET route containing {operation}")

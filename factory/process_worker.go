@@ -1,0 +1,192 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+)
+
+type operationIDKey struct{}
+
+// OperationID returns the stable identity of the tracked Process running in ctx.
+func OperationID(ctx context.Context) string {
+	id, _ := ctx.Value(operationIDKey{}).(string)
+	return id
+}
+
+func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime, services Services) error {
+	jobs, ok := runtime.Deps.Jobs.(platform.TrackedJobs)
+	if !ok || runtime.Deps.Operations == nil || runtime.Deps.Store == nil {
+		return fmt.Errorf("%s: tracked process requires a store, operations and a tracked job adapter", endpoint.Name)
+	}
+	return jobs.RegisterTracked(endpoint.Name, endpoint.Capacity.Workers, endpoint.Tracked.Timeout,
+		func(ctx context.Context, job platform.JobRef, tenant string, id string, attempt int) error {
+			return endpoint.runTracked(ctx, runtime, services, job, tenant, id, attempt)
+		})
+}
+
+func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runtime, services Services,
+	job platform.JobRef, tenant string, id string, attempt int) error {
+	operations := runtime.Deps.Operations
+	jobs := runtime.Deps.Jobs
+	ctx = (featureScope{shared: endpoint.Shared, scan: endpoint.Scan}).context(ctx)
+	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
+		operation, err := operations.Lock(ctx, tx, endpoint.Name, id)
+		if err != nil {
+			return err
+		}
+		if operation.Job != job || operation.Region != runtime.Deps.Region {
+			return platform.ErrRejected
+		}
+		if operation.State == "failed" {
+			return platform.ErrRejected
+		}
+		state, err := jobs.State(ctx, tx, job)
+		if err != nil {
+			return err
+		}
+		if state.State != "running" || state.Attempts != attempt {
+			return platform.ErrUnavailable
+		}
+		if operation.State == "succeeded" {
+			return nil
+		}
+		operation.State, operation.Attempts, operation.FailureCode = "running", attempt, ""
+		if operation.StartedAt.IsZero() {
+			operation.StartedAt = state.AttemptedAt
+		}
+		return operations.Save(ctx, tx, operation)
+	})
+	if err != nil {
+		return err
+	}
+
+	// A changed River row must invalidate the snapshot used to complete this attempt.
+	business := (featureScope{shared: endpoint.Shared, scan: endpoint.Scan, isolation: platform.RepeatableRead}).context(ctx)
+	var failure error
+	err = runtime.transaction(business, tenant, func(tx *traced) error {
+		operation, lockError := operations.Lock(business, tx, endpoint.Name, id)
+		if lockError != nil {
+			return lockError
+		}
+		if operation.State == "succeeded" {
+			return jobs.Complete(business, tx, job)
+		}
+		if operation.State == "failed" {
+			return platform.ErrRejected
+		}
+		if operation.State != "running" || operation.Attempts != attempt {
+			return platform.ErrUnavailable
+		}
+
+		failure = endpoint.executeTracked(business, runtime, services, tx, operation)
+		tx.publishMutex.Lock()
+		if tx.firstPublishError != nil {
+			failure = tx.firstPublishError
+		}
+		tx.publishMutex.Unlock()
+		if failure != nil {
+			return failure
+		}
+		operation.State, operation.FailureCode = "succeeded", ""
+		operation.FinishedAt = trackedNow(runtime)
+		if saveError := operations.Save(business, tx, operation); saveError != nil {
+			return saveError
+		}
+		return jobs.Complete(business, tx, job)
+	})
+	if err == nil || failure == nil {
+		return err
+	}
+
+	// The attempt context may already be cancelled. Record the outcome after rollback.
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), endpoint.Tracked.Timeout)
+	defer cancel()
+	return endpoint.recordTrackedFailure(persist, runtime, tenant, id, attempt, err)
+}
+
+func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *Runtime, services Services, tx *traced, operation platform.Operation) error {
+	var stored trackedInput
+	var input I
+	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || json.Unmarshal(stored.Input, &input) != nil {
+		return ErrMalformed
+	}
+	caller := platform.Identity{Tenant: operation.Tenant}
+	kind, principal, ok := strings.Cut(operation.Principal, ":")
+	switch {
+	case ok && kind == "user" && principal != "":
+		caller.UserID = principal
+	case ok && kind == "partner" && principal != "":
+		caller.Partner = principal
+	default:
+		return ErrMalformed
+	}
+	ctx = platform.WithTrace(ctx, operation.TraceID)
+	ctx = context.WithValue(ctx, operationIDKey{}, operation.ID)
+	tx.ctx = ctx
+	return endpoint.Process(ctx, Env{Tx: tx, Caller: caller, Services: services, Flags: runtime.flags(ctx, caller.Tenant, endpoint.Flags)}, input)
+}
+
+func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runtime *Runtime, tenant string, id string, attempt int, failure error) error {
+	code := "failed"
+	transient := endpoint.Transient
+	if transient == nil {
+		transient = DefaultTransient
+	}
+	switch {
+	case DefaultPoison(failure):
+		code = "refused"
+	case errors.Is(failure, context.Canceled), errors.Is(failure, context.DeadlineExceeded), errors.Is(failure, platform.ErrRetryTransaction), transient(failure):
+		code = "retryable"
+	}
+
+	outcome := platform.ErrUnavailable
+	operations := runtime.Deps.Operations
+	if err := runtime.transaction(ctx, tenant, func(tx *traced) error {
+		operation, err := operations.Lock(ctx, tx, endpoint.Name, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case operation.State == "succeeded":
+			outcome = nil
+			return nil
+		case operation.State == "failed":
+			outcome = platform.ErrRejected
+			return nil
+		case operation.State != "running" || operation.Attempts != attempt:
+			return nil
+		}
+		state, err := runtime.Deps.Jobs.State(ctx, tx, operation.Job)
+		if err != nil {
+			return err
+		}
+		if state.State != "running" || state.Attempts != attempt {
+			return nil
+		}
+		operation.FailureCode = code
+		if code != "retryable" {
+			operation.State = "failed"
+			operation.FinishedAt = trackedNow(runtime)
+			outcome = platform.ErrRejected
+		} else if attempt < state.MaxAttempts {
+			operation.State = "queued"
+		}
+		return operations.Save(ctx, tx, operation)
+	}); err != nil {
+		return platform.ErrUnavailable
+	}
+	return outcome
+}
+
+func trackedNow(runtime *Runtime) time.Time {
+	if runtime.Deps.Clock != nil {
+		return runtime.Deps.Clock.Now().UTC()
+	}
+	return time.Now().UTC()
+}

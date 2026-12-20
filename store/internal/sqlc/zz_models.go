@@ -134,7 +134,6 @@ type TrackedCapacitySlot struct {
 	Version int64  `db:"version"`
 	Region  string `db:"region"`
 	Feature string `db:"feature"`
-	Waiting int32  `db:"waiting"`
 }
 
 type TrackedOperation struct {

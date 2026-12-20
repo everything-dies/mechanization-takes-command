@@ -3,13 +3,14 @@ package postgres
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/riverqueue/river/riverdriver"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 )
 
@@ -17,7 +18,14 @@ type jobArguments struct {
 	Tenant   string        `json:"tenant"`
 	RecordID string        `json:"recordId"`
 	Timeout  time.Duration `json:"timeout,omitempty"`
+	kind     string
 }
+
+func (args jobArguments) Kind() string { return cmp.Or(args.kind, "service_contracts_work") }
+
+var transactionalJobs = sync.OnceValues(func() (*river.Client[pgx.Tx], error) {
+	return river.NewClient(riverpgxv5.New(nil), &river.Config{Schema: "public"})
+})
 
 // InsertJob stages a River job using the native transaction behind the business transaction.
 func InsertJob(ctx context.Context, transaction platform.Tx, spec platform.JobSpec) (platform.JobRef, error) {
@@ -25,17 +33,16 @@ func InsertJob(ctx context.Context, transaction platform.Tx, spec platform.JobSp
 	if !ok {
 		return platform.JobRef{}, fmt.Errorf("%w: job insertion requires a PostgreSQL transaction", platform.ErrRejected)
 	}
-	arguments, err := json.Marshal(jobArguments{Tenant: backend.transaction.tenant, RecordID: spec.RecordID, Timeout: spec.Timeout})
+	client, err := transactionalJobs()
 	if err != nil {
 		return platform.JobRef{}, err
 	}
-	executor := riverpgxv5.New(nil).UnwrapExecutor(backend.transaction.native)
-	job, err := executor.JobInsertFull(ctx, &riverdriver.JobInsertFullParams{
-		Schema: "public", State: "available", Priority: 1,
-		Kind: spec.Kind, EncodedArgs: arguments, Queue: cmp.Or(spec.Queue, "default"), MaxAttempts: cmp.Or(spec.Attempts, 25),
+	arguments := jobArguments{Tenant: backend.transaction.tenant, RecordID: spec.RecordID, Timeout: spec.Timeout, kind: spec.Kind}
+	result, err := client.InsertTx(ctx, backend.transaction.native, arguments, &river.InsertOpts{
+		Queue: spec.Queue, MaxAttempts: spec.Attempts, Priority: 1,
 	})
 	if err != nil {
 		return platform.JobRef{}, mapError(err)
 	}
-	return platform.JobRef{ID: job.ID, Queue: job.Queue}, nil
+	return platform.JobRef{ID: result.Job.ID, Queue: result.Job.Queue}, nil
 }

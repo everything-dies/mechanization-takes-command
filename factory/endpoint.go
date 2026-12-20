@@ -165,6 +165,9 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 				return err
 			}
 			if endpoint.Tracked != nil {
+				if err := endpoint.registerTracked(runtime, services); err != nil {
+					return err
+				}
 				return active.route(endpoint.Tracked.Route, func(writer http.ResponseWriter, request *http.Request) {
 					trackedStatus(runtime, endpoint.Name, endpoint.Tenant, writer, request)
 				})
@@ -194,6 +197,8 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a Process endpoint needs a capacity, and idempotency requires tracked work")
 	case endpoint.Tracked != nil && (endpoint.Process == nil || endpoint.Tracked.Route == "" || endpoint.Tracked.Attempts < 1 || endpoint.Tracked.Timeout <= 0 || endpoint.Tracked.Retain <= 0):
 		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
+	case endpoint.Tracked != nil && (endpoint.ReadOnly || endpoint.Capacity.Workers < 1):
+		return errors.New("tracked process requires a writable transaction and positive workers")
 	case endpoint.list != nil && (endpoint.Resource != nil || endpoint.Idempotent || endpoint.Optional != nil):
 		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:

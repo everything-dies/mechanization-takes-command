@@ -25,8 +25,19 @@ type JobSpec struct {
 type JobState struct {
 	State       string
 	Attempts    int
+	MaxAttempts int
 	AttemptedAt time.Time
 	FinalizedAt time.Time
+}
+
+// Waiting reports whether the job is queued, including a delayed retry.
+func (state JobState) Waiting() bool {
+	switch state.State {
+	case "available", "pending", "retryable", "scheduled":
+		return true
+	default:
+		return false
+	}
 }
 
 // Jobs manages durable jobs in the business transaction and runs their workers.
@@ -37,6 +48,15 @@ type Jobs interface {
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error
 }
+
+// TrackedJobs registers a feature's worker before the job adapter starts.
+type TrackedJobs interface {
+	Jobs
+	RegisterTracked(queue string, workers int, timeout time.Duration, work func(ctx context.Context, job JobRef, tenant, recordID string, attempt int) error) error
+}
+
+// TrackedJobKind is shared by tracked processes, which have separate queues.
+const TrackedJobKind = "tracked_process"
 
 // Operation is the internal record of an accepted background operation.
 type Operation struct {
@@ -60,6 +80,7 @@ type Operation struct {
 type Operations interface {
 	Accept(ctx context.Context, tx Tx, operation Operation, waiting int) error
 	Lookup(ctx context.Context, tx Tx, feature string, operationID string) (Operation, error)
+	Lock(ctx context.Context, tx Tx, feature string, operationID string) (Operation, error)
 	Save(ctx context.Context, tx Tx, operation Operation) error
 }
 

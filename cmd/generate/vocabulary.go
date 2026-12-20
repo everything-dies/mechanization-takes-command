@@ -259,7 +259,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	case "process":
 		doc := "Process does one accepted item of work in the background, in one transaction. The build answers 202 when it accepts the item, and 503 when the buffer is full."
 		if feature.Tracked != nil {
-			doc = "Process does one durably accepted item of work in the background. Tracked admission commits its River job, capacity and idempotency record before the build answers 202."
+			doc = "Process commits its effects, succeeded status and River job completion in one transaction. Use factory.OperationID(ctx) for the stable identity."
 		}
 		list = append(list, contract{name: "Process", params: []param{ctxParam, envParam, inputParam}, results: []string{"error"}, required: true,
 			doc: doc, stub: undecided})

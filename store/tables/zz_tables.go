@@ -272,8 +272,6 @@ type trackedCapacitySlotsColumns struct {
 	Region store.Text[TrackedCapacitySlot]
 	// Feature filters and sorts by feature.
 	Feature store.Text[TrackedCapacitySlot]
-	// Waiting filters and sorts by waiting.
-	Waiting store.Column[int32, TrackedCapacitySlot]
 }
 
 // TrackedCapacitySlots is the typed handle for the tracked_capacity_slots table.
@@ -282,7 +280,6 @@ var TrackedCapacitySlots = store.NewTable[TrackedCapacitySlot](relational.Key(),
 	Version: store.NewColumn[int64, TrackedCapacitySlot](relational.Key(), "version"),
 	Region:  store.Text[TrackedCapacitySlot]{Column: store.NewColumn[string, TrackedCapacitySlot](relational.Key(), "region")},
 	Feature: store.Text[TrackedCapacitySlot]{Column: store.NewColumn[string, TrackedCapacitySlot](relational.Key(), "feature")},
-	Waiting: store.NewColumn[int32, TrackedCapacitySlot](relational.Key(), "waiting"),
 })
 
 type trackedOperationsColumns struct {

@@ -59,6 +59,18 @@ func TestStatusEnvelopeIsDocumented(test *testing.T) {
 	}
 }
 
+func TestTrackedProcessWorkerIsDocumented(test *testing.T) {
+	raw, err := os.ReadFile(filepath.Clean("../../REFERENCE.md"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, entry := range []string{"func OperationID(ctx context.Context) string", "succeeded", "refused", "discarded", "cancelled"} {
+		if !strings.Contains(string(raw), "`"+entry+"`") {
+			test.Errorf("REFERENCE.md lacks tracked worker entry %q", entry)
+		}
+	}
+}
+
 var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "steps"},
 	{Kind: "http", Work: "apply", Resource: &Resource{Row: "tariffs", Param: "id"}, Restrict: true},

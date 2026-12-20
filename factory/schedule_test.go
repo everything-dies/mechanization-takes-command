@@ -90,6 +90,18 @@ func (tenants scheduleTestTenants) List(_ context.Context, after string, limit i
 	return nil, nil
 }
 
+type retryScheduleTestTenants struct {
+	scheduleTestTenants
+	attempts atomic.Int32
+}
+
+func (tenants *retryScheduleTestTenants) List(ctx context.Context, after string, limit int) ([]string, error) {
+	if tenants.attempts.Add(1) == 1 {
+		return nil, platform.ErrUnavailable
+	}
+	return tenants.scheduleTestTenants.List(ctx, after, limit)
+}
+
 func TestScheduleDispatch(test *testing.T) {
 	test.Run("tenant and region counts, replicas, coalescing and partial failure", func(test *testing.T) {
 		synctest.Test(test, func(test *testing.T) {
@@ -234,6 +246,33 @@ func TestScheduleDispatchRetriesCurrentOccurrence(test *testing.T) {
 				test.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestScheduleDispatchRetriesTenantListing(test *testing.T) {
+	clock := fake.NewControlledClock()
+	leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+	tenants := &retryScheduleTestTenants{scheduleTestTenants: scheduleTestTenants{"city-a", "city-b"}}
+	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Intervals: map[string]time.Duration{"tenant-list-retry": time.Minute}},
+		Clock: clock, Store: scheduleTestStore{}, Tenants: tenants, Schedules: leases}
+	calls := make(chan string, 2)
+	task := ScheduleTask{Name: "tenant-list-retry", Trigger: "interval", Interval: "tenant-list-retry", Scope: "tenant", Task: "run",
+		Deadline: 10 * time.Second, MaxHold: time.Minute, Run: func(_ context.Context, _ Env, tick Tick) error { calls <- tick.Tenant; return nil }}
+	service := startScheduleTestService(test, deps, task)
+	seen := map[string]int{}
+	for range 2 {
+		select {
+		case tenant := <-calls:
+			seen[tenant]++
+		case <-time.After(3 * time.Second):
+			test.Fatal("tenant-list failure lost the current occurrence")
+		}
+	}
+	if tenants.attempts.Load() != 2 || seen["city-a"] != 1 || seen["city-b"] != 1 {
+		test.Fatalf("list attempts=%d, city runs=%v", tenants.attempts.Load(), seen)
+	}
+	if err := service.Stop(test.Context()); err != nil {
+		test.Fatal(err)
 	}
 }
 

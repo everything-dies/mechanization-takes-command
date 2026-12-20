@@ -64,7 +64,19 @@ func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time
 		worker.logFailure(ctx, "", "occurrence wait")
 		return
 	}
-	tenants, err := scheduledTenants(ctx, deps, task.Scope)
+	policy := retrypolicy.NewBuilder[[]string]().
+		HandleIf(func(_ []string, err error) bool {
+			return errors.Is(err, platform.ErrRetryTransaction) || DefaultTransient(err)
+		}).WithMaxRetries(-1).WithBackoff(100*time.Millisecond, time.Second).Build()
+	listing, cancelListing := context.WithCancel(ctx)
+	go func() {
+		defer cancelListing()
+		_ = clock.Sleep(listing, max(0, next.Sub(clock.Now())))
+	}()
+	tenants, err := failsafe.With(policy).WithContext(listing).Get(func() ([]string, error) {
+		return scheduledTenants(listing, deps, task.Scope)
+	})
+	cancelListing()
 	if err != nil {
 		worker.logFailure(ctx, "", "city enumeration")
 		return

@@ -885,7 +885,7 @@ func generate(featuresDir string, serviceDir string) error {
 	if len(failures) > 0 {
 		return fmt.Errorf("%w:\n%s", errorsInFiles, strings.Join(failures, "\n"))
 	}
-	return writeService(serviceDir, modulePath, root, mounted, publish)
+	return writeService(serviceDir, modulePath, root, mounted, publish, catalog)
 }
 
 func routeOwner(routes map[string]string, route string, owner string) string {
@@ -1339,7 +1339,7 @@ func module(start string) (string, string, error) {
 	}
 }
 
-func writeService(serviceDir string, modulePath string, root string, mounted []mount, publish map[string][]string) error {
+func writeService(serviceDir string, modulePath string, root string, mounted []mount, publish map[string][]string, catalog sinkCatalog) error {
 	if err := os.MkdirAll(filepath.Clean(serviceDir), 0o750); err != nil {
 		return err
 	}
@@ -1367,6 +1367,9 @@ func writeService(serviceDir string, modulePath string, root string, mounted []m
 		list = append(list, "\t\tfunc(_ *factory.Runtime, service *factory.Service) error {\n"...)
 		for _, event := range slices.Sorted(maps.Keys(publish)) {
 			list = fmt.Appendf(list, "\t\t\tservice.OutboxRoutes[%q] = %s\n", event, stringList(publish[event], "string"))
+		}
+		for _, sink := range slices.Sorted(maps.Keys(catalog)) {
+			list = fmt.Appendf(list, "\t\t\tservice.OutboxAttempts[%q] = %d\n", sink, catalog[sink].Attempts)
 		}
 		list = append(list, "\t\t\treturn nil\n\t\t},\n"...)
 	}

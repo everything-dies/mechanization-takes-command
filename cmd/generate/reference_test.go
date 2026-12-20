@@ -170,6 +170,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `tracked.attempts` |", "field tracked.attempts"},
 		{"| `tracked.timeout` |", "field tracked.timeout"},
 		{"| `tracked.retain` |", "field tracked.retain"},
+		{publishSignature, "signature " + publishSignature},
 		{"| `Item` |", "type Item"},
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
@@ -200,6 +201,9 @@ func missingReferenceEntries(reference string) []string {
 		}
 	}
 	var missing []string
+	if !signatures[publishSignature] {
+		missing = append(missing, "signature "+publishSignature)
+	}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
 		for _, each := range contracts {

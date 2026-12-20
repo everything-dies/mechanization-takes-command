@@ -54,13 +54,26 @@ type Facility struct {
 	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
 }
 
+type OutboxDelivery struct {
+	Tenant       string `db:"tenant"`
+	ID           string `db:"id"`
+	MessageID    string `db:"message_id"`
+	Sink         string `db:"sink"`
+	ReplayNumber int32  `db:"replay_number"`
+	JobID        int64  `db:"job_id"`
+	State        string `db:"state"`
+}
+
 type OutboxMessage struct {
-	Tenant  string `db:"tenant"`
-	ID      string `db:"id"`
-	Topic   string `db:"topic"`
-	Body    []byte `db:"body"`
-	TraceID string `db:"trace_id"`
-	Attempt int32  `db:"attempt"`
+	Tenant    string             `db:"tenant"`
+	ID        string             `db:"id"`
+	Topic     string             `db:"topic"`
+	Body      []byte             `db:"body"`
+	TraceID   string             `db:"trace_id"`
+	Attempt   int32              `db:"attempt"`
+	Region    string             `db:"region"`
+	BodyBytes []byte             `db:"body_bytes"`
+	CreatedAt pgtype.Timestamptz `db:"created_at"`
 }
 
 type PricePilot struct {

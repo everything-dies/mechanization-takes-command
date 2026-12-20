@@ -19,3 +19,13 @@ func TestGeneratedOutboxRoutes(test *testing.T) {
 		test.Errorf("tariff.approved destinations = %v, want [tariff-changes]", destinations)
 	}
 }
+
+func TestGeneratedOutboxAttempts(test *testing.T) {
+	service, err := NewService(platform.Dependencies{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if attempts := service.OutboxAttempts["tariff-changes"]; attempts != 8 {
+		test.Errorf("tariff-changes attempt limit = %d, want 8", attempts)
+	}
+}

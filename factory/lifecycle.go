@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -20,6 +22,8 @@ type Service struct {
 	Subscriptions map[string]platform.Subscription
 	// OutboxRoutes maps declared events to sink names. Every service includes audit.
 	OutboxRoutes map[string][]string
+	// OutboxAttempts holds each sink's attempt limit from the build.
+	OutboxAttempts map[string]int
 	// Start runs the start-up checks and starts background work. The host can serve when it returns nil.
 	Start func(context.Context) error
 	// Stop closes background admission and waits for accepted work within the context.
@@ -63,15 +67,21 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			}
 			http.NotFound(writer, request)
 		}),
-		mux:           http.NewServeMux(),
-		Subscriptions: map[string]platform.Subscription{},
-		OutboxRoutes:  map[string][]string{"audit": nil},
+		mux:            http.NewServeMux(),
+		Subscriptions:  map[string]platform.Subscription{},
+		OutboxRoutes:   map[string][]string{"audit": nil},
+		OutboxAttempts: map[string]int{},
 	}
 	for _, mount := range mounts {
 		if err := mount(runtime, &service); err != nil {
 			return Service{}, err
 		}
 	}
+	runtime.outboxRoutes = make(map[string][]string, len(service.OutboxRoutes))
+	for topic, sinks := range service.OutboxRoutes {
+		runtime.outboxRoutes[topic] = slices.Clone(sinks)
+	}
+	runtime.outboxAttempts = maps.Clone(service.OutboxAttempts)
 	service.mux = nil
 	var mutex sync.Mutex
 	var starting sync.WaitGroup

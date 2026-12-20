@@ -37,7 +37,10 @@ func InsertJob(ctx context.Context, transaction platform.Tx, spec platform.JobSp
 	if err != nil {
 		return platform.JobRef{}, err
 	}
-	arguments := jobArguments{Tenant: backend.transaction.tenant, RecordID: spec.RecordID, Timeout: spec.Timeout, kind: spec.Kind}
+	var arguments river.JobArgs = jobArguments{Tenant: backend.transaction.tenant, RecordID: spec.RecordID, Timeout: spec.Timeout, kind: spec.Kind}
+	if spec.Kind == outboxDeliveryKind {
+		arguments = outboxJobArguments{DeliveryID: spec.RecordID}
+	}
 	result, err := client.InsertTx(ctx, backend.transaction.native, arguments, &river.InsertOpts{
 		Queue: spec.Queue, MaxAttempts: spec.Attempts, Priority: 1,
 	})

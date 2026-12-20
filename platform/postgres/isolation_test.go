@@ -89,6 +89,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"driver_groups", "id, revision, name", "$2, 'r1', 'Driver group'", "id", "version"},
 		{"documents", "name, key, doc", "'fixture', $2, '{}'", "name, key", "version"},
 		{"outbox_messages", "id, topic, trace_id, attempt", "$2, 'fixture', 'trace', 0", "id", "attempt"},
+		{"outbox_deliveries", "id, message_id, sink, job_id", "$2, $2, 'tariff-changes', 1", "id", "replay_number"},
 		{"price_pilots", "id, starts_at, ends_at, status", "$2, now(), now() + interval '1 hour', 'scheduled'", "id", "version"},
 		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
 		{"tracked_operations", "id, feature, region, principal, trace_id, input, job_id, job_queue, state", "$2, 'tracked-test', 'eu-central', 'ana', 'trace', '{}'::jsonb, 1, 'default', 'queued'", "id", "version"},

@@ -204,6 +204,12 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build always includes the `audit` topic.
 
+```go
+func (env Env) Publish(topic string, body any) error
+```
+
+`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job with the sink's configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Topics without a sink mapping keep the event-only behavior.
+
 ```json
 {
   "route": "POST /tariff-approvals/{id}",

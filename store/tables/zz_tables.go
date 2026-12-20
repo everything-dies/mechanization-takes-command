@@ -24,6 +24,9 @@ type DriverGroup = sqlc.DriverGroup
 // Facility is the generated database row model.
 type Facility = sqlc.Facility
 
+// OutboxDelivery is the generated database row model.
+type OutboxDelivery = sqlc.OutboxDelivery
+
 // OutboxMessage is the generated database row model.
 type OutboxMessage = sqlc.OutboxMessage
 

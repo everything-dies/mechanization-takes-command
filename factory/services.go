@@ -52,6 +52,7 @@ type traced struct {
 	ctx               context.Context
 	tenant            string
 	shared            []string
+	runtime           *Runtime
 	publishMutex      sync.Mutex
 	firstPublishError error
 }
@@ -137,13 +138,35 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 			}
 			message.Topic = topic
 			message.Tenant = tx.tenant
-			err = tx.raw.Publish(topic, message)
+			message.Region = tx.runtime.Deps.Region
+			err = tx.stageEvent(message)
 		}
 	}
 	if tx.firstPublishError == nil {
 		tx.firstPublishError = err
 	}
 	return err
+}
+
+func (tx *traced) stageEvent(message platform.Message) error {
+	if err := tx.raw.Publish(message.Topic, message); err != nil {
+		return err
+	}
+	sinks := tx.runtime.outboxRoutes[message.Topic]
+	if len(sinks) == 0 {
+		return nil
+	}
+	outbox, ok := tx.raw.(platform.OutboxTx)
+	if !ok {
+		return fmt.Errorf("%w: mapped events require a transactional outbox", platform.ErrRejected)
+	}
+	for _, sink := range sinks {
+		delivery := platform.Delivery{ID: NewID(), MessageID: message.ID, Sink: sink}
+		if err := outbox.InsertDelivery(tx.ctx, delivery, tx.runtime.outboxAttempts[sink]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- Policies per dependency ----------------------------------------------------------------------------------

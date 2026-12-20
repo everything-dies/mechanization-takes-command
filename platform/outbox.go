@@ -25,6 +25,11 @@ type Delivery struct {
 	Replay    int
 }
 
+// OutboxTx stages a delivery and its job in the transaction that staged the event.
+type OutboxTx interface {
+	InsertDelivery(ctx context.Context, delivery Delivery, attempts int) error
+}
+
 // Sink sends a delivery with at most one transport attempt per job.
 type Sink interface {
 	Send(ctx context.Context, event Outbound, delivery Delivery) error

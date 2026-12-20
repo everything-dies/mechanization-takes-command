@@ -30,6 +30,8 @@ import (
 type Runtime struct {
 	Deps              platform.Dependencies
 	Services          Services
+	outboxRoutes      map[string][]string
+	outboxAttempts    map[string]int
 	mutex             sync.Mutex
 	breakers          map[string]*Breaker
 	limiters          map[string]*Limiter
@@ -72,7 +74,8 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	options := platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan, Isolation: scope.isolation}
 	attempt := func() error {
 		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
-			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared}
+			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx,
+				tenant: tenant, shared: scope.shared, runtime: runtime}
 			err := work(tx)
 			if err == nil {
 				if lease, ok := ctx.Value(scheduleLeaseKey{}).(platform.Lease); ok {

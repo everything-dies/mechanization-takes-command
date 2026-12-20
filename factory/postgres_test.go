@@ -67,7 +67,7 @@ func outboxMessages(test *testing.T, pool *pgxpool.Pool, topic string) []platfor
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", platform.EveryTenant); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "SELECT id, topic, body, trace_id, tenant, attempt FROM public.outbox_messages WHERE topic = $1", topic)
+		rows, err := tx.Query(ctx, "SELECT id, topic, body, trace_id, tenant, region, attempt FROM public.outbox_messages WHERE topic = $1", topic)
 		if err != nil {
 			return err
 		}

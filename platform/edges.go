@@ -13,6 +13,7 @@ type Message struct {
 	Body    json.RawMessage `json:"body"`
 	TraceID string          `json:"traceId"`
 	Tenant  string          `json:"tenant"`
+	Region  string          `json:"-"`       // regional outbox metadata
 	Attempt int             `json:"attempt"` // 1 on the first delivery
 }
 

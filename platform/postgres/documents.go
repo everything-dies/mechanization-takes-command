@@ -106,7 +106,8 @@ func (transaction *transaction) ScanDocuments(table string, prefix string, each 
 // Publish stages a message for the transaction's tenant.
 func (transaction *transaction) Publish(topic string, message platform.Message) error {
 	_, err := transaction.native.Exec(transaction.ctx, `
-		INSERT INTO public.outbox_messages (id, topic, body, trace_id, attempt) VALUES ($1, $2, $3, $4, $5)`,
-		message.ID, topic, message.Body, message.TraceID, message.Attempt)
+		INSERT INTO public.outbox_messages (id, topic, body, trace_id, attempt, region, body_bytes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		message.ID, topic, message.Body, message.TraceID, message.Attempt, message.Region, []byte(message.Body))
 	return mapError(err)
 }

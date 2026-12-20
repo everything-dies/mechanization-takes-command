@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -52,7 +53,7 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 		operation := platform.Operation{
 			ID: id, Feature: endpoint.Name, Region: runtime.Deps.Region, Tenant: caller.Tenant,
 			Principal: principal, TraceID: platform.TraceID(ctx), Input: encoded,
-			Job: job, State: "queued",
+			Job: job, State: "queued", AcceptedAt: trackedNow(runtime),
 		}
 		if err := runtime.Deps.Operations.Accept(ctx, tx, operation, endpoint.Capacity.Waiting); err != nil {
 			return 0, nil, err
@@ -67,7 +68,24 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 		if endpoint.Same != nil {
 			same = endpoint.Same(input)
 		}
-		status, body, err = runtime.Once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(same), accept)
+		status, body, err = runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(same), accept,
+			func(tx platform.Tx, body json.RawMessage) error {
+				id, decodeError := acceptedOperationID(body)
+				if decodeError != nil {
+					return decodeError
+				}
+				operation, lookupError := runtime.Deps.Operations.Lookup(ctx, tx, endpoint.Name, id)
+				if lookupError != nil {
+					return lookupError
+				}
+				if _, reconcileError := runtime.reconcileTracked(ctx, tx, &operation); reconcileError != nil {
+					return reconcileError
+				}
+				if trackedExpired(operation, trackedNow(runtime).Add(-endpoint.Tracked.Retain)) {
+					return platform.ErrNotFound
+				}
+				return nil
+			})
 	} else {
 		err = runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
 			var answer any
@@ -83,13 +101,21 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 	if err != nil {
 		return 0, nil, "", err
 	}
+	id, err := acceptedOperationID(body)
+	if err != nil {
+		return 0, nil, "", err
+	}
+	return status, body, statusLocation(endpoint.Tracked.Route, request, id), nil
+}
+
+func acceptedOperationID(body json.RawMessage) (string, error) {
 	var answer struct {
 		Operation string `json:"operation"`
 	}
 	if err := json.Unmarshal(body, &answer); err != nil || answer.Operation == "" {
-		return 0, nil, "", errors.Join(errors.New("stored tracked acceptance is invalid"), err)
+		return "", errors.Join(errors.New("stored tracked acceptance is invalid"), err)
 	}
-	return status, body, statusLocation(endpoint.Tracked.Route, request, answer.Operation), nil
+	return answer.Operation, nil
 }
 
 func statusLocation(route string, request *http.Request, operation string) string {
@@ -109,7 +135,7 @@ func statusLocation(route string, request *http.Request, operation string) strin
 	return strings.Join(segments, "/")
 }
 
-func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer http.ResponseWriter, request *http.Request) (platform.Identity, int) {
+func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, retain time.Duration, writer http.ResponseWriter, request *http.Request) (platform.Identity, int) {
 	ctx := Trace(request.Context(), request)
 	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 	var caller platform.Identity
@@ -123,7 +149,10 @@ func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer
 		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return caller, status
 	}
-	operation, err := runtime.lookupTracked(ctx, caller.Tenant, feature, request.PathValue("operation"))
+	operation, err := runtime.lookupTracked(ctx, caller, feature, request.PathValue("operation"))
+	if err == nil && trackedExpired(operation, trackedNow(runtime).Add(-retain)) {
+		err = platform.ErrNotFound
+	}
 	if err != nil {
 		status := Fail(writer, err)
 		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
@@ -144,16 +173,25 @@ func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer
 	return caller, http.StatusOK
 }
 
-func (runtime *Runtime) lookupTracked(ctx context.Context, tenant string, feature string, id string) (platform.Operation, error) {
+func trackedExpired(operation platform.Operation, cutoff time.Time) bool {
+	return (operation.State == "succeeded" || operation.State == "failed") &&
+		!operation.FinishedAt.IsZero() && !operation.FinishedAt.After(cutoff)
+}
+
+func (runtime *Runtime) lookupTracked(ctx context.Context, caller platform.Identity, feature string, id string) (platform.Operation, error) {
 	operations := runtime.Deps.Operations
 	var operation platform.Operation
 	var changed bool
 	read := (featureScope{readOnly: true}).context(ctx)
-	err := runtime.transaction(read, tenant, func(tx *traced) error {
+	principal := trackedPrincipal(caller)
+	err := runtime.transaction(read, caller.Tenant, func(tx *traced) error {
 		var lookupError error
 		operation, lookupError = operations.Lookup(read, tx, feature, id)
 		if lookupError != nil {
 			return lookupError
+		}
+		if operation.Principal != principal {
+			return platform.ErrNotFound
 		}
 		changed, lookupError = runtime.reconcileTracked(read, tx, &operation)
 		return lookupError
@@ -161,7 +199,7 @@ func (runtime *Runtime) lookupTracked(ctx context.Context, tenant string, featur
 	if err != nil || !changed {
 		return operation, err
 	}
-	err = runtime.transaction(ctx, tenant, func(tx *traced) error {
+	err = runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
 		var lookupError error
 		operation, lookupError = operations.Lock(ctx, tx, feature, id)
 		if lookupError != nil {

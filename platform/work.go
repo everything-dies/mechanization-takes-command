@@ -52,7 +52,7 @@ type Jobs interface {
 // TrackedJobs registers a feature's worker before the job adapter starts.
 type TrackedJobs interface {
 	Jobs
-	RegisterTracked(queue string, workers int, timeout time.Duration, work func(ctx context.Context, job JobRef, tenant, recordID string, attempt int) error) error
+	RegisterTracked(queue string, workers int, timeout time.Duration, work func(ctx context.Context, job JobRef, tenant, recordID string, attempt int) error, prune func(context.Context) error) error
 }
 
 // TrackedJobKind is shared by tracked processes, which have separate queues.
@@ -82,6 +82,7 @@ type Operations interface {
 	Lookup(ctx context.Context, tx Tx, feature string, operationID string) (Operation, error)
 	Lock(ctx context.Context, tx Tx, feature string, operationID string) (Operation, error)
 	Save(ctx context.Context, tx Tx, operation Operation) error
+	PruneExpired(ctx context.Context, store Store, region, feature string, cutoff time.Time) error
 }
 
 // Status is the public JSON envelope for tracked work and flows.

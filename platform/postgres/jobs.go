@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
@@ -21,6 +22,7 @@ type Jobs struct {
 	pool    *pgxpool.Pool
 	config  *river.Config
 	tracked map[string]func(context.Context, platform.JobRef, string, string, int) error
+	prune   map[string]func(context.Context) error
 }
 
 var _ platform.TrackedJobs = (*Jobs)(nil)
@@ -32,14 +34,16 @@ func NewJobs(client *river.Client[pgx.Tx]) *Jobs { return &Jobs{client: client} 
 func NewWorkerJobs(pool *pgxpool.Pool, config river.Config) *Jobs {
 	config.Schema = "public"
 	config.Queues = maps.Clone(config.Queues)
+	config.PeriodicJobs = slices.Clone(config.PeriodicJobs)
 	if config.Queues == nil {
 		config.Queues = make(map[string]river.QueueConfig)
 	}
-	return &Jobs{pool: pool, config: &config, tracked: make(map[string]func(context.Context, platform.JobRef, string, string, int) error)}
+	return &Jobs{pool: pool, config: &config, tracked: make(map[string]func(context.Context, platform.JobRef, string, string, int) error),
+		prune: make(map[string]func(context.Context) error)}
 }
 
 func (jobs *Jobs) RegisterTracked(queue string, workers int, timeout time.Duration,
-	work func(context.Context, platform.JobRef, string, string, int) error) error {
+	work func(context.Context, platform.JobRef, string, string, int) error, prune func(context.Context) error) error {
 	if jobs.config == nil || jobs.client != nil {
 		return errors.New("tracked workers require NewWorkerJobs before Start")
 	}
@@ -48,6 +52,7 @@ func (jobs *Jobs) RegisterTracked(queue string, workers int, timeout time.Durati
 	}
 	jobs.config.Queues[queue] = river.QueueConfig{MaxWorkers: workers}
 	jobs.tracked[queue] = work
+	jobs.prune[queue] = prune
 	if (jobs.config.RescueStuckJobsAfter == 0 && timeout >= time.Hour) ||
 		(jobs.config.RescueStuckJobsAfter > 0 && timeout >= jobs.config.RescueStuckJobsAfter) {
 		jobs.config.RescueStuckJobsAfter = timeout + time.Minute
@@ -136,6 +141,9 @@ func (jobs *Jobs) Start(ctx context.Context) error {
 				jobs.config.Workers = river.NewWorkers()
 			}
 			if err := jobs.registerRiverWorker(); err != nil {
+				return err
+			}
+			if err := jobs.registerRetentionWorker(); err != nil {
 				return err
 			}
 		}

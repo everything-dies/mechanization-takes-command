@@ -1,0 +1,10 @@
+{
+  "route": "POST /cities/{city}/tariff-rollbacks",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "regionSwitch": true,
+  "work": "process",
+  "capacity": {"waiting": 10, "workers": 2},
+  "tracked": {"route": "GET /cities/{city}/tariff-rollbacks/{operation}", "attempts": 3, "timeout": "10m", "retain": "720h"},
+  "idempotent": true
+}

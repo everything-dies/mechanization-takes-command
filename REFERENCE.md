@@ -74,6 +74,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `change-daily-cap` | `Apply` changes the cap with a version check. |
 | `claim-pilot-capacity` | `Claim` enrolls facilities without overbooking a price pilot. |
 | `import-facilities` | `Process` imports the city's facilities with a per-key rate limit and bounded queue. |
+| `rollback-city-tariffs` | A tracked `Process` restores tariff records from a saved city revision. Enable it with the region switch. |
 | `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
 | `pilot-history` | `Order` and `Project` maintain a sequenced promotion history. |
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
@@ -511,13 +512,17 @@ Tracked work uses durable admission and generates a status route:
 }
 ```
 
-An idempotent declaration also requires `Same`. Admission commits the operation, regional capacity, River job and principal bound accepted answer before returning 202 with `Location`. A matching repeat gets the first answer; another principal's key is rejected. Status reads require the city's current read grant and return only the shared `Status` envelope. Omit `tracked` to keep the existing in process queue behavior.
+An idempotent declaration also requires `Same`. Admission commits the operation, regional capacity, River job and principal bound accepted answer before returning 202 with `Location`. A matching repeat during retention gets the first answer. Status reads require the initiating principal and the city's current read grant and return only the shared `Status` envelope. Omit `tracked` to keep the existing in process queue behavior.
+
+At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
 A tracked worker restores the city, principal and trace from the acceptance record. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
 
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 
 Configure `platform.Dependencies.Jobs` with `postgres.NewWorkerJobs(pool, river.Config{})` and `Operations` with `postgres.Operations{}`. The service registers each enabled tracked feature's queue and worker limit before it starts River.
+
+The rollback example reads a city-scoped document in `tariff-revisions`, keyed by the requested `revision`. The document contains the saved tariff rows. The worker restores those rows and stages a rollback event in one transaction.
 
 **Mistakes to avoid:**
 - The caller does not get the result. Check everything that you can in `Validate` and `Authorize`.

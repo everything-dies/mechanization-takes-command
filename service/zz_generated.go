@@ -24,6 +24,7 @@ import (
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
 	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	refreshtariffsummary "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-tariff-summary"
+	rollbackcitytariffs "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rollback-city-tariffs"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
@@ -53,6 +54,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		promotionevents.Mount,
 		refreshdrivergroups.Mount,
 		refreshtariffsummary.Mount,
+		rollbackcitytariffs.Mount,
 		seedtarifftemplates.Mount,
 		showpilothistory.Mount,
 		showtariff.Mount,

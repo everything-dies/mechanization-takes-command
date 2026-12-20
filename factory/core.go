@@ -400,6 +400,11 @@ func (runtime *Runtime) prepareReplay(ctx context.Context, caller platform.Ident
 // the work. A repeat by the same principal returns the stored answer. Concurrent requests wait on the key's lock.
 func (runtime *Runtime) Once(ctx context.Context, tenant string, operation string, key string, fingerprint string,
 	work func(tx platform.Tx) (int, any, error)) (int, json.RawMessage, error) {
+	return runtime.once(ctx, tenant, operation, key, fingerprint, work, nil)
+}
+
+func (runtime *Runtime) once(ctx context.Context, tenant string, operation string, key string, fingerprint string,
+	work func(tx platform.Tx) (int, any, error), replay func(platform.Tx, json.RawMessage) error) (int, json.RawMessage, error) {
 	if key == "" {
 		return 0, nil, platform.FieldError{Field: "Idempotency-Key", Message: "is required"}
 	}
@@ -422,6 +427,9 @@ func (runtime *Runtime) Once(ctx context.Context, tenant string, operation strin
 				status, body = previous.Status, previous.Body
 				if previous.BodyJSON != "" {
 					body = json.RawMessage(previous.BodyJSON)
+				}
+				if replay != nil {
+					return replay(tx, body)
 				}
 				return nil
 			} else if !errors.Is(err, platform.ErrNotFound) {

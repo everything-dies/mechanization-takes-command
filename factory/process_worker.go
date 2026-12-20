@@ -27,6 +27,9 @@ func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime, services Ser
 	return jobs.RegisterTracked(endpoint.Name, endpoint.Capacity.Workers, endpoint.Tracked.Timeout,
 		func(ctx context.Context, job platform.JobRef, tenant string, id string, attempt int) error {
 			return endpoint.runTracked(ctx, runtime, services, job, tenant, id, attempt)
+		}, func(ctx context.Context) error {
+			cutoff := trackedNow(runtime).Add(-endpoint.Tracked.Retain)
+			return runtime.Deps.Operations.PruneExpired(ctx, runtime.Deps.Store, runtime.Deps.Region, endpoint.Name, cutoff)
 		})
 }
 

@@ -172,6 +172,14 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Observation` | schedule poll or refresh | one outside answer or source item |
 | `PageRequest` | schedule refresh | the configured page limit and opaque continuation |
 | `Page[T]` | schedule refresh | a bounded list of items and the next continuation |
+| `Status` | tracked process, flow | the public status envelope; it never includes stored input |
+| `StatusError` | tracked process, flow | a safe public failure code |
+
+`platform.WriteStatus(writer, status)` writes the envelope as JSON with HTTP 200. Its fields are `id`, `state`, `acceptedAt`, optional `startedAt`, optional `finishedAt`, and optional `error.code`. Flows add `expiresAt` and `result` in M7.
+
+```go
+func WriteStatus(writer http.ResponseWriter, status Status)
+```
 
 **Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
 
@@ -244,6 +252,11 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `optional` | parts of the answer can be left out. Adds `Optional`. |
 | `allowance` | the rate limit for each feature, city and caller on one replica. The regional limit is the configured limit times the number of replicas. |
 | `capacity` | for `process`: how many items may wait, and how many workers do them. |
+| `tracked` | opts `process` into durable admission and generates a city scoped GET status route. |
+| `tracked.route` | a GET route in the submit route's tenant scope, containing `{operation}`. |
+| `tracked.attempts` | the positive total execution attempt budget for the durable job. |
+| `tracked.timeout` | a positive timeout for one attempt. |
+| `tracked.retain` | a positive status and result retention duration. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
 | `resource.table` | the document table holding the resource. |
 | `resource.row` | a relational table in `store/tables`. Declare its model as an alias, for example `type Resource = tables.Tariff`. |
@@ -257,6 +270,11 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `allowance.burst` | the integer maximum number of requests a caller can make at once. An idle limiter expires after the bucket has had enough time to refill. |
 | `capacity.waiting` | the maximum number of queued work items. |
 | `capacity.workers` | the number of workers that process items. |
+| `tracked` | the configuration for durable work and its generated status route. |
+| `tracked.route` | the generated GET route; its path must use the same city parameter as the submit route. |
+| `tracked.attempts` | the positive attempt budget written to the River job. |
+| `tracked.timeout` | the positive per attempt timeout. |
+| `tracked.retain` | the positive period for retaining terminal status. |
 | `calls.<service>.attempts` | the maximum number of call attempts. |
 | `calls.<service>.base` | the initial retry delay. |
 | `calls.<service>.max` | the maximum retry delay. |
@@ -473,6 +491,27 @@ func Process(ctx context.Context, env factory.Env, input Input) error {
 	return err
 }
 ```
+
+Tracked work uses durable admission and generates a status route:
+
+```json
+{
+  "route": "POST /cities/{city}/tariff-rollbacks",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "work": "process",
+  "capacity": {"waiting": 10, "workers": 2},
+  "tracked": {
+    "route": "GET /cities/{city}/tariff-rollbacks/{operation}",
+    "attempts": 3,
+    "timeout": "10m",
+    "retain": "720h"
+  },
+  "idempotent": true
+}
+```
+
+An idempotent declaration also requires `Same`. Admission commits the operation, regional capacity, River job and principal bound accepted answer before returning 202 with `Location`. A matching repeat gets the first answer; another principal's key is rejected. Status reads require the city's current read grant and return only the shared `Status` envelope. Omit `tracked` to keep the existing in process queue behavior.
 
 **Mistakes to avoid:**
 - The caller does not get the result. Check everything that you can in `Validate` and `Authorize`.

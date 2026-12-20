@@ -1,0 +1,150 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+)
+
+func trackedPrincipal(identity platform.Identity) string {
+	if identity.Partner != "" {
+		return "partner:" + identity.Partner
+	}
+	return "user:" + identity.UserID
+}
+
+func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint Endpoint[I, R, O], caller platform.Identity,
+	key string, input I, request *http.Request) (int, json.RawMessage, string, error) {
+	if runtime.Deps.Jobs == nil || runtime.Deps.Operations == nil {
+		return 0, nil, "", platform.ErrUnavailable
+	}
+	principal := trackedPrincipal(caller)
+	if principal == "user:" {
+		return 0, nil, "", Status{http.StatusUnauthorized, "missing principal"}
+	}
+	accept := func(tx platform.Tx) (int, any, error) {
+		inputJSON, err := json.Marshal(input)
+		if err != nil {
+			return 0, nil, err
+		}
+		encoded, err := json.Marshal(struct {
+			Version int             `json:"version"`
+			Input   json.RawMessage `json:"input"`
+		}{Version: 1, Input: inputJSON})
+		if err != nil {
+			return 0, nil, err
+		}
+		id := NewID()
+		job, err := runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
+			Kind: endpoint.Name + "_process", Queue: endpoint.Name, RecordID: id,
+			Attempts: endpoint.Tracked.Attempts, Timeout: endpoint.Tracked.Timeout,
+		})
+		if err != nil {
+			return 0, nil, err
+		}
+		operation := platform.Operation{
+			ID: id, Feature: endpoint.Name, Region: runtime.Deps.Region, Tenant: caller.Tenant,
+			Principal: principal, TraceID: platform.TraceID(ctx), Input: encoded,
+			Job: job, State: "queued",
+		}
+		if err := runtime.Deps.Operations.Accept(ctx, tx, operation, endpoint.Capacity.Waiting); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusAccepted, map[string]any{"accepted": true, "operation": id, "state": "queued"}, nil
+	}
+	var status int
+	var body json.RawMessage
+	var err error
+	if endpoint.Idempotent {
+		same := any(input)
+		if endpoint.Same != nil {
+			same = endpoint.Same(input)
+		}
+		status, body, err = runtime.Once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(same), accept)
+	} else {
+		err = runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
+			var answer any
+			var workError error
+			status, answer, workError = accept(tx)
+			if workError != nil {
+				return workError
+			}
+			body, workError = json.Marshal(answer)
+			return workError
+		})
+	}
+	if err != nil {
+		return 0, nil, "", err
+	}
+	var answer struct {
+		Operation string `json:"operation"`
+	}
+	if err := json.Unmarshal(body, &answer); err != nil || answer.Operation == "" {
+		return 0, nil, "", errors.Join(errors.New("stored tracked acceptance is invalid"), err)
+	}
+	return status, body, statusLocation(endpoint.Tracked.Route, request, answer.Operation), nil
+}
+
+func statusLocation(route string, request *http.Request, operation string) string {
+	_, path, _ := strings.Cut(route, " ")
+	segments := strings.Split(path, "/")
+	for index, segment := range segments {
+		if len(segment) < 3 || segment[0] != '{' || segment[len(segment)-1] != '}' {
+			continue
+		}
+		name := segment[1 : len(segment)-1]
+		value := operation
+		if name != "operation" {
+			value = request.PathValue(name)
+		}
+		segments[index] = url.PathEscape(value)
+	}
+	return strings.Join(segments, "/")
+}
+
+func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, writer http.ResponseWriter, request *http.Request) (platform.Identity, int) {
+	ctx := Trace(request.Context(), request)
+	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
+	var caller platform.Identity
+	if err := runtime.routeCaller(request.WithContext(ctx), nil, tenant, "read", &caller); err != nil {
+		status := Fail(writer, err)
+		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return caller, status
+	}
+	if runtime.Deps.Operations == nil {
+		status := Fail(writer, platform.ErrUnavailable)
+		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return caller, status
+	}
+	scope := featureScope{readOnly: true}
+	ctx = scope.context(ctx)
+	var operation platform.Operation
+	err := runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
+		var lookupError error
+		operation, lookupError = runtime.Deps.Operations.Lookup(ctx, tx, feature, request.PathValue("operation"))
+		return lookupError
+	})
+	if err != nil {
+		status := Fail(writer, err)
+		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return caller, status
+	}
+	status := platform.Status{ID: operation.ID, State: operation.State, AcceptedAt: operation.AcceptedAt}
+	if !operation.StartedAt.IsZero() {
+		status.StartedAt = &operation.StartedAt
+	}
+	if !operation.FinishedAt.IsZero() {
+		status.FinishedAt = &operation.FinishedAt
+	}
+	if operation.FailureCode != "" {
+		status.Error = &platform.StatusError{Code: operation.FailureCode}
+	}
+	platform.WriteStatus(writer, status)
+	runtime.Log(ctx, feature, caller.Tenant, http.StatusOK, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+	return caller, http.StatusOK
+}

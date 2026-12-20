@@ -129,6 +129,33 @@ type Tenant struct {
 	Disabled bool   `db:"disabled"`
 }
 
+type TrackedCapacitySlot struct {
+	ID      string `db:"id"`
+	Version int64  `db:"version"`
+	Region  string `db:"region"`
+	Feature string `db:"feature"`
+	Waiting int32  `db:"waiting"`
+}
+
+type TrackedOperation struct {
+	Tenant      string             `db:"tenant"`
+	ID          string             `db:"id"`
+	Version     int64              `db:"version"`
+	Feature     string             `db:"feature"`
+	Region      string             `db:"region"`
+	Principal   string             `db:"principal"`
+	TraceID     string             `db:"trace_id"`
+	Input       []byte             `db:"input"`
+	JobID       int64              `db:"job_id"`
+	JobQueue    string             `db:"job_queue"`
+	State       string             `db:"state"`
+	Attempts    int32              `db:"attempts"`
+	AcceptedAt  pgtype.Timestamptz `db:"accepted_at"`
+	StartedAt   pgtype.Timestamptz `db:"started_at"`
+	FinishedAt  pgtype.Timestamptz `db:"finished_at"`
+	FailureCode pgtype.Text        `db:"failure_code"`
+}
+
 type Zone struct {
 	Tenant   string        `db:"tenant"`
 	ID       string        `db:"id"`

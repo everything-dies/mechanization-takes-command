@@ -91,6 +91,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"outbox_messages", "id, topic, trace_id, attempt", "$2, 'fixture', 'trace', 0", "id", "attempt"},
 		{"price_pilots", "id, starts_at, ends_at, status", "$2, now(), now() + interval '1 hour', 'scheduled'", "id", "version"},
 		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
+		{"tracked_operations", "id, feature, region, principal, trace_id, input, job_id, job_queue, state", "$2, 'tracked-test', 'eu-central', 'ana', 'trace', '{}'::jsonb, 1, 'default', 'queued'", "id", "version"},
 	}
 	rows, err := pool.Query(ctx, `SELECT DISTINCT relation.relname
 		FROM pg_class AS relation

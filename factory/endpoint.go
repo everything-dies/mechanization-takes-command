@@ -67,6 +67,14 @@ type Capacity struct {
 	Workers int
 }
 
+// TrackedSettings configures durable process admission and its generated status route.
+type TrackedSettings struct {
+	Route    string
+	Attempts int
+	Timeout  time.Duration
+	Retain   time.Duration
+}
+
 // ---- An HTTP feature ----------------------------------------------------------------------------------------------
 
 // Endpoint is one HTTP feature. I is the input, R the resource (struct{} when there is none), O the output. The
@@ -91,6 +99,7 @@ type Endpoint[I, R, O any] struct {
 	Idempotent   bool
 	Policies     map[string]Policy
 	Capacity     *Capacity
+	Tracked      *TrackedSettings
 	Environments []platform.Environment // nil allows every environment
 	RegionSwitch bool                   // requires the deployment switch for Name
 	Request      Request
@@ -130,7 +139,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	var workers *Workers[job[I]]
-	if endpoint.Process != nil {
+	if endpoint.Process != nil && endpoint.Tracked == nil {
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
 			return endpoint.process(runtime, services, item)
 		})
@@ -142,15 +151,27 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		status := endpoint.serve(ctx, runtime, services, limiter, workers, &caller, writer, request)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 	}
+	routes := []string{endpoint.Route}
+	if endpoint.Tracked != nil {
+		routes = append(routes, endpoint.Tracked.Route)
+	}
 	return service.declare(featureMount{
 		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch, hasFlags: len(endpoint.Flags) != 0,
 		mount: func(active *Service) error {
 			if workers != nil {
 				active.workers = append(active.workers, workers)
 			}
-			return active.route(endpoint.Route, handler)
+			if err := active.route(endpoint.Route, handler); err != nil {
+				return err
+			}
+			if endpoint.Tracked != nil {
+				return active.route(endpoint.Tracked.Route, func(writer http.ResponseWriter, request *http.Request) {
+					trackedStatus(runtime, endpoint.Name, endpoint.Tenant, writer, request)
+				})
+			}
+			return nil
 		},
-	}, endpoint.Route)
+	}, routes...)
 }
 
 func (endpoint Endpoint[I, R, O]) check() error {
@@ -169,8 +190,10 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
 		return errors.New("to change a resource with Apply or Claim, feature.json needs a document or row resource")
-	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent):
-		return errors.New("a Process endpoint needs a capacity, and no resource or idempotency")
+	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent && endpoint.Tracked == nil):
+		return errors.New("a Process endpoint needs a capacity, and idempotency requires tracked work")
+	case endpoint.Tracked != nil && (endpoint.Process == nil || endpoint.Tracked.Route == "" || endpoint.Tracked.Attempts < 1 || endpoint.Tracked.Timeout <= 0 || endpoint.Tracked.Retain <= 0):
+		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
 	case endpoint.list != nil && (endpoint.Resource != nil || endpoint.Idempotent || endpoint.Optional != nil):
 		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:
@@ -284,6 +307,15 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		}
 		Reply(writer, http.StatusAccepted, map[string]bool{"accepted": true})
 		return http.StatusAccepted
+	}
+	if endpoint.Tracked != nil {
+		status, body, location, acceptError := runtime.acceptTracked(ctx, endpoint, identity, replayKey, input, request)
+		if acceptError != nil {
+			return Fail(writer, endpoint.stale(acceptError))
+		}
+		writer.Header().Set("Location", location)
+		Reply(writer, status, body)
+		return status
 	}
 	var list readList[I, O]
 	if endpoint.list != nil {

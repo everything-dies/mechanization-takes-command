@@ -39,9 +39,22 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age"} {
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
+		}
+	}
+}
+
+func TestStatusEnvelopeIsDocumented(test *testing.T) {
+	raw, err := os.ReadFile(filepath.Clean("../../REFERENCE.md"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	reference := string(raw)
+	for _, entry := range []string{"| `Status` |", "| `StatusError` |", "func WriteStatus(writer http.ResponseWriter, status Status)"} {
+		if !strings.Contains(reference, entry) {
+			test.Errorf("REFERENCE.md lacks %q", entry)
 		}
 	}
 }
@@ -55,6 +68,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "apply", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "claim", Resource: &Resource{Table: "t", Param: "id"}},
 	{Kind: "http", Work: "process"},
+	{Kind: "http", Work: "process", Idempotent: true, Tracked: &Tracked{Route: "GET /cities/{city}/work/{operation}", Attempts: 3, Timeout: "10m", Retain: "720h"}},
 	{Kind: "http", Work: "ask"},
 	{Kind: "http", Work: "list", List: &List{Row: "facilities"}},
 	{Kind: "http", Work: "steps", Request: &RequestSettings{Format: "multipart", MaxBytes: 1024}},
@@ -139,6 +153,11 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `source.row` |", "field source.row"},
 		{"| `pageSize` |", "field pageSize"},
 		{"| `age` |", "field age"},
+		{"| `tracked` |", "field tracked"},
+		{"| `tracked.route` |", "field tracked.route"},
+		{"| `tracked.attempts` |", "field tracked.attempts"},
+		{"| `tracked.timeout` |", "field tracked.timeout"},
+		{"| `tracked.retain` |", "field tracked.retain"},
 		{"| `Item` |", "type Item"},
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},

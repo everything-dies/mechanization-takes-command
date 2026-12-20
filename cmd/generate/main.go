@@ -94,6 +94,7 @@ type Feature struct {
 	Optional         bool              `json:"optional"`
 	Allowance        *Allowance        `json:"allowance"`
 	Capacity         *Capacity         `json:"capacity"`
+	Tracked          *Tracked          `json:"tracked"`
 	Calls            map[string]Policy `json:"calls"`
 	Deadline         string            `json:"deadline"`
 	Steps            []SagaStep        `json:"steps"`
@@ -135,6 +136,13 @@ type Allowance struct {
 type Capacity struct {
 	Waiting int `json:"waiting"`
 	Workers int `json:"workers"`
+}
+
+type Tracked struct {
+	Route    string `json:"route"`
+	Attempts int    `json:"attempts"`
+	Timeout  string `json:"timeout"`
+	Retain   string `json:"retain"`
 }
 
 type RequestSettings struct {
@@ -228,6 +236,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 				add("field %q does not apply to kind %q", field, feature.Kind)
 			}
 		case field == "capacity" && feature.Work != "process":
+			add("field %q only applies to work %q", field, "process")
+		case field == "tracked" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
 		case field == "list" && feature.Work != "list":
 			add("field %q only applies to work %q", field, "list")
@@ -444,8 +454,35 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 		if feature.Work == "process" && (feature.Capacity == nil || feature.Capacity.Waiting < 1 || feature.Capacity.Workers < 1) {
 			add("work \"process\" needs \"capacity\": {\"waiting\": n, \"workers\": n}")
 		}
-		if feature.Work == "process" && (feature.Resource != nil || feature.Idempotent || feature.Optional) {
-			add("work \"process\" takes no resource, idempotent or optional")
+		if feature.Work == "process" && (feature.Resource != nil || feature.Optional || feature.Idempotent && feature.Tracked == nil) {
+			add("work \"process\" takes no resource or optional; idempotency requires tracked work")
+		}
+		if feature.Tracked != nil {
+			tracked := feature.Tracked
+			deadline, timeoutError := time.ParseDuration(tracked.Timeout)
+			retention, retentionError := time.ParseDuration(tracked.Retain)
+			if tracked.Attempts < 1 || timeoutError != nil || deadline <= 0 || retentionError != nil || retention <= 0 {
+				add("tracked attempts, timeout and retain must be positive")
+			}
+			if !strings.HasPrefix(tracked.Route, "GET ") || !routePattern.MatchString(tracked.Route) ||
+				!slices.Contains(paramPattern.FindAllString(tracked.Route, -1), "{operation}") {
+				add("tracked.route must be a GET route containing {operation}")
+			}
+			if feature.Status != 0 && feature.Status != 202 {
+				add("tracked process success status must be 202")
+			}
+			if feature.Tenant != nil && feature.Tenant.From == "path" &&
+				!slices.Contains(paramPattern.FindAllString(tracked.Route, -1), "{"+feature.Tenant.Param+"}") {
+				add("tracked.route must use the same city path parameter as the submit route")
+			}
+			for _, param := range paramPattern.FindAllString(tracked.Route, -1) {
+				if param != "{operation}" && !slices.Contains(paramPattern.FindAllString(feature.Route, -1), param) {
+					add("tracked.route parameter %s must also appear in the submit route", param)
+				}
+			}
+			if strings.Count(tracked.Route, "{operation}") != 1 {
+				add("tracked.route must contain {operation} once")
+			}
 		}
 		if feature.Work == "ask" && (feature.Resource != nil || feature.Idempotent || feature.Optional || feature.Isolation != "") {
 			add("work \"ask\" takes no resource, idempotent, optional or isolation")
@@ -787,8 +824,13 @@ func generate(featuresDir string, serviceDir string) error {
 		}
 		generatedNames[generatedName] = path
 		dir := filepath.Dir(path)
-		if other := routes[feature.Route]; feature.Route != "" && other != "" {
+		if other := routeOwner(routes, feature.Route, feature.name); other != "" {
 			failures = append(failures, fmt.Sprintf("%s: %s already answers %s", path, other, feature.Route))
+		}
+		if feature.Tracked != nil {
+			if other := routeOwner(routes, feature.Tracked.Route, feature.name); other != "" {
+				failures = append(failures, fmt.Sprintf("%s: tracked status route %s conflicts with %s", path, feature.Tracked.Route, other))
+			}
 		}
 		if other := topics[feature.Topic]; feature.Topic != "" && other != "" {
 			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, feature.Topic))
@@ -828,6 +870,39 @@ func generate(featuresDir string, serviceDir string) error {
 		return fmt.Errorf("%w:\n%s", errorsInFiles, strings.Join(failures, "\n"))
 	}
 	return writeService(serviceDir, modulePath, root, mounted)
+}
+
+func routeOwner(routes map[string]string, route string, owner string) string {
+	if route == "" {
+		return ""
+	}
+	key := routeKey(route)
+	previous := routes[key]
+	if previous == "" {
+		routes[key] = owner
+	}
+	return previous
+}
+
+func routeKey(route string) string {
+	method, path, _ := strings.Cut(route, " ")
+	return method + " " + paramPattern.ReplaceAllString(path, "{}")
+}
+
+func checkRouteCollisions(features []*Feature) []string {
+	routes := map[string]string{}
+	var problems []string
+	for _, feature := range features {
+		if owner := routeOwner(routes, feature.Route, feature.name); owner != "" {
+			problems = append(problems, fmt.Sprintf("%s already answers %s", owner, feature.Route))
+		}
+		if feature.Tracked != nil {
+			if owner := routeOwner(routes, feature.Tracked.Route, feature.name); owner != "" {
+				problems = append(problems, fmt.Sprintf("tracked status route %s conflicts with %s", feature.Tracked.Route, owner))
+			}
+		}
+	}
+	return problems
 }
 
 type mount struct {
@@ -1112,6 +1187,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		if capacity := feature.Capacity; capacity != nil {
 			text += fmt.Sprintf("Capacity: &factory.Capacity{Waiting: %d, Workers: %d},\n", capacity.Waiting, capacity.Workers)
+		}
+		if tracked := feature.Tracked; tracked != nil {
+			text += fmt.Sprintf("Tracked: &factory.TrackedSettings{Route: %q, Attempts: %d, Timeout: %s, Retain: %s},\n",
+				tracked.Route, tracked.Attempts, duration(tracked.Timeout), duration(tracked.Retain))
 		}
 		if feature.readOnly() {
 			text += "ReadOnly: true,\n"

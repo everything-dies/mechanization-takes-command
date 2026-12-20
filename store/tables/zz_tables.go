@@ -48,6 +48,12 @@ type Tariff = sqlc.Tariff
 // Tenant is the generated database row model.
 type Tenant = sqlc.Tenant
 
+// TrackedCapacitySlot is the generated database row model.
+type TrackedCapacitySlot = sqlc.TrackedCapacitySlot
+
+// TrackedOperation is the generated database row model.
+type TrackedOperation = sqlc.TrackedOperation
+
 // Zone is the generated database row model.
 type Zone = sqlc.Zone
 
@@ -255,6 +261,83 @@ var Tariffs = store.NewTable[Tariff](relational.Key(), "tariffs", true, tariffsC
 	DailyCap:       store.NewColumn[pgtype.Int8, Tariff](relational.Key(), "daily_cap"),
 	UpdatedAt:      store.NewColumn[pgtype.Timestamptz, Tariff](relational.Key(), "updated_at"),
 	EventSurcharge: store.NewColumn[int64, Tariff](relational.Key(), "event_surcharge"),
+})
+
+type trackedCapacitySlotsColumns struct {
+	// ID filters and sorts by id.
+	ID store.Text[TrackedCapacitySlot]
+	// Version filters and sorts by version.
+	Version store.Column[int64, TrackedCapacitySlot]
+	// Region filters and sorts by region.
+	Region store.Text[TrackedCapacitySlot]
+	// Feature filters and sorts by feature.
+	Feature store.Text[TrackedCapacitySlot]
+	// Waiting filters and sorts by waiting.
+	Waiting store.Column[int32, TrackedCapacitySlot]
+}
+
+// TrackedCapacitySlots is the typed handle for the tracked_capacity_slots table.
+var TrackedCapacitySlots = store.NewTable[TrackedCapacitySlot](relational.Key(), "tracked_capacity_slots", false, trackedCapacitySlotsColumns{
+	ID:      store.Text[TrackedCapacitySlot]{Column: store.NewColumn[string, TrackedCapacitySlot](relational.Key(), "id")},
+	Version: store.NewColumn[int64, TrackedCapacitySlot](relational.Key(), "version"),
+	Region:  store.Text[TrackedCapacitySlot]{Column: store.NewColumn[string, TrackedCapacitySlot](relational.Key(), "region")},
+	Feature: store.Text[TrackedCapacitySlot]{Column: store.NewColumn[string, TrackedCapacitySlot](relational.Key(), "feature")},
+	Waiting: store.NewColumn[int32, TrackedCapacitySlot](relational.Key(), "waiting"),
+})
+
+type trackedOperationsColumns struct {
+	// Tenant filters and sorts by tenant.
+	Tenant store.Text[TrackedOperation]
+	// ID filters and sorts by id.
+	ID store.Text[TrackedOperation]
+	// Version filters and sorts by version.
+	Version store.Column[int64, TrackedOperation]
+	// Feature filters and sorts by feature.
+	Feature store.Text[TrackedOperation]
+	// Region filters and sorts by region.
+	Region store.Text[TrackedOperation]
+	// Principal filters and sorts by principal.
+	Principal store.Text[TrackedOperation]
+	// TraceID filters and sorts by trace_id.
+	TraceID store.Text[TrackedOperation]
+	// Input filters and sorts by input.
+	Input store.Column[[]byte, TrackedOperation]
+	// JobID filters and sorts by job_id.
+	JobID store.Column[int64, TrackedOperation]
+	// JobQueue filters and sorts by job_queue.
+	JobQueue store.Text[TrackedOperation]
+	// State filters and sorts by state.
+	State store.Text[TrackedOperation]
+	// Attempts filters and sorts by attempts.
+	Attempts store.Column[int32, TrackedOperation]
+	// AcceptedAt filters and sorts by accepted_at.
+	AcceptedAt store.Column[pgtype.Timestamptz, TrackedOperation]
+	// StartedAt filters and sorts by started_at.
+	StartedAt store.Column[pgtype.Timestamptz, TrackedOperation]
+	// FinishedAt filters and sorts by finished_at.
+	FinishedAt store.Column[pgtype.Timestamptz, TrackedOperation]
+	// FailureCode filters and sorts by failure_code.
+	FailureCode store.Column[pgtype.Text, TrackedOperation]
+}
+
+// TrackedOperations is the typed handle for the tracked_operations table.
+var TrackedOperations = store.NewTable[TrackedOperation](relational.Key(), "tracked_operations", true, trackedOperationsColumns{
+	Tenant:      store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "tenant")},
+	ID:          store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "id")},
+	Version:     store.NewColumn[int64, TrackedOperation](relational.Key(), "version"),
+	Feature:     store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "feature")},
+	Region:      store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "region")},
+	Principal:   store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "principal")},
+	TraceID:     store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "trace_id")},
+	Input:       store.NewColumn[[]byte, TrackedOperation](relational.Key(), "input"),
+	JobID:       store.NewColumn[int64, TrackedOperation](relational.Key(), "job_id"),
+	JobQueue:    store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "job_queue")},
+	State:       store.Text[TrackedOperation]{Column: store.NewColumn[string, TrackedOperation](relational.Key(), "state")},
+	Attempts:    store.NewColumn[int32, TrackedOperation](relational.Key(), "attempts"),
+	AcceptedAt:  store.NewColumn[pgtype.Timestamptz, TrackedOperation](relational.Key(), "accepted_at"),
+	StartedAt:   store.NewColumn[pgtype.Timestamptz, TrackedOperation](relational.Key(), "started_at"),
+	FinishedAt:  store.NewColumn[pgtype.Timestamptz, TrackedOperation](relational.Key(), "finished_at"),
+	FailureCode: store.NewColumn[pgtype.Text, TrackedOperation](relational.Key(), "failure_code"),
 })
 
 type zoneCountsColumns struct {

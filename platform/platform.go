@@ -75,6 +75,11 @@ func WriteJSON(writer http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(writer).Encode(body)
 }
 
+// WriteStatus writes the safe public status envelope for tracked work.
+func WriteStatus(writer http.ResponseWriter, status Status) {
+	WriteJSON(writer, http.StatusOK, status)
+}
+
 // WriteError writes {"error": message}.
 func WriteError(writer http.ResponseWriter, status int, message string) {
 	WriteJSON(writer, status, map[string]string{"error": message})

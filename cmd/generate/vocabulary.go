@@ -257,8 +257,12 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 		list = append(list, contract{name: "Claim", params: []param{ctxParam, envParam, resourceParam, inputParam}, results: []string{"Resource", "Output", "error"}, required: true,
 			doc: "Claim takes what one request may take from the shared resource, and returns the resource after it, and the answer. The build holds the resource's lock, so two requests never take the same thing.", stub: "return resource, Output{}, errors.New(\"not decided yet\")"})
 	case "process":
+		doc := "Process does one accepted item of work in the background, in one transaction. The build answers 202 when it accepts the item, and 503 when the buffer is full."
+		if feature.Tracked != nil {
+			doc = "Process does one durably accepted item of work in the background. Tracked admission commits its River job, capacity and idempotency record before the build answers 202."
+		}
 		list = append(list, contract{name: "Process", params: []param{ctxParam, envParam, inputParam}, results: []string{"error"}, required: true,
-			doc: "Process does one accepted item of work, in the background, in one transaction. The build answers 202 when it accepts the item, and 503 when the buffer is full.", stub: undecided})
+			doc: doc, stub: undecided})
 	case "ask":
 		list = append(list, contract{name: "Ask", params: []param{ctxParam, servicesParam, inputParam}, results: []string{"Output", "error"}, required: true,
 			doc: "Ask forwards the request to an outside service without opening a transaction.", stub: "return Output{}, errors.New(\"not decided yet\")"})
@@ -276,7 +280,7 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "tenant", "permission", "shared", "environments", "regionSwitch"},
 	"consumer":   {"kind", "topic", "flags", "attempts", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue"},
 	"projection": {"kind", "topic", "attempts", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue"},

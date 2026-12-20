@@ -1,0 +1,103 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+)
+
+type trackedAcceptanceInput struct {
+	Revision string `json:"revision"`
+}
+
+func TestConcurrentTrackedAcceptance(test *testing.T) {
+	pool := storetest.New(test)
+	deps := platform.Dependencies{
+		Deployment: platform.Deployment{Region: "eu-central"}, Store: postgres.New(pool),
+		Jobs: postgres.NewJobs(nil), Operations: postgres.Operations{},
+	}
+	runtime := New(deps)
+	endpoint := Endpoint[trackedAcceptanceInput, struct{}, struct{}]{
+		Name: "tracked-test", Idempotent: true, Capacity: &Capacity{Waiting: 1, Workers: 1},
+		Tracked: &TrackedSettings{Route: "GET /cities/{city}/work/{operation}", Attempts: 2, Timeout: 1, Retain: 1},
+		Same:    func(input trackedAcceptanceInput) any { return input },
+	}
+	caller := platform.Identity{UserID: "ana", Tenant: "lisbon"}
+	request := httptest.NewRequestWithContext(test.Context(), "POST", "/cities/lisbon/work", nil)
+	request.SetPathValue("city", "lisbon")
+	base := (featureScope{}).context(platform.WithTrace(test.Context(), "tracked-acceptance"))
+	accept := func(ctx context.Context, key string, input trackedAcceptanceInput) (int, json.RawMessage, string, error) {
+		return runtime.acceptTracked(ctx, endpoint, caller, key, input, request)
+	}
+	prepare := func(key string, identity platform.Identity) context.Context {
+		ctx, err := runtime.prepareReplay(base, identity, featureScope{}, idempotencyTable, endpoint.Name, key)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return ctx
+	}
+
+	const key = "rollback-1"
+	ctx := prepare(key, caller)
+	var wait sync.WaitGroup
+	results := make([]json.RawMessage, 2)
+	errorsSeen := make([]error, 2)
+	for index := range results {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			status, body, location, err := accept(ctx, key, trackedAcceptanceInput{Revision: "rev-1"})
+			if err == nil && (status != 202 || location != "/cities/lisbon/work/"+operationID(body)) {
+				err = errors.New("tracked response did not preserve the 202 and status location")
+			}
+			results[index], errorsSeen[index] = body, err
+		}(index)
+	}
+	wait.Wait()
+	for index, err := range errorsSeen {
+		if err != nil {
+			test.Fatalf("concurrent acceptance %d: %v", index, err)
+		}
+	}
+	if string(results[0]) != string(results[1]) {
+		test.Fatalf("repeated acceptance bodies differ: %s vs %s", results[0], results[1])
+	}
+
+	changed := prepare(key, caller)
+	_, _, _, changedError := accept(changed, key, trackedAcceptanceInput{Revision: "rev-2"})
+	if status, _ := Answer(changedError); status != 422 {
+		test.Fatalf("changed request with same key status = %d, want 422", status)
+	}
+	otherPrincipal := caller
+	otherPrincipal.UserID = "bruno"
+	if _, err := runtime.prepareReplay(base, otherPrincipal, featureScope{}, idempotencyTable, endpoint.Name, key); err == nil {
+		test.Fatal("another principal could read the accepted operation id")
+	}
+
+	second := prepare("rollback-2", caller)
+	if _, _, _, err := accept(second, "rollback-2", trackedAcceptanceInput{Revision: "rev-3"}); !errors.Is(err, platform.ErrUnavailable) {
+		test.Fatalf("full tracked capacity = %v, want unavailable", err)
+	}
+	var jobs int
+	if err := pool.QueryRow(test.Context(), "SELECT count(*) FROM public.river_job WHERE queue = 'tracked-test'").Scan(&jobs); err != nil {
+		test.Fatal(err)
+	}
+	if jobs != 1 {
+		test.Fatalf("refused tracked acceptance left %d durable jobs", jobs)
+	}
+}
+
+func operationID(body []byte) string {
+	var response struct {
+		ID string `json:"operation"`
+	}
+	_ = json.Unmarshal(body, &response)
+	return response.ID
+}

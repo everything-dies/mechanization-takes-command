@@ -46,6 +46,15 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 	}
 }
 
+func TestPublishDeclarationIsDocumented(test *testing.T) {
+	reference := readFixture(test, filepath.Join("..", "..", "REFERENCE.md"))
+	for _, phrase := range []string{internalPublishExample, "only the events named", "whose names are unclaimed"} {
+		if !strings.Contains(string(reference), phrase) {
+			test.Errorf("REFERENCE.md lacks publish entry %q", phrase)
+		}
+	}
+}
+
 func TestStatusEnvelopeIsDocumented(test *testing.T) {
 	raw, err := os.ReadFile(filepath.Clean("../../REFERENCE.md"))
 	if err != nil {

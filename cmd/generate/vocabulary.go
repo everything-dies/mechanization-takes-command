@@ -103,6 +103,9 @@ const undecided = `return errors.New("not decided yet")`
 
 const regionSignature = "func (env Env) Region() string"
 
+// An event entry with a null sink list declares internal publication.
+const internalPublishExample = `"publish": {"price-pilot.changed": null}`
+
 const publishSignature = "func (env Env) Publish(topic string, body any) error"
 
 const replaySignature = "func (env Env) Replay(deliveryIDs []string) error"

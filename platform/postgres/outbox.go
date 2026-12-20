@@ -142,7 +142,7 @@ func (transaction *transaction) LoadDelivery(ctx context.Context, job platform.J
 }
 
 func (transaction *transaction) FinishDelivery(ctx context.Context, job platform.JobRef, id string, attempt int, code string) error {
-	// Completion of a successful send uses this same snapshot to detect a concurrent job update.
+	// The caller uses repeatable read so a River job write detects a superseded attempt.
 	var jobs Jobs
 	jobState, err := jobs.State(ctx, transaction, job)
 	if err != nil {
@@ -153,6 +153,14 @@ func (transaction *transaction) FinishDelivery(ctx context.Context, job platform
 	}
 	state := "sent"
 	if code != "" {
+		// Fence the failure with a River write while leaving cancellation and discard to the worker.
+		client, clientError := transactionalJobs()
+		if clientError != nil {
+			return clientError
+		}
+		if _, updateError := client.JobUpdateTx(ctx, transaction.native, job.ID, nil); updateError != nil {
+			return mapError(updateError)
+		}
 		state = "failed"
 	}
 	result, err := transaction.native.Exec(ctx, `

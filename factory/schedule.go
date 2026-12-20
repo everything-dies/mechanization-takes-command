@@ -129,7 +129,7 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 			if task.Task == "ensure" {
 				err = task.Ensure(invocation, services, tick)
 			} else {
-				err = runtime.transaction((featureScope{regional: task.Scope == "region", shared: task.Shared}).context(invocation), tenant, func(tx *traced) error {
+				err = runtime.transaction((featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}).context(invocation), tenant, func(tx *traced) error {
 					env := Env{Tx: tx, Services: services, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
 					return task.Run(invocation, env, tick)
 				})

@@ -31,6 +31,7 @@ type Runtime struct {
 	Deps              platform.Dependencies
 	Services          Services
 	outboxRoutes      map[string][]string
+	featureEvents     map[string][]string
 	outboxAttempts    map[string]int
 	mutex             sync.Mutex
 	breakers          map[string]*Breaker
@@ -76,7 +77,7 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	attempt := func() error {
 		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
 			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx,
-				tenant: tenant, shared: scope.shared, runtime: runtime}
+				tenant: tenant, shared: scope.shared, feature: scope.name, runtime: runtime}
 			err := work(tx)
 			if err == nil {
 				if lease, ok := ctx.Value(scheduleLeaseKey{}).(platform.Lease); ok {

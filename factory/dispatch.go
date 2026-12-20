@@ -125,7 +125,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 	trace := platform.WithTrace(ctx, NewID())
 	invocation, cancel := context.WithTimeout(trace, task.Deadline)
 	defer cancel()
-	invocation = (featureScope{regional: task.Scope == "region", shared: task.Shared}).context(invocation)
+	invocation = (featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}).context(invocation)
 	env := Env{Caller: platform.Identity{Tenant: tick.Tenant}, Flags: worker.runtime.flags(invocation, tick.Tenant, task.Flags),
 		Services: scheduleServices(worker.runtime, task)}
 	var err error

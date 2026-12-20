@@ -244,7 +244,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	scope := featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
+	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
 		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan,
 		isolation: endpoint.Isolation, retries: endpoint.Retries}
 	ctx = scope.context(ctx)
@@ -602,7 +602,7 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	ctx = (featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
+	ctx = (featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
 		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
 	})
@@ -742,7 +742,7 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if err != nil {
 		return err
 	}
-	runner.scope = featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}
+	runner.scope = featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared}
 	var limiter *Limiter
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
@@ -858,6 +858,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	services := runtime.Services.WithPolicies(subscriber.Policies)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	handler := runtime.Handler(Consumer{
+		name:     subscriber.Name,
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,
 		Tenant:   messageTenant(subscriber.Tenant),

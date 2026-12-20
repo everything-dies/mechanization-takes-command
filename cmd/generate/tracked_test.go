@@ -43,3 +43,34 @@ func TestTrackedProcessVocabulary(test *testing.T) {
 		test.Fatalf("duplicate status route was not reported: %v", problems)
 	}
 }
+
+func TestTrackedProcessRejectsRequestBindings(test *testing.T) {
+	const submit = `{"route":"POST /cities/{city}/tariff-rollbacks/{revision}","work":"process","permission":"write","tenant":{"from":"path","param":"city"},"capacity":{"waiting":2,"workers":1}`
+	const tracked = `,"tracked":{"route":"GET /cities/{city}/tariff-rollbacks/{operation}","attempts":3,"timeout":"1m","retain":"1h"}`
+	const process = head + `
+func Validate(input Input) error { return nil }
+func Authorize(caller platform.Identity, input Input) error { return nil }
+func Process(ctx context.Context, env factory.Env, input Input) error { return nil }
+`
+	for _, scenario := range []struct {
+		name, field, tracking string
+		rejected              bool
+	}{
+		{"path", "Revision string `json:\"-\" path:\"revision\"`", tracked, true},
+		{"query", "Revision string `json:\"-\" query:\"revision\"`", tracked, true},
+		{"body", "Revision string `json:\"revision\"`", tracked, false},
+		{"untracked path", "Revision string `json:\"-\" path:\"revision\"`", "", false},
+		{"untracked query", "Revision string `json:\"-\" query:\"revision\"`", "", false},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "rollback-city-tariffs", submit+scenario.tracking+"}", process+"type Input struct { "+scenario.field+" }\n")
+			err := run(test, root)
+			if scenario.rejected {
+				expect(test, err, "Input.Revision: tracked processes cannot bind path or query fields")
+			} else if err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}

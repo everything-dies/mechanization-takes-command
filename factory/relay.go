@@ -93,6 +93,7 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 				return err
 			}
 			if code != "" {
+				// River finalizes refusals and exhausted attempts from the worker result.
 				return nil
 			}
 			return runtime.Deps.Jobs.Complete(persist, tx, job)

@@ -14,6 +14,7 @@ import (
 
 // Consumer says how the build consumes one topic. Identify, Handle and Poison are the feature's contracts.
 type Consumer struct {
+	name     string
 	Topic    string
 	Attempts int // deliveries before a message goes to the dead letter queue
 	Identify func(platform.Message) string
@@ -39,7 +40,7 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 			message.TraceID = NewID()
 		}
 		ctx = platform.WithTrace(ctx, message.TraceID)
-		outcome, err := runtime.consume((featureScope{shared: consumer.Shared}).context(ctx), consumer, &message)
+		outcome, err := runtime.consume((featureScope{name: consumer.name, shared: consumer.Shared}).context(ctx), consumer, &message)
 		runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, 0, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
 		return err
 	}

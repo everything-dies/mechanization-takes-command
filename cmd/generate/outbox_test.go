@@ -65,3 +65,20 @@ func TestOutboxDeclarations(test *testing.T) {
 		})
 	}
 }
+
+func TestPublishInternalEventWiring(test *testing.T) {
+	root := test.TempDir()
+	feature(test, root, "expire-price-pilots", `{"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m","publish":{"price-pilot.changed":null}}`, "")
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	source := readFixture(test, filepath.Join(root, "features", "expire-price-pilots", "zz_generated.go"))
+	for _, want := range []string{
+		`service.FeatureEvents["expire-price-pilots"] = []string{"price-pilot.changed"}`,
+		`service.OutboxRoutes["price-pilot.changed"] = nil`,
+	} {
+		if !strings.Contains(string(source), want) {
+			test.Errorf("feature mount lacks %s", want)
+		}
+	}
+}

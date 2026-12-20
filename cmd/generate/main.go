@@ -124,6 +124,7 @@ type Feature struct {
 
 	name           string // the folder
 	replayAttempts int
+	publishCatalog sinkCatalog
 }
 
 // TenantSource declares where a feature gets its tenant scope.
@@ -772,7 +773,7 @@ type bound struct {
 	number string // "", "int" or "int64"
 }
 
-func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool) ([]bound, []string) {
+func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked bool) ([]bound, []string) {
 	var list []bound
 	var problems []string
 	structure, ok := spec.Type.(*ast.StructType)
@@ -780,12 +781,20 @@ func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool) ([]boun
 		return nil, []string{"Input must be a struct"}
 	}
 	for _, field := range structure.Fields.List {
-		if field.Tag == nil || len(field.Names) != 1 {
+		if field.Tag == nil {
 			continue
 		}
 		tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`"))
 		path, query, form := tag.Get("path"), tag.Get("query"), tag.Get("form")
-		if path == "" && query == "" && form == "" {
+		if tracked && (path != "" || query != "") {
+			name := "Input"
+			if len(field.Names) > 0 {
+				name += "." + field.Names[0].Name
+			}
+			problems = append(problems, name+": tracked processes cannot bind path or query fields")
+			continue
+		}
+		if len(field.Names) != 1 || (path == "" && query == "" && form == "") {
 			continue
 		}
 		if form != "" && !formEnabled {
@@ -863,6 +872,7 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, publishError))
 			continue
 		}
+		feature.publishCatalog = catalog
 		if replayError := catalog.checkReplay(feature.Replay); replayError != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, replayError))
 			continue
@@ -1020,7 +1030,7 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 			params[each[1]] = true
 		}
 		var more []string
-		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart")
+		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart", feature.Tracked != nil)
 		problems = append(problems, more...)
 	}
 	if len(problems) > 0 {
@@ -1163,7 +1173,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	var body, settings string
 	if feature.Kind == "schedule" {
 		code := "// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n" +
-			feature.scheduleWiring(present) + "}\n\n" +
+			feature.publishWiring() + feature.scheduleWiring(present) + "}\n\n" +
 			"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 		return header + "package " + pkg + "\n\n" + imports(code) + code
 	}
@@ -1266,7 +1276,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds)+optional("Transient"), optional("Restrict"))
-			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", body)
+			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", feature.publishWiring(), body)
 		}
 		if feature.Resource != nil {
 			text += "Authorize: Authorize,\n"
@@ -1299,7 +1309,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			body = fmt.Sprintf("return factory.Serve(runtime, service, factory.Endpoint[Input, %s, %s]{\n%s})\n", resource, output, text)
 		}
 	}
-	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s}\n\n", body) +
+	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n", feature.publishWiring(), body) +
 		"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 	return header + "package " + pkg + "\n\n" + imports(code) + code
 }

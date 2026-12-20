@@ -22,6 +22,8 @@ type Service struct {
 	Subscriptions map[string]platform.Subscription
 	// OutboxRoutes maps declared events to sink names. Every service includes audit.
 	OutboxRoutes map[string][]string
+	// FeatureEvents holds each feature's closed publish declaration, when present.
+	FeatureEvents map[string][]string
 	// OutboxAttempts holds each sink's attempt limit from the build.
 	OutboxAttempts map[string]int
 	// OutboxWorkers holds each sink's River worker limit from the build.
@@ -72,6 +74,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		mux:            http.NewServeMux(),
 		Subscriptions:  map[string]platform.Subscription{},
 		OutboxRoutes:   map[string][]string{"audit": nil},
+		FeatureEvents:  map[string][]string{},
 		OutboxAttempts: map[string]int{},
 		OutboxWorkers:  map[string]int{},
 	}
@@ -83,6 +86,10 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 	runtime.outboxRoutes = make(map[string][]string, len(service.OutboxRoutes))
 	for topic, sinks := range service.OutboxRoutes {
 		runtime.outboxRoutes[topic] = slices.Clone(sinks)
+	}
+	runtime.featureEvents = make(map[string][]string, len(service.FeatureEvents))
+	for feature, events := range service.FeatureEvents {
+		runtime.featureEvents[feature] = slices.Clone(events)
 	}
 	runtime.outboxAttempts = maps.Clone(service.OutboxAttempts)
 	outboxWorkers := maps.Clone(service.OutboxWorkers)

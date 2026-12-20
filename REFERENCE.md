@@ -216,13 +216,13 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 The outside delivery key combines the event ID and the sink name. It stays the same on retry and replay. HTTP sends it as `Idempotency-Key` and forwards `X-Trace-Id`. Push and broker sends carry the event ID, sink name and trace as metadata, with the delivery key in push metadata and the Kafka record key.
 
-A `publish` object maps lowercase event names to nonempty lists of sink names. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build reserves the `audit` topic and routes it to the catalogue’s `audit` sink.
+A feature with a `publish` object may publish only the events named in that object. Each event maps to a nonempty list of sink names, or to `null` for an internal event, as in `"publish": {"price-pilot.changed": null}`. Event names start with a letter and may contain dot- or hyphen-separated segments, as in `tariff.approved`. Each event is declared once per service and each sink appears at most once per event. The build reserves the `audit` topic and routes it to the catalogue’s `audit` sink.
 
 ```go
 func (env Env) Publish(topic string, body any) error
 ```
 
-`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Topics without a sink mapping keep the event-only behavior.
+`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. A feature that omits `publish` can still emit internal events whose names are unclaimed by other features. Internal events commit without deliveries.
 
 ```go
 func (env Env) Replay(deliveryIDs []string) error
@@ -603,7 +603,7 @@ An idempotent declaration also requires `Same`. Admission commits the operation,
 
 At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
-A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+Tracked process inputs cannot use `path` or `query` binding tags. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
 
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 

@@ -34,6 +34,27 @@ func TestTableGeneratorGolden(test *testing.T) {
 	}
 }
 
+func TestGeneratedTablesHideTrackedRuntimeHandles(test *testing.T) {
+	path := filepath.Join("..", "..", "store", "tables", "zz_tables.go")
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, declaration := range file.Decls {
+		values, ok := declaration.(*ast.GenDecl)
+		if !ok || values.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range values.Specs {
+			for _, name := range spec.(*ast.ValueSpec).Names {
+				if name.Name == "TrackedOperations" || name.Name == "TrackedCapacitySlots" {
+					test.Errorf("generated tables expose runtime handle %s", name)
+				}
+			}
+		}
+	}
+}
+
 func TestTableGeneratorRejectsBrokenSchemas(test *testing.T) {
 	fixtures := []struct {
 		name, diagnostic string

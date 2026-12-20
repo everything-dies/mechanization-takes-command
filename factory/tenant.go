@@ -21,6 +21,7 @@ type TenantSource struct {
 const regionalTenant = platform.RegionalTenant
 
 type featureScope struct {
+	name        string
 	regional    bool
 	everyTenant bool
 	shared      []string

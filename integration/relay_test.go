@@ -14,6 +14,7 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/jackc/pgx/v5"
@@ -135,9 +136,12 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 	for _, scenario := range []struct {
 		name       string
 		afterBegin bool
+		failure    error
 	}{
-		{"accepted_after_snapshot", true},
-		{"refused_before_snapshot", false},
+		{name: "accepted_after_snapshot", afterBegin: true},
+		{name: "refused_before_snapshot", failure: platform.ErrRejected},
+		{name: "refused_after_snapshot", afterBegin: true, failure: platform.ErrRejected},
+		{name: "exhausted_after_snapshot", afterBegin: true, failure: platform.ErrUnavailable},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
@@ -173,7 +177,7 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 						return platform.ErrRejected
 					}
 					if scenario.afterBegin {
-						return nil
+						return scenario.failure
 					}
 					if err := changeAttempt(ctx); err != nil {
 						return err
@@ -367,7 +371,7 @@ func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store 
 	instance, err := factory.Build(platform.Dependencies{
 		Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 			"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
-		}}, Store: store, Jobs: postgres.NewWorkerJobs(pool, config), Sinks: sink,
+		}}, Store: store, Jobs: postgres.NewWorkerJobs(pool, config), Sinks: sink, Logger: &fake.Logger{},
 	}, func(_ *factory.Runtime, service *factory.Service) error {
 		service.OutboxWorkers[relaySinkName] = 2
 		return nil

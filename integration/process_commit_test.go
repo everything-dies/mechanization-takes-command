@@ -424,3 +424,20 @@ func runCrashWorker(test *testing.T, point string) {
 	})
 	<-test.Context().Done()
 }
+
+func TestTrackedBodyCommandSurvivesWorkerRestart(test *testing.T) {
+	ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+	defer cancel()
+	pool := storetest.New(test)
+	store := postgres.New(pool)
+	config := river.Config{TestOnly: true}
+	admission := trackedService(test, ctx, store, admissionJobs{postgres.NewWorkerJobs(pool, config)}, 3, writeRollback)
+	location := submitRollback(test, ctx, admission.HTTP)
+	if err := admission.Stop(ctx); err != nil {
+		test.Fatal(err)
+	}
+	worker := trackedService(test, ctx, store, postgres.NewWorkerJobs(pool, config), 3, writeRollback)
+	waitForRollbackJob(test, ctx, pool, "completed", 1)
+	assertRollbackEffects(test, ctx, pool, location, 1)
+	assertRollbackStatus(test, ctx, worker.HTTP, location, "succeeded", "")
+}

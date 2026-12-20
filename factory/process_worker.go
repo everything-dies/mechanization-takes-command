@@ -37,7 +37,7 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	job platform.JobRef, tenant string, id string, attempt int) error {
 	operations := runtime.Deps.Operations
 	jobs := runtime.Deps.Jobs
-	scope := featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, scan: endpoint.Scan}
+	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, scan: endpoint.Scan}
 	if scope.regional != (tenant == regionalTenant) {
 		return platform.ErrRejected
 	}

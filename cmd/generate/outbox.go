@@ -128,7 +128,7 @@ func (catalog sinkCatalog) addPublish(routes, publish map[string][]string) error
 			return fmt.Errorf("duplicate event %q", event)
 		}
 		sinks := publish[event]
-		if len(sinks) == 0 {
+		if sinks != nil && len(sinks) == 0 {
 			return fmt.Errorf("event %q must name at least one sink", event)
 		}
 		seen := map[string]bool{}
@@ -144,4 +144,25 @@ func (catalog sinkCatalog) addPublish(routes, publish map[string][]string) error
 		routes[event] = sinks
 	}
 	return nil
+}
+
+func (feature *Feature) publishWiring() string {
+	if feature.Publish == nil {
+		return ""
+	}
+	events := slices.Sorted(maps.Keys(feature.Publish))
+	code := fmt.Appendf(nil, "service.FeatureEvents[%q] = %s\n", feature.name, stringList(events, "string"))
+	sinks := map[string]bool{}
+	for _, event := range events {
+		code = fmt.Appendf(code, "service.OutboxRoutes[%q] = %s\n", event, stringList(feature.Publish[event], "string"))
+		for _, sink := range feature.Publish[event] {
+			sinks[sink] = true
+		}
+	}
+	for _, sink := range slices.Sorted(maps.Keys(sinks)) {
+		settings := feature.publishCatalog[sink]
+		code = fmt.Appendf(code, "service.OutboxAttempts[%q] = %d\nservice.%s[%q] = %d\n",
+			sink, settings.Attempts, outboxWorkersField, sink, settings.Workers)
+	}
+	return string(code)
 }

@@ -10,6 +10,12 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	service.FeatureEvents["change-free-hour-rule"] = []string{"free-hour-rule.changed"}
+	service.OutboxRoutes["free-hour-rule.changed"] = []string{"loyalty-rules", "tariff-changes"}
+	service.OutboxAttempts["loyalty-rules"] = 8
+	service.OutboxWorkers["loyalty-rules"] = 2
+	service.OutboxAttempts["tariff-changes"] = 8
+	service.OutboxWorkers["tariff-changes"] = 2
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
 		Name:          "change-free-hour-rule",
 		Route:         "PUT /cities/{city}/free-hour-rules/{id}",

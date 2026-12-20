@@ -191,7 +191,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 				}
 			}
 			// Framework tables are available only through their adapters.
-			if name == "documents" || name == "outbox_messages" || name == "outbox_deliveries" || name == "replace_guards" {
+			if name == "documents" || name == "outbox_messages" || name == "outbox_deliveries" || name == "replace_guards" || name == "tracked_operations" || name == "tracked_capacity_slots" {
 				continue
 			}
 			if err := checkTable(table, schema[name], tenant); err != nil {

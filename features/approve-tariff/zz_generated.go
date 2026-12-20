@@ -11,6 +11,10 @@ import (
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	service.FeatureEvents["approve-tariff"] = []string{"tariff.approved"}
+	service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
+	service.OutboxAttempts["tariff-changes"] = 8
+	service.OutboxWorkers["tariff-changes"] = 2
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
 		Name:          "approve-tariff",
 		Route:         "POST /tariff-approvals/{id}",

@@ -69,6 +69,7 @@ type traced struct {
 	ctx             context.Context
 	tenant          string
 	shared          []string
+	feature         string
 	runtime         *Runtime
 	publishMutex    sync.Mutex
 	firstStageError error
@@ -186,10 +187,16 @@ func (tx *traced) publish(topic string, message platform.Message, err error) err
 }
 
 func (tx *traced) stageEvent(message platform.Message) error {
+	sinks, routed := tx.runtime.outboxRoutes[message.Topic]
+	if message.Topic != auditTopic {
+		events, closed := tx.runtime.featureEvents[tx.feature]
+		if (closed || routed) && !slices.Contains(events, message.Topic) {
+			return fmt.Errorf("%w: event %q is not declared by this feature", platform.ErrRejected, message.Topic)
+		}
+	}
 	if err := tx.raw.Publish(message.Topic, message); err != nil {
 		return err
 	}
-	sinks := tx.runtime.outboxRoutes[message.Topic]
 	if len(sinks) == 0 {
 		return nil
 	}

@@ -56,6 +56,7 @@ func TestOutboxFanoutIsAtomic(test *testing.T) {
 				Tokens: fake.Tokens{"member": {UserID: "ana", Tenant: "lisbon"}},
 			}
 			service, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+				service.FeatureEvents["approve-day-rate"] = []string{fanoutTopic}
 				service.OutboxRoutes[fanoutTopic] = []string{"tariff-changes", "zone-rebalance"}
 				service.OutboxAttempts["tariff-changes"], service.OutboxAttempts["zone-rebalance"] = 3, 5
 				return factory.Serve(runtime, service, factory.Endpoint[struct{}, struct{}, string]{
@@ -189,4 +190,85 @@ func (tx *failSecondDeliveryTx) InsertDelivery(ctx context.Context, delivery pla
 	}
 	tx.staged++
 	return nil
+}
+
+func TestPublishUsesOriginatingFeatureDeclaration(test *testing.T) {
+	for _, scenario := range []struct {
+		name, topic string
+		closed      bool
+		rejected    bool
+		ignore      bool
+	}{
+		{name: "unknown topic", topic: "tariff.approved-typo", closed: true, rejected: true},
+		{name: "ignored unknown topic", topic: "tariff.approved-typo", closed: true, rejected: true, ignore: true},
+		{name: "foreign topic", topic: fanoutTopic, closed: true, rejected: true, ignore: true},
+		{name: "foreign topic without a declaration", topic: fanoutTopic, rejected: true},
+		{name: "declared internal topic", topic: "tariff.proposal-reviewed", closed: true},
+		{name: "internal topic without a declaration", topic: "tariff.proposal-reviewed"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			ctx := test.Context()
+			pool := storetest.New(test)
+			deps := platform.Dependencies{
+				Deployment: platform.Deployment{Region: "eu-central"}, Store: postgres.New(pool), Logger: &fake.Logger{},
+				Clock: fake.NewClock(), Tokens: fake.Tokens{"member": {UserID: "ana", Tenant: "lisbon"}},
+			}
+			instance, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+				service.FeatureEvents["approve-day-rate"] = []string{fanoutTopic}
+				service.OutboxRoutes[fanoutTopic] = []string{"tariff-changes"}
+				service.OutboxAttempts["tariff-changes"] = 3
+				if scenario.closed {
+					service.FeatureEvents["review-day-rate"] = []string{"tariff.proposal-reviewed"}
+					service.OutboxRoutes["tariff.proposal-reviewed"] = nil
+				}
+				return factory.Serve(runtime, service, factory.Endpoint[struct{}, struct{}, string]{
+					Name: "review-day-rate", Route: "POST /tariff-approvals",
+					Validate:  func(struct{}) error { return nil },
+					Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+					Steps: func(_ context.Context, env factory.Env, _, _ struct{}) (string, error) {
+						if _, err := env.Tx.Put("tariff_approvals", "day-rate", 120, platform.Absent); err != nil {
+							return "", err
+						}
+						if err := env.Publish("tariff.proposal-reviewed", "day-rate"); err != nil {
+							return "", err
+						}
+						if !scenario.rejected {
+							return "reviewed", nil
+						}
+						err := env.Publish(scenario.topic, "day-rate")
+						if !errors.Is(err, platform.ErrRejected) {
+							test.Errorf("Publish(%q) = %v, want rejection", scenario.topic, err)
+						}
+						if scenario.ignore {
+							return "reviewed", nil
+						}
+						return "", err
+					},
+				})
+			})
+			if err != nil {
+				test.Fatal(err)
+			}
+			if err := instance.Start(ctx); err != nil {
+				test.Fatal(err)
+			}
+			defer func() {
+				if err := instance.Stop(ctx); err != nil {
+					test.Error(err)
+				}
+			}()
+			request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/tariff-approvals", nil)
+			request.Header.Set("Authorization", "Bearer member")
+			response := httptest.NewRecorder()
+			instance.HTTP.ServeHTTP(response, request)
+			status, counts := http.StatusOK, [4]int{1, 1, 0, 0}
+			if scenario.rejected {
+				status, counts = http.StatusUnprocessableEntity, [4]int{}
+			}
+			if response.Code != status {
+				test.Errorf("review returned %d, want %d: %s", response.Code, status, response.Body)
+			}
+			checkFanoutCounts(test, ctx, pool, counts)
+		})
+	}
 }

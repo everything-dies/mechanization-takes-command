@@ -33,6 +33,14 @@ type ReadEnv struct {
 // NewID returns a new id for a resource.
 func (Env) NewID() string { return NewID() }
 
+// Region returns the deployment region for this transaction.
+func (env Env) Region() string {
+	if tx, ok := env.Tx.(*traced); ok {
+		return tx.runtime.Deps.Region
+	}
+	return ""
+}
+
 // Publish sends an event when the transaction commits, and never if it rolls back (rule 6). The event carries the
 // trace id and the tenant (rules 4, 21).
 func (env Env) Publish(topic string, body any) error {

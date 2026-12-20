@@ -1,12 +1,14 @@
 package approvetariff_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
 	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 )
 
@@ -95,4 +97,67 @@ func seedProposal(test *testing.T, database platform.Store) {
 		_, err := tx.Put("tariff_approvals", "central", approvetariff.Resource{Officer: "ana"}, platform.Absent)
 		return err
 	})
+}
+
+func TestTariffApprovalRefusesReassignedOfficer(test *testing.T) {
+	pool := storetest.New(test)
+	deps := check.Dependencies(pool)
+	database := postgres.New(pool)
+	seedProposal(test, database)
+	ctx := test.Context()
+	reassigned := false
+	deps.Store = reassignBeforeLock{Store: database, reassign: func() error {
+		err := database.Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
+			if err := tx.Lock("tariff_approvals", "central"); err != nil {
+				return err
+			}
+			_, err := tx.Put("tariff_approvals", "central", approvetariff.Resource{Officer: "bruno"}, 1)
+			return err
+		})
+		reassigned = err == nil
+		return err
+	}}
+	service := check.Start(test, deps, approvetariff.NewService)
+	response := check.Request(ctx, service, http.MethodPost, path, "officer", body, [2]string{"Idempotency-Key", "reassignment"})
+	if !reassigned || response.Code != http.StatusForbidden {
+		test.Fatalf("reassigned = %v, approval = %d %s", reassigned, response.Code, response.Body)
+	}
+	check.Transaction(test, database, "lisbon", func(tx platform.Tx) error {
+		var proposal approvetariff.Resource
+		version, err := tx.Get("tariff_approvals", "central", &proposal)
+		if err == nil && (version != 2 || proposal.Officer != "bruno" || proposal.Hourly != 0) {
+			test.Errorf("proposal after refused approval = %+v, version %d", proposal, version)
+		}
+		return err
+	})
+	for _, topic := range []string{"audit", "tariff.approved"} {
+		if messages := check.Outbox(test, pool, topic); len(messages) != 0 {
+			test.Errorf("refused approval staged %s messages: %+v", topic, messages)
+		}
+	}
+}
+
+type reassignBeforeLock struct {
+	*postgres.Store
+	reassign func() error
+}
+
+func (store reassignBeforeLock) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	return store.Store.Transaction(ctx, options, func(tx platform.Tx) error {
+		return work(reassigningTx{Tx: tx, reassign: store.reassign})
+	})
+}
+
+type reassigningTx struct {
+	platform.Tx
+	reassign func() error
+}
+
+func (tx reassigningTx) Lock(table, key string) error {
+	if table == "tariff_approvals" && key == "central" {
+		if err := tx.reassign(); err != nil {
+			return err
+		}
+	}
+	return tx.Tx.Lock(table, key)
 }

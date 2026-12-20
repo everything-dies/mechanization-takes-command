@@ -28,6 +28,7 @@ import (
 	resendloyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/resend-loyalty-rules"
 	rollbackcitytariffs "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rollback-city-tariffs"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
+	setupcity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/set-up-city"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	zoneofposition "github.com/fernandocamargo/contracts-experiment/service-contracts/features/zone-of-position"
@@ -60,6 +61,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		resendloyaltyrules.Mount,
 		rollbackcitytariffs.Mount,
 		seedtarifftemplates.Mount,
+		setupcity.Mount,
 		showpilothistory.Mount,
 		showtariff.Mount,
 		zoneofposition.Mount,

@@ -225,6 +225,9 @@ func missingReferenceEntries(reference string) []string {
 		}
 	}
 	var missing []string
+	if !signatures[regionSignature] {
+		missing = append(missing, "signature "+regionSignature)
+	}
 	if !signatures[publishSignature] {
 		missing = append(missing, "signature "+publishSignature)
 	}

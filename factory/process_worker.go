@@ -37,7 +37,14 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	job platform.JobRef, tenant string, id string, attempt int) error {
 	operations := runtime.Deps.Operations
 	jobs := runtime.Deps.Jobs
-	ctx = (featureScope{shared: endpoint.Shared, scan: endpoint.Scan}).context(ctx)
+	scope := featureScope{regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, scan: endpoint.Scan}
+	if scope.regional != (tenant == regionalTenant) {
+		return platform.ErrRejected
+	}
+	if scope.regional {
+		tenant = ""
+	}
+	ctx = scope.context(ctx)
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		operation, err := operations.Lock(ctx, tx, endpoint.Name, id)
 		if err != nil {
@@ -70,7 +77,8 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	}
 
 	// A changed River row must invalidate the snapshot used to complete this attempt.
-	business := (featureScope{shared: endpoint.Shared, scan: endpoint.Scan, isolation: platform.RepeatableRead}).context(ctx)
+	scope.isolation = platform.RepeatableRead
+	business := scope.context(ctx)
 	var failure error
 	err = runtime.transaction(business, tenant, func(tx *traced) error {
 		operation, lockError := operations.Lock(business, tx, endpoint.Name, id)
@@ -119,7 +127,7 @@ func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *R
 	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || json.Unmarshal(stored.Input, &input) != nil {
 		return ErrMalformed
 	}
-	caller := platform.Identity{Tenant: operation.Tenant}
+	caller := platform.Identity{Tenant: tx.tenant}
 	kind, principal, ok := strings.Cut(operation.Principal, ":")
 	switch {
 	case ok && kind == "user" && principal != "":

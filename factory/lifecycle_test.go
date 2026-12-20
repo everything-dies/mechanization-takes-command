@@ -24,6 +24,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"
+	"github.com/riverqueue/river"
 )
 
 func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
@@ -126,7 +127,7 @@ func (store lifecycleStore) Transaction(ctx context.Context, options platform.Tx
 }
 
 type lifecycleJobs struct {
-	platform.Jobs
+	platform.TrackedJobs
 	start func(context.Context) error
 	stop  func() error
 }
@@ -364,15 +365,20 @@ func TestServiceLifecycle(test *testing.T) {
 				test.Error(err)
 			}
 		})
+		pool := storetest.New(test)
+		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
 		instance, err := service.NewService(platform.Dependencies{
-			Clock: fake.NewClock(), Store: postgres.New(storetest.New(test)), Flags: api.NewClient(),
-			Queue: &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
+			Deployment: platform.Deployment{Region: "eu-central"},
+			Clock:      fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: api.NewClient(),
+			Operations: postgres.Operations{},
+			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
 			Jobs: lifecycleJobs{
-				start: func(context.Context) error { return nil },
+				TrackedJobs: jobs,
+				start:       jobs.Start,
 				stop: func() error {
 					stops.Add(1)
 					<-release.Done()
-					return nil
+					return jobs.Stop(context.WithoutCancel(test.Context()))
 				},
 			}})
 		if err != nil {

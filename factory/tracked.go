@@ -33,6 +33,7 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 	if principal == "user:" {
 		return 0, nil, "", Status{http.StatusUnauthorized, "missing principal"}
 	}
+	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
 	accept := func(tx platform.Tx) (int, any, error) {
 		inputJSON, err := json.Marshal(input)
 		if err != nil {
@@ -51,7 +52,7 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 			return 0, nil, err
 		}
 		operation := platform.Operation{
-			ID: id, Feature: endpoint.Name, Region: runtime.Deps.Region, Tenant: caller.Tenant,
+			ID: id, Feature: endpoint.Name, Region: runtime.Deps.Region, Tenant: scope.storageTenant(caller.Tenant),
 			Principal: principal, TraceID: platform.TraceID(ctx), Input: encoded,
 			Job: job, State: "queued", AcceptedAt: trackedNow(runtime),
 		}
@@ -80,6 +81,9 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 				}
 				if _, reconcileError := runtime.reconcileTracked(ctx, tx, &operation); reconcileError != nil {
 					return reconcileError
+				}
+				if scope.regional && operation.Region != runtime.Deps.Region {
+					return platform.ErrNotFound
 				}
 				if trackedExpired(operation, trackedNow(runtime).Add(-endpoint.Tracked.Retain)) {
 					return platform.ErrNotFound
@@ -135,28 +139,34 @@ func statusLocation(route string, request *http.Request, operation string) strin
 	return strings.Join(segments, "/")
 }
 
-func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, retain time.Duration, writer http.ResponseWriter, request *http.Request) (platform.Identity, int) {
+func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.ResponseWriter, request *http.Request) {
+	regional := endpoint.Tenant.From == "none"
+	permission := "read"
+	var roles []string
+	if regional {
+		permission, roles = "", endpoint.Roles
+	}
 	ctx := Trace(request.Context(), request)
 	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 	var caller platform.Identity
-	if err := runtime.routeCaller(request.WithContext(ctx), nil, tenant, "read", &caller); err != nil {
+	if err := runtime.routeCaller(request.WithContext(ctx), roles, endpoint.Tenant, permission, &caller); err != nil {
 		status := Fail(writer, err)
-		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
-		return caller, status
+		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return
 	}
 	if runtime.Deps.Operations == nil || runtime.Deps.Jobs == nil {
 		status := Fail(writer, platform.ErrUnavailable)
-		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
-		return caller, status
+		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return
 	}
-	operation, err := runtime.lookupTracked(ctx, caller, feature, request.PathValue("operation"))
-	if err == nil && trackedExpired(operation, trackedNow(runtime).Add(-retain)) {
+	operation, err := runtime.lookupTracked(ctx, caller.Tenant, endpoint.Name, request.PathValue("operation"), regional)
+	if err == nil && trackedExpired(operation, trackedNow(runtime).Add(-endpoint.Tracked.Retain)) {
 		err = platform.ErrNotFound
 	}
 	if err != nil {
 		status := Fail(writer, err)
-		runtime.Log(ctx, feature, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
-		return caller, status
+		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
+		return
 	}
 	status := platform.Status{ID: operation.ID, State: operation.State, AcceptedAt: operation.AcceptedAt}
 	if !operation.StartedAt.IsZero() {
@@ -169,8 +179,7 @@ func trackedStatus(runtime *Runtime, feature string, tenant TenantSource, retain
 		status.Error = &platform.StatusError{Code: operation.FailureCode}
 	}
 	platform.WriteStatus(writer, status)
-	runtime.Log(ctx, feature, caller.Tenant, http.StatusOK, map[string]any{"route": request.Pattern, "caller": caller.UserID})
-	return caller, http.StatusOK
+	runtime.Log(ctx, endpoint.Name, caller.Tenant, http.StatusOK, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 }
 
 func trackedExpired(operation platform.Operation, cutoff time.Time) bool {
@@ -178,19 +187,18 @@ func trackedExpired(operation platform.Operation, cutoff time.Time) bool {
 		!operation.FinishedAt.IsZero() && !operation.FinishedAt.After(cutoff)
 }
 
-func (runtime *Runtime) lookupTracked(ctx context.Context, caller platform.Identity, feature string, id string) (platform.Operation, error) {
+func (runtime *Runtime) lookupTracked(ctx context.Context, tenant, feature, id string, regional bool) (platform.Operation, error) {
 	operations := runtime.Deps.Operations
 	var operation platform.Operation
 	var changed bool
-	read := (featureScope{readOnly: true}).context(ctx)
-	principal := trackedPrincipal(caller)
-	err := runtime.transaction(read, caller.Tenant, func(tx *traced) error {
+	read := (featureScope{regional: regional, readOnly: true}).context(ctx)
+	err := runtime.transaction(read, tenant, func(tx *traced) error {
 		var lookupError error
 		operation, lookupError = operations.Lookup(read, tx, feature, id)
 		if lookupError != nil {
 			return lookupError
 		}
-		if operation.Principal != principal {
+		if regional && operation.Region != runtime.Deps.Region {
 			return platform.ErrNotFound
 		}
 		changed, lookupError = runtime.reconcileTracked(read, tx, &operation)
@@ -199,11 +207,15 @@ func (runtime *Runtime) lookupTracked(ctx context.Context, caller platform.Ident
 	if err != nil || !changed {
 		return operation, err
 	}
-	err = runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
+	ctx = (featureScope{regional: regional}).context(ctx)
+	err = runtime.transaction(ctx, tenant, func(tx *traced) error {
 		var lookupError error
 		operation, lookupError = operations.Lock(ctx, tx, feature, id)
 		if lookupError != nil {
 			return lookupError
+		}
+		if regional && operation.Region != runtime.Deps.Region {
+			return platform.ErrNotFound
 		}
 		changed, lookupError = runtime.reconcileTracked(ctx, tx, &operation)
 		if lookupError != nil || !changed {

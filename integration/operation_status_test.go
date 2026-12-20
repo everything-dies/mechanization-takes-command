@@ -141,8 +141,8 @@ func TestOperationStatusVisibility(test *testing.T) {
 			test.Fatalf("other city = %d, %s", response.Code, response.Body)
 		}
 	})
-	test.Run("another principal gets no status", func(test *testing.T) {
-		if response := read(location, "other-user"); response.Code != http.StatusNotFound {
+	test.Run("another principal with read grant gets status", func(test *testing.T) {
+		if response := read(location, "other-user"); response.Code != http.StatusOK {
 			test.Fatalf("other principal = %d, %s", response.Code, response.Body)
 		}
 	})

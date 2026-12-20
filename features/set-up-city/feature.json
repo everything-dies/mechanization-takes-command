@@ -1,0 +1,10 @@
+{
+  "route": "POST /cities",
+  "roles": ["regional-admin"],
+  "tenant": {"from": "none"},
+  "shared": ["tenants"],
+  "work": "process",
+  "capacity": {"waiting": 10, "workers": 1},
+  "tracked": {"route": "GET /regional/cities/operations/{operation}", "attempts": 3, "timeout": "10m", "retain": "720h"},
+  "audit": {"action": "city.created"}
+}

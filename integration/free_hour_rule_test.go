@@ -62,6 +62,7 @@ func TestFreeHourRulePublication(test *testing.T) {
 	deps.Flags = api.NewClient()
 	deps.Logger = sent
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{TestOnly: true})
+	deps.Operations = postgres.Operations{}
 	deps.Sinks = resendSinks{
 		"audit": discard, "zone-rebalance": discard,
 		loyaltySink: relaySink(func(attemptCtx context.Context, _ platform.Outbound, _ platform.Delivery) error {

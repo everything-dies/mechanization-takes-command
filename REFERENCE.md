@@ -74,6 +74,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `change-daily-cap` | `Apply` changes the cap with a version check. |
 | `claim-pilot-capacity` | `Claim` enrolls facilities without overbooking a price pilot. |
 | `import-facilities` | `Process` imports the city's facilities with a per-key rate limit and bounded queue. |
+| `set-up-city` | A tracked regional `Process` creates a city in the deployment region. |
 | `rollback-city-tariffs` | A tracked `Process` restores tariff records from a saved city revision. Enable it with the region switch. |
 | `resend-loyalty-rules` | A tracked `Process` resends original loyalty-rule deliveries in the operator's city. Enable it with the region switch. |
 | `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
@@ -116,8 +117,13 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | `factory.Files` | a bucket-scoped handle made with `factory.NewFiles` for preparation outside a write transaction. It enforces each declared bucket mode and size limit. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.NewID()` | a new id |
+| `env.Region()` | the deployment region of the current transaction. |
 | `env.Publish(topic, body)` | stages an event for delivery after commit. The build adds the id, the trace id and the tenant. An encoding or enqueue error forces a rollback even when the contract ignores the error. |
 | `env.Replay(deliveryIDs)` | stages new deliveries of existing events for the city and sink of a declared resend. |
+
+```go
+func (env Env) Region() string
+```
 
 **`factory.Services`** gives `Optional` and saga steps the runtime clock. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
 
@@ -593,11 +599,11 @@ Tracked work uses durable admission and generates a status route:
 }
 ```
 
-An idempotent declaration also requires `Same`. Admission commits the operation, regional capacity, River job and principal bound accepted answer before returning 202 with `Location`. A matching repeat during retention gets the first answer. Status reads require the initiating principal and the city's current read grant and return only the shared `Status` envelope. Omit `tracked` to keep the existing in process queue behavior.
+An idempotent declaration also requires `Same`. Admission commits the operation, regional capacity, River job and principal bound accepted answer before returning 202 with `Location`. A matching repeat during retention gets the first answer. Any caller with the city's current read grant can read its operation status. Regional status reads require a declared global role on the route and are scoped to the deployment region. Both return only the shared `Status` envelope. Omit `tracked` to keep the existing in process queue behavior.
 
 At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
-A tracked worker restores the city, principal and trace from the acceptance record. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
 
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 

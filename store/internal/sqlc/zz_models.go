@@ -152,6 +152,7 @@ type Tenant struct {
 	Region   string `db:"region"`
 	Name     string `db:"name"`
 	Disabled bool   `db:"disabled"`
+	Version  int64  `db:"version"`
 }
 
 type TrackedCapacitySlot struct {

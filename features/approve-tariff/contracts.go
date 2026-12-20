@@ -55,6 +55,9 @@ func Steps(_ context.Context, env factory.Env, proposal Resource, input Input) (
 	if _, err := env.Tx.Get("tariff_approvals", input.ID, &proposal); err != nil {
 		return Output{}, err
 	}
+	if err := Authorize(env.Caller, proposal, input); err != nil {
+		return Output{}, err
+	}
 	if proposal.Hourly != 0 {
 		return Output{}, factory.Conflict("this tariff has already been approved")
 	}

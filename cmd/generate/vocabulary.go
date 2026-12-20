@@ -101,6 +101,8 @@ var (
 
 const undecided = `return errors.New("not decided yet")`
 
+const regionSignature = "func (env Env) Region() string"
+
 const publishSignature = "func (env Env) Publish(topic string, body any) error"
 
 const replaySignature = "func (env Env) Replay(deliveryIDs []string) error"

@@ -173,7 +173,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 					return err
 				}
 				return active.route(endpoint.Tracked.Route, func(writer http.ResponseWriter, request *http.Request) {
-					trackedStatus(runtime, endpoint.Name, endpoint.Tenant, endpoint.Tracked.Retain, writer, request)
+					endpoint.trackedStatus(runtime, writer, request)
 				})
 			}
 			return nil

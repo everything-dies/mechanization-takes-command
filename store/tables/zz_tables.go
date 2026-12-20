@@ -288,6 +288,28 @@ var Tariffs = store.NewTable[Tariff](relational.Key(), "tariffs", true, tariffsC
 	EventSurcharge: store.NewColumn[int64, Tariff](relational.Key(), "event_surcharge"),
 })
 
+type tenantsColumns struct {
+	// ID filters and sorts by id.
+	ID store.Text[Tenant]
+	// Region filters and sorts by region.
+	Region store.Text[Tenant]
+	// Name filters and sorts by name.
+	Name store.Text[Tenant]
+	// Disabled filters and sorts by disabled.
+	Disabled store.Column[bool, Tenant]
+	// Version filters and sorts by version.
+	Version store.Column[int64, Tenant]
+}
+
+// Tenants is the typed handle for the tenants table.
+var Tenants = store.NewTable[Tenant](relational.Key(), "tenants", false, tenantsColumns{
+	ID:       store.Text[Tenant]{Column: store.NewColumn[string, Tenant](relational.Key(), "id")},
+	Region:   store.Text[Tenant]{Column: store.NewColumn[string, Tenant](relational.Key(), "region")},
+	Name:     store.Text[Tenant]{Column: store.NewColumn[string, Tenant](relational.Key(), "name")},
+	Disabled: store.NewColumn[bool, Tenant](relational.Key(), "disabled"),
+	Version:  store.NewColumn[int64, Tenant](relational.Key(), "version"),
+})
+
 type trackedCapacitySlotsColumns struct {
 	// ID filters and sorts by id.
 	ID store.Text[TrackedCapacitySlot]

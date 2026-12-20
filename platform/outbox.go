@@ -74,3 +74,19 @@ type DeliveryState struct {
 type Deliveries interface {
 	Status(ctx context.Context, tenant string, deliveryID string) (DeliveryState, error)
 }
+
+// OutboxAlert describes one unsent delivery selected for an operational alert.
+type OutboxAlert struct {
+	Tenant, EventID, DeliveryID, Sink, State, ErrorCode, TraceID string
+	Age                                                          time.Duration
+}
+
+// OutboxUpkeepStore reports committed alert claims and removes eligible sent events.
+type OutboxUpkeepStore interface {
+	UpkeepOutbox(ctx context.Context, region string, now time.Time, retainSent, alertAfter, alertEvery time.Duration, report func(OutboxAlert)) error
+}
+
+// OutboxUpkeepJobs registers the regional upkeep worker before the job adapter starts.
+type OutboxUpkeepJobs interface {
+	RegisterOutboxUpkeep(every time.Duration, work func(context.Context) error) error
+}

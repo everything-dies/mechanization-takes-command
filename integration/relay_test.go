@@ -296,7 +296,9 @@ func requireRelayState(test *testing.T, ctx context.Context, pool *pgxpool.Pool,
 func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store platform.Store, config river.Config, sink relaySink) {
 	test.Helper()
 	instance, err := factory.Build(platform.Dependencies{
-		Deployment: platform.Deployment{Region: "eu-central"}, Store: store, Jobs: postgres.NewWorkerJobs(pool, config), Sinks: sink,
+		Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
+			"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
+		}}, Store: store, Jobs: postgres.NewWorkerJobs(pool, config), Sinks: sink,
 	}, func(_ *factory.Runtime, service *factory.Service) error {
 		service.OutboxWorkers[relaySinkName] = 2
 		return nil
@@ -368,6 +370,7 @@ func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, 
 
 type relayCrashStore struct {
 	platform.Store
+	platform.OutboxUpkeepStore
 	job     platform.JobRef
 	failure bool
 }
@@ -422,7 +425,8 @@ func runRelayCrashWorker(test *testing.T, database string) {
 		test.Fatal("cannot read the crash fixture job")
 	}
 	failure := os.Getenv(relayCrashFailure) == "true"
-	startRelay(test, test.Context(), pool, relayCrashStore{Store: postgres.New(pool), job: job, failure: failure},
+	store := postgres.New(pool)
+	startRelay(test, test.Context(), pool, relayCrashStore{Store: store, OutboxUpkeepStore: store, job: job, failure: failure},
 		river.Config{TestOnly: true, LeaderElectionDisabled: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
 			if encodeError := json.NewEncoder(os.Stdout).Encode(acceptance(ctx, event, delivery)); encodeError != nil {
 				return encodeError

@@ -30,7 +30,7 @@ func (runtime *Runtime) registerRelays(workers map[string]int) error {
 			return err
 		}
 	}
-	return nil
+	return runtime.registerOutboxUpkeep()
 }
 
 func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {

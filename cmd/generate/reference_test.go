@@ -220,6 +220,11 @@ func missingReferenceEntries(reference string) []string {
 			missing = append(missing, "relay contract "+contract)
 		}
 	}
+	for _, contract := range outboxUpkeepContracts {
+		if !rows[contract] {
+			missing = append(missing, "outbox upkeep contract "+contract)
+		}
+	}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
 		for _, each := range contracts {

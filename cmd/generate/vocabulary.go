@@ -106,6 +106,11 @@ var relayContracts = []string{
 	"RelayJobs", "RelayTx", "outbox_deliveries.error_code", "outbox_deliveries.attempts", "outbox_deliveries.updated_at", "Deliveries.Status",
 }
 
+var outboxUpkeepContracts = []string{
+	"OutboxUpkeepJobs", "OutboxUpkeepStore", "OutboxAlert", "retainSent", "alertAfter", "alertEvery",
+	"outbox_deliveries.created_at", "outbox_deliveries.alerted_at", "outbox.stalled", "outbox_stalled_deliveries_total",
+}
+
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},
 		doc:  "Transient decides which failures of another service may be retried. Without it, only platform.ErrUnavailable and platform.ErrTimeout are.",

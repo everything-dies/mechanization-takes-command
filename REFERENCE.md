@@ -226,6 +226,21 @@ func (env Env) Publish(topic string, body any) error
 | `outbox_deliveries.updated_at` | Records when the delivery was staged or its terminal outcome was written. Deliveries predating this field use the event creation time. |
 | `Deliveries.Status` | Returns the delivery ID, state, attempts, last recorded delivery change and safe error code within the caller's city. A pending delivery whose job was discarded, cancelled or lost reports `failed` with code `discarded`, `cancelled` or `failed`, respectively. A recorded `sent` remains visible while the flow awaits an outside answer. |
 
+A deployment that starts the outbox relay must set all three upkeep durations in `Deployment.Intervals`. Service start fails if any duration is missing or nonpositive.
+
+| Outbox upkeep contract | Behavior |
+|---|---|
+| `retainSent` | Retains each event at least this long after creation. An older event is eligible only when it has deliveries and all are sent. A pending or failed delivery, including a replay, keeps the event. |
+| `alertAfter` | Alerts on an unsent delivery older than this duration. |
+| `alertEvery` | Sets the minimum time between alerts for one delivery and the River periodic job's interval. |
+| `OutboxUpkeepJobs` | Registers the upkeep worker and schedules the regional job through River, including a run when the leader starts. |
+| `OutboxUpkeepStore` | Processes bounded pages with city-scoped writes and reports alert claims after their transaction commits. |
+| `OutboxAlert` | Carries the city, event, delivery, sink, state, safe error code, trace ID and age for each claimed alert. |
+| `outbox_deliveries.created_at` | Records when the delivery was staged, including each new replay. Older rows use their event's creation time. |
+| `outbox_deliveries.alerted_at` | Persists the most recent alert claim for a delivery across workers and restarts. |
+| `outbox.stalled` | Logs each claimed alert with its age, state, safe error code and identifiers. |
+| `outbox_stalled_deliveries_total` | Counts alerts by sink and state through OpenTelemetry. Alerts bypass the outbox. |
+
 ```json
 {
   "route": "POST /tariff-approvals/{id}",

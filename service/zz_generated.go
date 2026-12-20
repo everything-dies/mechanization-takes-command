@@ -62,7 +62,9 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		func(_ *factory.Runtime, service *factory.Service) error {
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
 			service.OutboxAttempts["tariff-changes"] = 8
+			service.OutboxWorkers["tariff-changes"] = 2
 			service.OutboxAttempts["zone-rebalance"] = 8
+			service.OutboxWorkers["zone-rebalance"] = 2
 			return nil
 		},
 	)

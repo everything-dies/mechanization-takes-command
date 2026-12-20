@@ -29,3 +29,15 @@ func TestGeneratedOutboxAttempts(test *testing.T) {
 		test.Errorf("tariff-changes attempt limit = %d, want 8", attempts)
 	}
 }
+
+func TestGeneratedOutboxWorkers(test *testing.T) {
+	service, err := NewService(platform.Dependencies{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, name := range []string{"tariff-changes", "zone-rebalance"} {
+		if workers := service.OutboxWorkers[name]; workers != 2 {
+			test.Errorf("%s worker limit = %d, want 2", name, workers)
+		}
+	}
+}

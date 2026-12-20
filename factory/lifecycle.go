@@ -24,6 +24,8 @@ type Service struct {
 	OutboxRoutes map[string][]string
 	// OutboxAttempts holds each sink's attempt limit from the build.
 	OutboxAttempts map[string]int
+	// OutboxWorkers holds each sink's River worker limit from the build.
+	OutboxWorkers map[string]int
 	// Start runs the start-up checks and starts background work. The host can serve when it returns nil.
 	Start func(context.Context) error
 	// Stop closes background admission and waits for accepted work within the context.
@@ -71,6 +73,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		Subscriptions:  map[string]platform.Subscription{},
 		OutboxRoutes:   map[string][]string{"audit": nil},
 		OutboxAttempts: map[string]int{},
+		OutboxWorkers:  map[string]int{},
 	}
 	for _, mount := range mounts {
 		if err := mount(runtime, &service); err != nil {
@@ -82,6 +85,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		runtime.outboxRoutes[topic] = slices.Clone(sinks)
 	}
 	runtime.outboxAttempts = maps.Clone(service.OutboxAttempts)
+	outboxWorkers := maps.Clone(service.OutboxWorkers)
 	service.mux = nil
 	var mutex sync.Mutex
 	var starting sync.WaitGroup
@@ -167,6 +171,9 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			return err
 		}
 		if deps.Jobs != nil {
+			if err := runtime.registerRelays(outboxWorkers); err != nil {
+				return err
+			}
 			jobsAttempted = true
 			if err := deps.Jobs.Start(startContext); err != nil {
 				return err

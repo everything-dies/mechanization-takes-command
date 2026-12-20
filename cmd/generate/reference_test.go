@@ -172,6 +172,10 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `tracked.retain` |", "field tracked.retain"},
 		{publishSignature, "signature " + publishSignature},
 		{"| `" + outboxOperation + "` |", "operation " + outboxOperation},
+		{"| `" + outboxWorkersField + "` |", "relay contract " + outboxWorkersField},
+		{"| `RelayJobs` |", "relay contract RelayJobs"},
+		{"| `RelayTx` |", "relay contract RelayTx"},
+		{"| `outbox_deliveries.error_code` |", "relay contract outbox_deliveries.error_code"},
 		{"| `Item` |", "type Item"},
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
@@ -207,6 +211,11 @@ func missingReferenceEntries(reference string) []string {
 	}
 	if !rows[outboxOperation] {
 		missing = append(missing, "operation "+outboxOperation)
+	}
+	for _, contract := range append([]string{outboxWorkersField}, relayContracts...) {
+		if !rows[contract] {
+			missing = append(missing, "relay contract "+contract)
+		}
 	}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()

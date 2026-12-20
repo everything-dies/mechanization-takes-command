@@ -62,6 +62,7 @@ type OutboxDelivery struct {
 	ReplayNumber int32  `db:"replay_number"`
 	JobID        int64  `db:"job_id"`
 	State        string `db:"state"`
+	ErrorCode    string `db:"error_code"`
 }
 
 type OutboxMessage struct {

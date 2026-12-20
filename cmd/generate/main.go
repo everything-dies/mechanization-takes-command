@@ -1363,13 +1363,14 @@ func writeService(serviceDir string, modulePath string, root string, mounted []m
 		imported = fmt.Appendf(imported, "\t%s %q\n", alias, modulePath+"/"+filepath.ToSlash(relative))
 		list = fmt.Appendf(list, "\t\t%s.Mount,\n", alias)
 	}
-	if len(publish) != 0 {
+	if len(publish) != 0 || len(catalog) != 0 {
 		list = append(list, "\t\tfunc(_ *factory.Runtime, service *factory.Service) error {\n"...)
 		for _, event := range slices.Sorted(maps.Keys(publish)) {
 			list = fmt.Appendf(list, "\t\t\tservice.OutboxRoutes[%q] = %s\n", event, stringList(publish[event], "string"))
 		}
 		for _, sink := range slices.Sorted(maps.Keys(catalog)) {
 			list = fmt.Appendf(list, "\t\t\tservice.OutboxAttempts[%q] = %d\n", sink, catalog[sink].Attempts)
+			list = fmt.Appendf(list, "\t\t\tservice.%s[%q] = %d\n", outboxWorkersField, sink, catalog[sink].Workers)
 		}
 		list = append(list, "\t\t\treturn nil\n\t\t},\n"...)
 	}

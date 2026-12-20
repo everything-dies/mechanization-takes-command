@@ -214,7 +214,14 @@ A `publish` object maps lowercase event names to nonempty lists of sink names. E
 func (env Env) Publish(topic string, body any) error
 ```
 
-`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job with the sink's configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Topics without a sink mapping keep the event-only behavior.
+`Publish` stores the event ID, region, city, topic, encoded bytes and trace in the business transaction. Each mapped sink gets a pending delivery at replay number zero and a River job in the sink's queue with its configured attempt limit. The job carries only the delivery ID. The event, deliveries and jobs become visible when the business transaction commits. A publish error rolls back the transaction even when the caller ignores it. Topics without a sink mapping keep the event-only behavior.
+
+| Relay contract | Behavior |
+|---|---|
+| `OutboxWorkers` | Generated from the catalogue's `workers` setting. A deployment that supplies sinks and a job adapter uses it when starting the relay. |
+| `RelayJobs` | Registers one queue per sink. River retries transient failures within the job's attempt limit and cancels permanent refusals. Persisting a send result gets a fresh timeout from River's configured job timeout. An unset or unlimited job timeout uses River's default for persistence. |
+| `RelayTx` | Resolves the job's city, loads its event in that city's scope and records the outcome. The sink call runs outside the transaction. A successful send and job completion commit together. A sent delivery completes without repeating the call. |
+| `outbox_deliveries.error_code` | Stores `refused` or `exhausted` for terminal failures. Outside error details stay out of the delivery and job records. |
 
 ```json
 {

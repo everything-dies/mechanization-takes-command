@@ -22,6 +22,7 @@ type Jobs struct {
 	pool    *pgxpool.Pool
 	config  *river.Config
 	tracked map[string]func(context.Context, platform.JobRef, string, string, int) error
+	relay   map[string]func(context.Context, platform.JobRef, string, int, int, time.Duration) error
 	prune   map[string]func(context.Context) error
 }
 
@@ -114,8 +115,8 @@ func (jobs *Jobs) Complete(ctx context.Context, tx platform.Tx, reference platfo
 	if row.State != "running" {
 		return fmt.Errorf("%w: job is not running", platform.ErrConflict)
 	}
-	if attempt, ok := ctx.Value(trackedAttemptKey{}).(*river.Job[trackedJobArguments]); ok &&
-		(attempt.ID != row.ID || attempt.Attempt != row.Attempt) {
+	if attempt, ok := ctx.Value(jobAttemptKey{}).(jobAttempt); ok &&
+		(attempt.ref != reference || attempt.number != row.Attempt) {
 		return platform.ErrConflict
 	}
 	completed, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, backend.transaction.native, &river.Job[jobArguments]{JobRow: row})
@@ -187,7 +188,16 @@ func (trackedJobArguments) Kind() string { return platform.TrackedJobKind }
 
 func (args trackedJobArguments) KindAliases() []string { return args.aliases }
 
-type trackedAttemptKey struct{}
+type jobAttemptKey struct{}
+
+type jobAttempt struct {
+	ref    platform.JobRef
+	number int
+}
+
+func withJobAttempt(ctx context.Context, ref platform.JobRef, number int) context.Context {
+	return context.WithValue(ctx, jobAttemptKey{}, jobAttempt{ref: ref, number: number})
+}
 
 type trackedWorker struct {
 	river.WorkerDefaults[trackedJobArguments]
@@ -204,7 +214,7 @@ func (worker *trackedWorker) Work(ctx context.Context, job *river.Job[trackedJob
 		return river.JobCancel(platform.ErrRejected)
 	}
 	ref := platform.JobRef{ID: job.ID, Queue: job.Queue}
-	err := work(context.WithValue(ctx, trackedAttemptKey{}, job), ref, job.Args.Tenant, job.Args.RecordID, job.Attempt)
+	err := work(withJobAttempt(ctx, ref, job.Attempt), ref, job.Args.Tenant, job.Args.RecordID, job.Attempt)
 	switch {
 	case err == nil:
 		return nil

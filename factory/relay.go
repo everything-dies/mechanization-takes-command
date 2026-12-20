@@ -1,0 +1,125 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+)
+
+func (runtime *Runtime) registerRelays(workers map[string]int) error {
+	if len(workers) == 0 || runtime.Deps.Sinks == nil {
+		return nil
+	}
+	jobs, ok := runtime.Deps.Jobs.(platform.RelayJobs)
+	if !ok || runtime.Deps.Store == nil {
+		return errors.New("outbox relay requires a store and a relay job adapter")
+	}
+	for _, name := range slices.Sorted(maps.Keys(workers)) {
+		sink, ok := runtime.Deps.Sinks.Lookup(name)
+		if !ok || sink == nil {
+			return fmt.Errorf("outbox sink %q is not configured", name)
+		}
+		if err := jobs.RegisterRelay(name, workers[name], func(ctx context.Context, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {
+			return runtime.relay(ctx, sink, job, id, attempt, limit, persistTimeout)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {
+	var tenant string
+	lookup := (featureScope{everyTenant: true, readOnly: true}).context(ctx)
+	err := runtime.relayTransaction(lookup, platform.EveryTenant, func(_ platform.Tx, relay platform.RelayTx) error {
+		var lookupError error
+		tenant, lookupError = relay.DeliveryTenant(lookup, job, id, runtime.Deps.Region)
+		return lookupError
+	})
+	if errors.Is(err, platform.ErrNotFound) {
+		return platform.ErrRejected
+	}
+	if err != nil {
+		return err
+	}
+
+	var event platform.Outbound
+	var delivery platform.Delivery
+	var state string
+	read := (featureScope{readOnly: true}).context(ctx)
+	err = runtime.relayTransaction(read, tenant, func(_ platform.Tx, relay platform.RelayTx) error {
+		var loadError error
+		delivery, event, state, loadError = relay.LoadDelivery(read, job, id)
+		return loadError
+	})
+	if err != nil {
+		return err
+	}
+	if state == "failed" {
+		return platform.ErrRejected
+	}
+
+	ctx = platform.WithTrace(ctx, event.TraceID)
+	write := (featureScope{isolation: platform.RepeatableRead}).context(ctx)
+	if state == "sent" {
+		return runtime.transaction(write, tenant, func(tx *traced) error {
+			return runtime.Deps.Jobs.Complete(write, tx, job)
+		})
+	}
+
+	delivery.Attempt = attempt
+	sendError := sink.Send(ctx, event, delivery)
+	code := ""
+	outcome := "sent"
+	switch {
+	case errors.Is(sendError, platform.ErrRejected):
+		code, outcome = "refused", "refused"
+	case sendError != nil && attempt >= limit:
+		code, outcome = "exhausted", "exhausted"
+	case sendError != nil:
+		outcome = "retryable"
+	}
+	if outcome != "retryable" {
+		// Record an acknowledgment or failure even if the send consumed the attempt's deadline.
+		persist, cancel := context.WithTimeout(context.WithoutCancel(write), persistTimeout)
+		defer cancel()
+		if err := runtime.relayTransaction(persist, tenant, func(tx platform.Tx, relay platform.RelayTx) error {
+			if err := relay.FinishDelivery(persist, job, id, attempt, code); err != nil {
+				return err
+			}
+			if code != "" {
+				return nil
+			}
+			return runtime.Deps.Jobs.Complete(persist, tx, job)
+		}); err != nil {
+			return platform.ErrUnavailable
+		}
+	}
+	if runtime.Deps.Logger != nil {
+		runtime.Deps.Logger.Log(ctx, "outbox.delivery", map[string]any{
+			"tenant": tenant, "event": event.ID, "delivery": id, "sink": job.Queue, "attempt": attempt, "outcome": outcome,
+		})
+	}
+	if code == "refused" {
+		return platform.ErrRejected
+	}
+	if sendError != nil {
+		return platform.ErrUnavailable
+	}
+	return nil
+}
+
+func (runtime *Runtime) relayTransaction(ctx context.Context, tenant string, work func(platform.Tx, platform.RelayTx) error) error {
+	return runtime.transaction(ctx, tenant, func(tx *traced) error {
+		relay, ok := tx.raw.(platform.RelayTx)
+		if !ok {
+			return errors.New("outbox relay requires a relay transaction")
+		}
+		return work(tx, relay)
+	})
+}

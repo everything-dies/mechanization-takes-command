@@ -23,6 +23,7 @@ type sinkCatalog map[string]sinkDefinition
 
 var (
 	eventName   = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`)
+	sinkName    = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
 	topicHandle = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)
 )
 
@@ -48,7 +49,7 @@ func readSinkCatalog(root string) (sinkCatalog, error) {
 	handleTypes := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(catalog)) {
 		sink := catalog[name]
-		if !namePattern.MatchString(name) {
+		if len(name) > 64 || !sinkName.MatchString(name) {
 			return nil, fmt.Errorf("%s: invalid sink name %q", path, name)
 		}
 		if err := sink.checkHandle(root, serviceHandles); err != nil {

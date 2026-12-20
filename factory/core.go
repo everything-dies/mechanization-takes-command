@@ -68,7 +68,8 @@ var errReservedTenant = Forbidden("a city tenant is required")
 
 func (runtime *Runtime) transaction(ctx context.Context, tenant string, work func(*traced) error) error {
 	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
-	if !validTenant(tenant) && (tenant != "" || !scope.regional) {
+	regionalRead := tenant == platform.EveryTenant && scope.everyTenant && scope.readOnly
+	if !validTenant(tenant) && !regionalRead && (tenant != "" || !scope.regional) {
 		return errReservedTenant
 	}
 	options := platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan, Isolation: scope.isolation}

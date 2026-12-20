@@ -100,6 +100,10 @@ const publishSignature = "func (env Env) Publish(topic string, body any) error"
 // outboxOperation is the OpenAPI operation a service folder exposes as a sink.
 const outboxOperation = "PublishEvent"
 
+const outboxWorkersField = "OutboxWorkers"
+
+var relayContracts = []string{"RelayJobs", "RelayTx", "outbox_deliveries.error_code"}
+
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},
 		doc:  "Transient decides which failures of another service may be retried. Without it, only platform.ErrUnavailable and platform.ErrTimeout are.",

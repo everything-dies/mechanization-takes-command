@@ -143,7 +143,7 @@ func checkFanoutRecords(test *testing.T, ctx context.Context, pool *pgxpool.Pool
 			WHERE event.tenant = 'lisbon' AND event.id <> '' AND event.region = 'eu-central'
 			  AND event.topic = $1 AND event.trace_id = $2 AND event.body_bytes = $3
 			  AND delivery.id <> '' AND delivery.replay_number = 0 AND delivery.state = 'pending'
-			  AND job.kind = 'outbox_delivery' AND job.queue = 'outbox_delivery' AND job.state = 'available'
+			  AND job.kind = 'outbox_delivery' AND job.queue = delivery.sink AND job.state = 'available'
 			  AND job.args = jsonb_build_object('deliveryId', delivery.id)
 			  AND job.max_attempts = CASE delivery.sink WHEN 'tariff-changes' THEN 3 WHEN 'zone-rebalance' THEN 5 END
 			ORDER BY delivery.sink`, fanoutTopic, fanoutTrace, []byte(fanoutBody))

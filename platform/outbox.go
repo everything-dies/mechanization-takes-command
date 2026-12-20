@@ -38,6 +38,19 @@ type OutboxTx interface {
 	InsertDelivery(ctx context.Context, delivery Delivery, attempts int) error
 }
 
+// RelayTx reads and finalizes an outbox delivery inside a store transaction.
+type RelayTx interface {
+	DeliveryTenant(ctx context.Context, job JobRef, id string, region string) (string, error)
+	LoadDelivery(ctx context.Context, job JobRef, id string) (Delivery, Outbound, string, error)
+	FinishDelivery(ctx context.Context, job JobRef, id string, attempt int, code string) error
+}
+
+// RelayJobs registers each sink's worker before the job adapter starts.
+type RelayJobs interface {
+	Jobs
+	RegisterRelay(queue string, workers int, work func(ctx context.Context, job JobRef, id string, attempt, limit int, persistTimeout time.Duration) error) error
+}
+
 // Sink sends a delivery with at most one transport attempt per job.
 type Sink interface {
 	Send(ctx context.Context, event Outbound, delivery Delivery) error

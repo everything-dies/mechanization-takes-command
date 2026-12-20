@@ -131,6 +131,75 @@ func TestRelayDeliveryOutcomes(test *testing.T) {
 	}
 }
 
+func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		afterBegin bool
+	}{
+		{"accepted_after_snapshot", true},
+		{"refused_before_snapshot", false},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+			defer cancel()
+			pool := storetest.New(test)
+			job := stageRelay(test, ctx, pool, 1)
+			changeAttempt := func(ctx context.Context) error {
+				result, err := pool.Exec(ctx, "UPDATE public.river_job SET attempt = 2, max_attempts = 2 WHERE id = $1 AND state = 'running' AND attempt = 1", job)
+				if err != nil || result.RowsAffected() != 1 {
+					test.Errorf("supersede running relay attempt: rows=%d, error=%v", result.RowsAffected(), err)
+					return platform.ErrUnavailable
+				}
+				return nil
+			}
+			database := postgres.New(pool)
+			var store platform.Store = database
+			if scenario.afterBegin {
+				store = relayWriteHook{Store: database, write: func(ctx context.Context, finish func() error) error {
+					if err := changeAttempt(ctx); err != nil {
+						return err
+					}
+					err := finish()
+					if !errors.Is(err, platform.ErrRetryTransaction) {
+						test.Errorf("complete relay against changed snapshot: got %v, want transaction retry", err)
+					}
+					return err
+				}}
+			}
+			startRelay(test, ctx, pool, store, river.Config{TestOnly: true, LeaderElectionDisabled: true},
+				func(ctx context.Context, _ platform.Outbound, delivery platform.Delivery) error {
+					if delivery.Attempt != 1 {
+						test.Errorf("unexpected outside send on attempt %d", delivery.Attempt)
+						return platform.ErrRejected
+					}
+					if scenario.afterBegin {
+						return nil
+					}
+					if err := changeAttempt(ctx); err != nil {
+						return err
+					}
+					return platform.ErrRejected
+				})
+			requireRelayState(test, ctx, pool, relayState{"pending", "", "discarded", 2, 2, 0}, true)
+		})
+	}
+}
+
+type relayWriteHook struct {
+	*postgres.Store
+	write func(context.Context, func() error) error
+}
+
+func (store relayWriteHook) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	return store.Store.Transaction(ctx, options, func(tx platform.Tx) error {
+		// The store establishes the snapshot while setting the tenant scope.
+		if !options.ReadOnly {
+			return store.write(ctx, func() error { return work(tx) })
+		}
+		return work(tx)
+	})
+}
+
 func TestBrokerDeliveryFailureRemainsVisible(test *testing.T) {
 	test.Run("exhausted", func(test *testing.T) {
 		ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)

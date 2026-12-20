@@ -142,17 +142,23 @@ func (transaction *transaction) LoadDelivery(ctx context.Context, job platform.J
 }
 
 func (transaction *transaction) FinishDelivery(ctx context.Context, job platform.JobRef, id string, attempt int, code string) error {
+	// Completion of a successful send uses this same snapshot to detect a concurrent job update.
+	var jobs Jobs
+	jobState, err := jobs.State(ctx, transaction, job)
+	if err != nil {
+		return err
+	}
+	if jobState.State != "running" || jobState.Attempts != attempt {
+		return platform.ErrConflict
+	}
 	state := "sent"
 	if code != "" {
 		state = "failed"
 	}
-	// Hold this attempt's job row until the delivery update and any completion commit.
 	result, err := transaction.native.Exec(ctx, `
 		UPDATE public.outbox_deliveries
 		SET state = $1, error_code = $2, attempts = $7, updated_at = statement_timestamp()
-		WHERE tenant = $3 AND id = $4 AND job_id = $5 AND sink = $6 AND state = 'pending'
-		  AND EXISTS (SELECT 1 FROM public.river_job
-		              WHERE id = $5 AND queue = $6 AND state = 'running' AND attempt = $7 FOR UPDATE)`,
+		WHERE tenant = $3 AND id = $4 AND job_id = $5 AND sink = $6 AND state = 'pending'`,
 		state, code, transaction.tenant, id, job.ID, job.Queue, attempt)
 	if err != nil {
 		return mapError(err)

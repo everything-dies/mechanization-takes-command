@@ -89,6 +89,7 @@ type Feature struct {
 	Restrict         bool                `json:"restrict"`
 	Work             string              `json:"work"` // steps (the default), apply, claim, process, list, ask
 	List             *List               `json:"list"`
+	Cache            *Cache              `json:"cache"`
 	Isolation        string              `json:"isolation"`
 	Retries          *int                `json:"retries"`
 	Idempotent       bool                `json:"idempotent"`
@@ -284,6 +285,10 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		case field == "list" && feature.Work != "list":
 			add("field %q only applies to work %q", field, "list")
+		case field == "cache":
+			if err := feature.checkCache(); err != nil {
+				add("%s", err)
+			}
 		case field == "isolation" && feature.Isolation != "serializable":
 			add("isolation must be serializable")
 		case field == "retries" && (feature.Isolation == "" || feature.Retries == nil || *feature.Retries < 0):
@@ -1094,6 +1099,10 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 			problems = append(problems, fmt.Sprintf("%s has the wrong signature.\n      Declare it as: %s", each.name, each.signature()))
 		default:
 			present[each.name] = true
+			if each.name == "Filter" && feature.Cache != nil && filterUsesCaller(function) {
+				problems = append(problems, fmt.Sprintf("%s: cache cannot be used when Filter uses its caller parameter",
+					found.positions.Position(function.Pos())))
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(found.functions)) {
@@ -1350,6 +1359,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		if feature.readOnly() {
 			text += "ReadOnly: true,\n"
+		}
+		if cache := feature.Cache; cache != nil {
+			text += fmt.Sprintf("Cache: &factory.CacheSettings{TTL: %s, Entries: %d},\n", duration(cache.TTL), cache.Entries)
 		}
 		if feature.Scan > 0 {
 			text += fmt.Sprintf("Scan: %d,\n", feature.Scan)

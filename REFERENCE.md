@@ -323,6 +323,10 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `list.size` | the default positive page size. |
 | `list.max` | the maximum permitted page size. |
 | `list.count` | set to true to include the total number of rows matching the filter. |
+| `cache` | reuses read-only HTTP `steps` or `list` answers with no resource, for example `"cache": {"ttl": "30s", "entries": 2000}`. Each request still checks identity, grants, rate limits, `Validate`, `Restrict` and `Authorize`. The answer must be safe to share across callers with the same city and input. A cached list's `Filter` must leave its caller parameter unused. `Optional` and `Format` run on every request. The runtime reads from the store if it cannot restore the output those contracts receive from JSON. |
+| `cache.ttl` | a positive Go duration from the time an answer is stored. Read hits leave its expiry intact. |
+| `cache.entries` | the positive whole number of answers the feature can keep on each replica. |
+| `Runtime.Caches.Clear(feature)` | clears one feature's answers on the current replica in tests. |
 | `isolation` | set to `serializable` to retry an HTTP transaction on SQLSTATE `40001`. Incompatible with `calls`, `optional`, `process` and `list`. |
 | `retries` | the number of retries after the first serializable attempt. Defaults to 3. Set to 0 for one attempt. |
 | `idempotent` | the request takes an `Idempotency-Key` header. Adds `Same`. |

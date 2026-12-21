@@ -25,6 +25,16 @@ type List struct {
 	Count bool                `json:"count"`
 }
 
+// Cache bounds the reuse of a read answer.
+type Cache struct {
+	TTL     string `json:"ttl"`
+	Entries int    `json:"entries"`
+}
+
+var cacheFields = []string{"cache", "cache.ttl", "cache.entries"}
+
+const clearAnswerCache = "Runtime.Caches.Clear(feature)"
+
 // SweepSource selects the city row read by a sweep or poll.
 // A poll requires a generation column to distinguish rows that reuse the same ID.
 type SweepSource struct {
@@ -358,7 +368,7 @@ type Ingress struct {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},

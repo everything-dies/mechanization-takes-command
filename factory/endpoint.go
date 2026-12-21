@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -82,6 +84,7 @@ type Endpoint[I, R, O any] struct {
 	Resource      *Source
 	Row           *RowSource[R]
 	ReadOnly      bool
+	Cache         *CacheSettings
 	Scan          int
 	Isolation     platform.Isolation
 	Retries       int
@@ -114,6 +117,7 @@ type Endpoint[I, R, O any] struct {
 	Process   func(ctx context.Context, env Env, input I) error
 	Optional  func(ctx context.Context, services Services, resource R, input I, output *O) error
 	list      func(*http.Request) (readList[I, O], error)
+	cache     *answerCache
 }
 
 // ErrStale means the caller's version is not the current one (rule 7).
@@ -126,6 +130,12 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	}
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusOK
+	}
+	if endpoint.Cache != nil {
+		if runtime.Deps.Clock == nil {
+			return fmt.Errorf("%s: an answer cache needs a runtime clock", endpoint.Name)
+		}
+		endpoint.cache = runtime.Caches.register(endpoint.Name, *endpoint.Cache, runtime.Deps.Clock)
 	}
 	var limiter *Limiter
 	if endpoint.Allowance != nil {
@@ -185,6 +195,11 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("exactly one of Steps, Apply, Claim, Process and list is needed")
 	case endpoint.Validate == nil || endpoint.Authorize == nil:
 		return errors.New("the Validate and Authorize contracts are needed")
+	case endpoint.Cache != nil && (endpoint.Cache.TTL <= 0 || endpoint.Cache.Entries < 1):
+		return errors.New("cache requires a positive ttl and entry count")
+	case endpoint.Cache != nil && (!endpoint.ReadOnly && endpoint.Permission != "read" || endpoint.Resource != nil ||
+		endpoint.Row != nil || endpoint.Idempotent || (endpoint.Steps == nil && endpoint.list == nil)):
+		return errors.New("cache requires a read-only steps or list endpoint without a resource")
 	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || endpoint.Process != nil || endpoint.Idempotent):
 		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
@@ -392,19 +407,50 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			}
 		}
 	} else {
-		err = runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
-			var answer any
-			var workError error
-			status, answer, workError = work(tx)
-			if workError != nil {
-				return workError
+		status = endpoint.Status
+		postprocess := endpoint.Optional != nil || endpoint.Response.Format == "file"
+		var localBody json.RawMessage
+		transact := func() (json.RawMessage, error) {
+			var encoded json.RawMessage
+			txError := runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
+				var answer any
+				var workError error
+				status, answer, workError = work(tx)
+				if workError != nil {
+					return workError
+				}
+				var encodingError error
+				encoded, encodingError = json.Marshal(answer)
+				return encodingError
+			})
+			if txError == nil {
+				localBody = encoded
 			}
-			var encodingError error
-			body, encodingError = json.Marshal(answer)
-			return encodingError
+			return encoded, txError
+		}
+		body, err = loadAnswer(ctx, endpoint.cache, identity.Tenant, input, request, uploaded, func() (json.RawMessage, error) {
+			encoded, txError := transact()
+			if txError == nil && endpoint.cache != nil && postprocess {
+				var restored O
+				if json.Unmarshal(encoded, &restored) != nil || !reflect.DeepEqual(output, restored) {
+					return nil, errAnswerSnapshot
+				}
+			}
+			return encoded, txError
 		})
+		if errors.Is(err, errAnswerSnapshot) {
+			body, err = localBody, nil
+			if body == nil {
+				body, err = transact()
+			}
+		}
 		if err != nil {
 			return Fail(writer, endpoint.stale(err))
+		}
+		if postprocess && !bytes.Equal(localBody, body) {
+			if decodeError := json.Unmarshal(body, &output); decodeError != nil {
+				return Fail(writer, decodeError)
+			}
 		}
 	}
 	if endpoint.Optional != nil {

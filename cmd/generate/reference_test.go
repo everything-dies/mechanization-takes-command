@@ -280,6 +280,14 @@ func missingReferenceEntries(reference string) []string {
 			missing = append(missing, "field "+field)
 		}
 	}
+	for _, field := range cacheFields {
+		if !rows[field] {
+			missing = append(missing, "field "+field)
+		}
+	}
+	if !rows[clearAnswerCache] {
+		missing = append(missing, "cache contract "+clearAnswerCache)
+	}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
 		for _, each := range contracts {

@@ -30,6 +30,7 @@ import (
 type Runtime struct {
 	Deps              platform.Dependencies
 	Services          Services
+	Caches            AnswerCaches
 	outboxRoutes      map[string][]string
 	featureEvents     map[string][]string
 	outboxAttempts    map[string]int

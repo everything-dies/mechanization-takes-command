@@ -32,9 +32,9 @@ type Limiter struct {
 
 type callerKey struct{ tenant, apiKey, user, partner string }
 
-type limiterClock struct{ platform.Clock }
+type cacheClock struct{ platform.Clock }
 
-func (clock limiterClock) NowNano() int64 {
+func (clock cacheClock) NowNano() int64 {
 	if clock.Clock == nil {
 		return 0
 	}
@@ -42,7 +42,7 @@ func (clock limiterClock) NowNano() int64 {
 }
 
 // Entries expire when the cache is used, so no wall-clock ticker is needed.
-func (limiterClock) Tick(time.Duration) <-chan time.Time { return nil }
+func (cacheClock) Tick(time.Duration) <-chan time.Time { return nil }
 
 const maximumLimiterEntries = 10_000
 
@@ -53,7 +53,7 @@ func (runtime *Runtime) Limiter(feature string, requestsPerSecond float64, burst
 	if runtime.limiters[feature] == nil {
 		options := &otter.Options[callerKey, *rate.Limiter]{
 			MaximumSize: maximumLimiterEntries,
-			Clock:       limiterClock{runtime.Deps.Clock},
+			Clock:       cacheClock{runtime.Deps.Clock},
 		}
 		refillNanos := math.Ceil(float64(burst) / requestsPerSecond * float64(time.Second))
 		if refillNanos < float64(math.MaxInt64) {

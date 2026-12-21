@@ -156,7 +156,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 		if general, ok := declaration.(*ast.GenDecl); ok && general.Tok == token.TYPE {
 			for _, specification := range general.Specs {
 				model := specification.(*ast.TypeSpec)
-				if model.Name.IsExported() && model.Name.Name != "PushAttempt" {
+				if model.Name.IsExported() && model.Name.Name != "PushAttempt" && model.Name.Name != "ConsumerStamp" {
 					data.Models = append(data.Models, model.Name.Name)
 				}
 			}
@@ -195,7 +195,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 				}
 			}
 			// Framework tables are available only through their adapters.
-			if name == "documents" || name == "outbox_messages" || name == "outbox_deliveries" || name == "replace_guards" || name == "tracked_operations" || name == "tracked_capacity_slots" {
+			if slices.Contains([]string{"documents", "outbox_messages", "outbox_deliveries", "replace_guards", "tracked_operations", "tracked_capacity_slots", "consumer_stamps"}, name) {
 				continue
 			}
 			if err := checkTable(table, schema[name], tenant); err != nil {

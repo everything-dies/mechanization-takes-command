@@ -94,7 +94,9 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"price_pilots", "id, starts_at, ends_at, status", "$2, now(), now() + interval '1 hour', 'scheduled'", "id", "version"},
 		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
 		{"tracked_operations", "id, feature, region, principal, trace_id, input, job_id, job_queue, state", "$2, 'tracked-test', 'eu-central', 'ana', 'trace', '{}'::jsonb, 1, 'default', 'queued'", "id", "version"},
+		{"consumer_stamps", "consumer, key, stamped_at", "'sync-parking-facilities', $2, now()", "consumer, key", "stamped_at"},
 	}
+	noDelete := []string{"consumer_stamps"}
 	rows, err := pool.Query(ctx, `SELECT DISTINCT relation.relname
 		FROM pg_class AS relation
 		JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
@@ -140,6 +142,18 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		test.Run(fixture.table, func(test *testing.T) {
 			table := "public." + fixture.table
 			insert := "INSERT INTO " + table + " (tenant, " + fixture.columns + ") VALUES ($1, " + fixture.values + ")"
+			deleteStatement := "DELETE FROM " + table + " WHERE tenant = 'porto'"
+			deleteDenied := slices.Contains(noDelete, fixture.table)
+			statements := []string{"UPDATE " + table + " SET tenant = tenant WHERE tenant = 'porto'"}
+			if deleteDenied {
+				var canDelete bool
+				err := pool.QueryRow(ctx, "SELECT has_table_privilege('service_contracts_app', $1::text, 'DELETE')", table).Scan(&canDelete)
+				if err != nil || canDelete {
+					test.Fatalf("application role DELETE privilege on %s = %t, %v", table, canDelete, err)
+				}
+			} else {
+				statements = append(statements, deleteStatement)
+			}
 			for _, scope := range []struct {
 				tenant string
 				cities []string
@@ -156,10 +170,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 					if err != nil || !slices.Equal(cities, scope.cities) {
 						return errors.Join(fmt.Errorf("scope %q saw cities %v, want %v", scope.tenant, cities, scope.cities), err)
 					}
-					for _, statement := range []string{
-						"UPDATE " + table + " SET tenant = tenant WHERE tenant = 'porto'",
-						"DELETE FROM " + table + " WHERE tenant = 'porto'",
-					} {
+					for _, statement := range statements {
 						tag, err := transaction.Exec(ctx, statement)
 						if err != nil || tag.RowsAffected() != 0 {
 							return errors.Join(fmt.Errorf("%q under %q affected %d rows", statement, scope.tenant, tag.RowsAffected()), err)
@@ -170,6 +181,17 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 				if err != nil {
 					test.Fatal(err)
 				}
+				if deleteDenied {
+					err := inTenant(ctx, pool, scope.tenant, func(transaction pgx.Tx) error {
+						_, err := transaction.Exec(ctx, deleteStatement)
+						return err
+					})
+					expectSQLState(test, err, "42501")
+				}
+			}
+			increment := "1"
+			if fixture.counter == "stamped_at" {
+				increment = "interval '1 second'"
 			}
 			for _, attempt := range []struct {
 				name, scope, statement string
@@ -180,7 +202,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 				{"cross-city-insert", "lisbon", insert, []any{"porto", "new-row"}},
 				{"change-owner", "lisbon", "UPDATE " + table + " SET tenant = 'porto' WHERE tenant = 'lisbon'", nil},
 				{"cross-city-upsert", "lisbon",
-					insert + " ON CONFLICT (tenant, " + fixture.key + ") DO UPDATE SET " + fixture.counter + " = " + table + "." + fixture.counter + " + 1",
+					insert + " ON CONFLICT (tenant, " + fixture.key + ") DO UPDATE SET " + fixture.counter + " = " + table + "." + fixture.counter + " + " + increment,
 					[]any{"porto", "porto-row"}},
 			} {
 				test.Run(attempt.name, func(test *testing.T) {

@@ -18,6 +18,13 @@ type AssignmentRule struct {
 	Position   int64  `db:"position"`
 }
 
+type ConsumerStamp struct {
+	Tenant    string             `db:"tenant"`
+	Consumer  string             `db:"consumer"`
+	Key       string             `db:"key"`
+	StampedAt pgtype.Timestamptz `db:"stamped_at"`
+}
+
 type DailyCoverageRow struct {
 	Tenant     string      `db:"tenant"`
 	ID         string      `db:"id"`

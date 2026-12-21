@@ -1,11 +1,15 @@
 package factory
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"time"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -13,17 +17,20 @@ import (
 
 // ---- Consumers (rules 10, 18, 21, 22) -------------------------------------------------------------------------
 
-// Consumer says how the build consumes one topic. Identify, Handle and Poison are the feature's contracts.
+// Consumer says how the build consumes one topic with Identify or Stamp, Handle and Poison.
 type Consumer struct {
-	name     string
-	push     bool
-	Topic    string
-	Attempts int // deliveries before a message goes to the dead letter queue
-	Identify func(platform.Message) string
-	Tenant   func(platform.Message) (string, error)
-	Shared   []string
-	Handle   func(ctx context.Context, tx platform.Tx, message platform.Message) error
-	Poison   func(err error) bool
+	name        string
+	push        bool
+	Topic       string
+	Attempts    int // deliveries before a message goes to the dead letter queue
+	Concurrency int
+	semaphore   *semaphore.Weighted
+	Identify    func(platform.Message) string
+	Stamp       func(platform.Message) (string, time.Time)
+	Tenant      func(platform.Message) (string, error)
+	Shared      []string
+	Handle      func(ctx context.Context, tx platform.Tx, message platform.Message) error
+	Poison      func(err error) bool
 }
 
 // ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a city tenant.
@@ -31,32 +38,39 @@ var ErrNoTenant = errors.New("the message has no tenant")
 
 const handledTable = documents.Handled
 
-// Handler returns the platform handler that the build registers for the topic. For each delivery:
-// the trace id comes from the message (or a new one); a message already handled is acknowledged and skipped;
-// otherwise Handle runs inside one transaction scoped to the message's tenant, and the message is marked handled in
-// the same transaction, so a crash cannot mark it without the change. A failure that Poison names, or the last
-// allowed attempt, moves the message to the dead letter queue and acknowledges it, so it never blocks the next ones.
+// Handler returns the queue or push delivery handler for the topic. It limits in-flight
+// deliveries and commits Handle with its deduplication marker or watermark in the city's transaction.
 func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
+	if consumer.Concurrency > 0 {
+		consumer.semaphore = semaphore.NewWeighted(int64(consumer.Concurrency))
+	}
+	scope := featureScope{name: consumer.name, shared: consumer.Shared}
+	if consumer.Stamp != nil {
+		// Overlapping watermark writes must retry against a fresh snapshot.
+		scope.isolation = platform.RepeatableRead
+	}
 	return func(ctx context.Context, message platform.Message) error {
 		if message.TraceID == "" {
 			message.TraceID = NewID()
 		}
 		ctx = platform.WithTrace(ctx, message.TraceID)
-		return runtime.deliver(ctx, consumer, &message)
+		outcome, err := runtime.consume(scope.context(ctx), consumer, &message)
+		status := 0
+		if consumer.push {
+			status = pushStatus(err)
+		}
+		runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, status, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
+		return err
 	}
-}
-
-func (runtime *Runtime) deliver(ctx context.Context, consumer Consumer, message *platform.Message) error {
-	outcome, err := runtime.consume((featureScope{name: consumer.name, shared: consumer.Shared}).context(ctx), consumer, message)
-	status := 0
-	if consumer.push {
-		status = pushStatus(err)
-	}
-	runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, status, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
-	return err
 }
 
 func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message *platform.Message) (string, error) {
+	if consumer.semaphore != nil {
+		if err := consumer.semaphore.Acquire(ctx, 1); err != nil {
+			return "retry", err
+		}
+		defer consumer.semaphore.Release(1)
+	}
 	if consumer.Tenant != nil {
 		tenant, err := consumer.Tenant(*message)
 		if err != nil {
@@ -73,11 +87,34 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 	if !validTenant(message.Tenant) {
 		return runtime.deadLetter(ctx, *message, ErrNoTenant)
 	}
+	var err error
+	if consumer.Stamp != nil {
+		key, at := consumer.Stamp(*message)
+		if key == "" || at.IsZero() {
+			return runtime.deadLetter(ctx, *message, ErrMalformed)
+		}
+		err = runtime.consumeLatest(ctx, consumer, *message, key, at)
+	} else {
+		err = runtime.consumeOnce(ctx, consumer, *message)
+	}
+	switch {
+	case err == nil:
+		return "handled", nil
+	case errors.Is(err, errStale):
+		return "stale", nil
+	case errors.Is(err, errHandled):
+		return "already handled", nil
+	default:
+		return runtime.consumerFailure(ctx, consumer, message, err)
+	}
+}
+
+func (runtime *Runtime) consumeOnce(ctx context.Context, consumer Consumer, message platform.Message) error {
 	id := message.ID
 	if consumer.Identify != nil {
-		id = consumer.Identify(*message)
+		id = consumer.Identify(message)
 	}
-	err := runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
+	return runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
 		name := consumer.Topic + "/" + id
 		if err := tx.raw.Lock(handledTable, name); err != nil {
 			return err
@@ -88,23 +125,37 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		} else if !errors.Is(err, platform.ErrNotFound) {
 			return err
 		}
-		if err := consumer.Handle(ctx, tx, *message); err != nil {
+		if err := consumer.Handle(ctx, tx, message); err != nil {
 			return err
 		}
 		_, err := tx.raw.Put(handledTable, name, true, platform.Absent)
 		return err
 	})
-	switch {
-	case err == nil:
-		return "handled", nil
-	case errors.Is(err, errHandled):
-		return "already handled", nil
-	default:
-		return runtime.consumerFailure(ctx, consumer, message, err)
-	}
+}
+
+func (runtime *Runtime) consumeLatest(ctx context.Context, consumer Consumer, message platform.Message, key string, at time.Time) error {
+	return runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
+		stamps, ok := tx.raw.(interface {
+			AdvanceConsumerStamp(consumer, key string, at time.Time) (bool, error)
+		})
+		if !ok {
+			return fmt.Errorf("%w: latest mode requires consumer watermark support", platform.ErrUnavailable)
+		}
+		advanced, err := stamps.AdvanceConsumerStamp(cmp.Or(consumer.name, consumer.Topic), key, at.Truncate(time.Microsecond))
+		if err != nil {
+			return err
+		}
+		if !advanced {
+			return errStale
+		}
+		return consumer.Handle(ctx, tx, message)
+	})
 }
 
 func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, message *platform.Message, err error) (string, error) {
+	if consumer.Stamp != nil && errors.Is(err, platform.ErrConflict) {
+		return "retry", err
+	}
 	if consumer.Poison != nil && consumer.Poison(err) {
 		return runtime.deadLetter(ctx, *message, err)
 	}
@@ -132,11 +183,12 @@ func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, pu
 	if push != (PushIngress{}) {
 		return runtime.registerPush(service, consumer, push, feature)
 	}
-	service.Subscriptions[consumer.Topic] = platform.Subscription{Topic: consumer.Topic, Handler: runtime.Handler(consumer)}
+	service.Subscriptions[consumer.Topic] = platform.Subscription{Topic: consumer.Topic, Concurrency: consumer.Concurrency, Handler: runtime.Handler(consumer)}
 	return service.declare(feature)
 }
 
 var errHandled = errors.New("already handled")
+var errStale = errors.New("stale")
 
 func (runtime *Runtime) deadLetter(ctx context.Context, message platform.Message, cause error) (string, error) {
 	if err := runtime.Deps.Queue.DeadLetter(ctx, message, safeReason(cause)); err != nil {

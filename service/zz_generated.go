@@ -33,6 +33,7 @@ import (
 	setupcity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/set-up-city"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
+	syncparkingfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/sync-parking-facilities"
 	zoneofposition "github.com/fernandocamargo/contracts-experiment/service-contracts/features/zone-of-position"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -68,6 +69,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		setupcity.Mount,
 		showpilothistory.Mount,
 		showtariff.Mount,
+		syncparkingfacilities.Mount,
 		zoneofposition.Mount,
 		func(_ *factory.Runtime, service *factory.Service) error {
 			service.OutboxRoutes["audit"] = []string{"audit"}

@@ -838,9 +838,11 @@ type Subscriber[E any] struct {
 	Name             string
 	Topic            string
 	Attempts         int
+	Concurrency      int
 	Policies         map[string]Policy
 	Transient        Transient
 	Identify         func(event E) string
+	Stamp            func(event E) (string, time.Time)
 	Tenant           func(event E) (string, error)
 	Shared           []string
 	Handle           func(ctx context.Context, env Env, event E) error
@@ -852,24 +854,18 @@ type Subscriber[E any] struct {
 
 // Subscribe declares the consumer and its start-up gates.
 func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[E]) error {
-	if subscriber.Identify == nil || subscriber.Handle == nil {
-		return fmt.Errorf("%s: Identify and Handle are needed", subscriber.Name)
+	if (subscriber.Identify == nil) == (subscriber.Stamp == nil) || subscriber.Handle == nil {
+		return fmt.Errorf("%s: Handle and exactly one of Identify and Stamp are needed", subscriber.Name)
 	}
 	services := runtime.Services.WithPolicies(subscriber.Policies)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	consumer := Consumer{
-		name:     subscriber.Name,
-		Topic:    subscriber.Topic,
-		Attempts: subscriber.Attempts,
-		Tenant:   messageTenant(subscriber.Tenant),
-		Shared:   subscriber.Shared,
-		Identify: func(message platform.Message) string {
-			event, err := decodeEvent[E](message.Body)
-			if err != nil {
-				return message.ID
-			}
-			return subscriber.Identify(event)
-		},
+		name:        subscriber.Name,
+		Topic:       subscriber.Topic,
+		Attempts:    subscriber.Attempts,
+		Concurrency: subscriber.Concurrency,
+		Tenant:      messageTenant(subscriber.Tenant),
+		Shared:      subscriber.Shared,
 		Handle: func(ctx context.Context, tx platform.Tx, message platform.Message) error {
 			event, err := decodeEvent[E](message.Body)
 			if err != nil {
@@ -885,6 +881,23 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			return nil
 		},
 		Poison: poison(subscriber.Poison),
+	}
+	if subscriber.Stamp != nil {
+		consumer.Stamp = func(message platform.Message) (string, time.Time) {
+			event, err := decodeEvent[E](message.Body)
+			if err != nil {
+				return "", time.Time{}
+			}
+			return subscriber.Stamp(event)
+		}
+	} else {
+		consumer.Identify = func(message platform.Message) string {
+			event, err := decodeEvent[E](message.Body)
+			if err != nil {
+				return message.ID
+			}
+			return subscriber.Identify(event)
+		}
 	}
 	return runtime.registerConsumer(service, consumer, subscriber.Push, featureMount{
 		name: subscriber.Name, regionSwitch: subscriber.RegionSwitch, skipMissingQueue: subscriber.SkipMissingQueue, hasFlags: len(subscriber.Flags) != 0,
@@ -926,6 +939,7 @@ type Projection[E, V any] struct {
 	Topic            string
 	View             string
 	Attempts         int
+	Concurrency      int
 	Order            func(event E) (key string, sequence int64)
 	Tenant           func(event E) (string, error)
 	Shared           []string
@@ -942,11 +956,12 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 		return fmt.Errorf("%s: Order, Project and a view are needed", projection.Name)
 	}
 	consumer := Consumer{
-		name:     projection.Name,
-		Topic:    projection.Topic,
-		Attempts: projection.Attempts,
-		Tenant:   messageTenant(projection.Tenant),
-		Shared:   projection.Shared,
+		name:        projection.Name,
+		Topic:       projection.Topic,
+		Attempts:    projection.Attempts,
+		Concurrency: projection.Concurrency,
+		Tenant:      messageTenant(projection.Tenant),
+		Shared:      projection.Shared,
 		Identify: func(message platform.Message) string {
 			event, err := decodeEvent[E](message.Body)
 			if err != nil {

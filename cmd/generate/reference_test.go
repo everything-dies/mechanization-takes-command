@@ -102,6 +102,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
+	{Kind: "consumer", Mode: "latest"},
 	{Kind: "projection"},
 	{Kind: "projection", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "schedule", Trigger: "cron", Cron: "refresh-tariff-summary", Scope: "tenant", Task: "run", Deadline: "3m", Lock: &ScheduleLock{Min: "10s", Max: "4m"}},
@@ -151,6 +152,9 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		test.Fatalf("REFERENCE.md lacks %s", strings.Join(missing, ", "))
 	}
 	for _, fixture := range []struct{ removed, diagnostic string }{
+		{"func Stamp(event Event) (string, time.Time)", "signature func Stamp(event Event) (string, time.Time)"},
+		{"| `mode` |", "field mode"},
+		{"| `concurrency` |", "field concurrency"},
 		{"func Order(event Event) (string, int64)", "signature func Order(event Event) (string, int64)"},
 		{"| `Input` |", "type Input"},
 		{"func Restrict(flags factory.Flags, input Input) error", "signature func Restrict(flags factory.Flags, input Input) error"},

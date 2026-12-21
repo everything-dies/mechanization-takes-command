@@ -55,6 +55,7 @@ func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push P
 }
 
 func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushProtocol) http.HandlerFunc {
+	handle := runtime.Handler(consumer)
 	return func(writer http.ResponseWriter, request *http.Request) {
 		ctx := Trace(request.Context(), request)
 		traceID := platform.TraceID(ctx)
@@ -81,7 +82,7 @@ func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushPro
 		default:
 			message := envelope.Message
 			message.Topic, message.TraceID = consumer.Topic, traceID
-			status := pushStatus(runtime.deliver(ctx, consumer, &message))
+			status := pushStatus(handle(ctx, message))
 			writer.WriteHeader(status)
 		}
 	}

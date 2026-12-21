@@ -104,6 +104,8 @@ type Feature struct {
 	Topic            string              `json:"topic"`
 	Ingress          Ingress             `json:"ingress"`
 	Attempts         int                 `json:"attempts"`
+	Mode             string              `json:"mode"`
+	Concurrency      *int                `json:"concurrency"`
 	View             string              `json:"view"`
 	Tenant           *TenantSource       `json:"tenant"`
 	Shared           []string            `json:"shared"`
@@ -270,6 +272,10 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		case field == "capacity" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
+		case field == "mode" && feature.Mode != "once" && feature.Mode != "latest":
+			add("mode must be once or latest")
+		case field == "concurrency" && (feature.Concurrency == nil || *feature.Concurrency < 0):
+			add("concurrency must be a nonnegative whole number")
 		case field == "tracked" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
 		case field == "replay":
@@ -1262,6 +1268,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	if feature.SkipMissingQueue {
 		settings += "SkipMissingQueue: true,\n"
 	}
+	if feature.Concurrency != nil {
+		settings += fmt.Sprintf("Concurrency: %d,\n", *feature.Concurrency)
+	}
 	optional := func(name string) string {
 		if present[name] {
 			return fmt.Sprintf("%s: %s,\n", name, name)
@@ -1277,8 +1286,8 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "consumer":
-		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%sIdentify: Identify,\nHandle: Handle,\n%s%s})\n",
-			feature.name, feature.Topic, max(feature.Attempts, 1), settings, optional("Tenant"), policies(feature.Calls), optional("Poison"), optional("Transient"))
+		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%s%s%sHandle: Handle,\n%s%s})\n",
+			feature.name, feature.Topic, max(feature.Attempts, 1), settings, optional("Tenant"), policies(feature.Calls), optional("Identify"), optional("Stamp"), optional("Poison"), optional("Transient"))
 	case "projection":
 		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\n%s%sOrder: Order,\nProject: Project,\n%s})\n",
 			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), settings, optional("Tenant"), optional("Poison"))

@@ -1,0 +1,9 @@
+{
+  "kind": "consumer",
+  "topic": "asset-registry.facilities",
+  "mode": "latest",
+  "tenant": {"from": "payload"},
+  "skipMissingQueue": true,
+  "attempts": 5,
+  "audit": false
+}

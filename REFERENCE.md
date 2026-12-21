@@ -78,6 +78,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `rollback-city-tariffs` | A tracked `Process` restores tariff records from a saved city revision. Enable it with the region switch. |
 | `resend-loyalty-rules` | A tracked `Process` resends original loyalty-rule deliveries in the operator's city. Enable it with the region switch. |
 | `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
+| `sync-parking-facilities` | `Stamp` and `Handle` keep the latest asset register snapshot for each city parking facility. |
 | `pilot-history` | `Order` and `Project` maintain a sequenced promotion history. |
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
@@ -825,6 +826,8 @@ A consumer handles the messages of one topic. The queue delivers each message **
 {
   "kind": "consumer",
   "topic": "promotion.events",
+  "mode": "once",
+  "concurrency": 0,
   "attempts": 3
 }
 ```
@@ -834,6 +837,8 @@ A consumer handles the messages of one topic. The queue delivers each message **
 | `topic` | the topic. One consumer for each topic. |
 | `ingress` | Consumer or projection delivery settings. `kind` is `queue` by default or `push`; push requires a POST `route`. `protocol` defaults to `cloudevents`. Push cannot use `skipMissingQueue`. |
 | `attempts` | the deliveries before a message that keeps failing goes to the dead letter queue |
+| `mode` | `once` by default, using `Identify`. Use `latest` with `Stamp` to apply only strictly newer snapshots. |
+| `concurrency` | Maximum in-flight deliveries per replica for a consumer or projection. A nonnegative whole number. Zero uses the platform default. For pull ingress the subscription carries the limit to the queue. |
 | `flags` | the flags that `Handle` reads for the message's city. |
 | `calls` | the policy of each service, as in Part 2 |
 | `skipMissingQueue` | for consumers and projections, set `"skipMissingQueue": true` to skip a missing topic at start-up. A missing required topic or a broker inspection error fails `Start`. |
@@ -856,17 +861,20 @@ For each delivery, in this order:
 
 1. It takes the trace id from the message, or makes one.
 2. With `envelope`, it checks the message tenant. With `payload`, it decodes `Event` first and calls **`Tenant`**. Missing and reserved tenants, malformed bodies and tenant `FieldError` results go to dead letters at once.
-3. It calls **`Identify`**. It acknowledges and skips a message with an id that it already handled.
-4. It calls **`Handle`** in one transaction, scoped to the message's tenant. It marks the message as handled in the same transaction. A crash cannot mark it without the change.
+3. In `once` mode it calls **`Identify`**. It acknowledges a message with an id it already handled and records each new id in the transaction that runs **`Handle`**.
+4. In `latest` mode it calls **`Stamp`**. An empty key or zero timestamp goes straight to dead letters. The runtime truncates the timestamp to microseconds and advances the watermark with a conditional upsert in the city's transaction. An older or equal timestamp is acknowledged as `stale`. A newer timestamp advances the watermark and calls **`Handle`** in the same transaction. Watermarks have no age limit.
 5. On success, it acknowledges the message.
-6. On an error that **`Poison`** names, it moves the message to the dead letter queue at once, with a safe reason. On another error, it asks for a redelivery, until `attempts`. Then the message goes to the dead letter queue. A dead letter never blocks the next messages.
+6. A latest-mode write conflict asks for redelivery, even at the attempt limit. Other errors follow the usual policy. **`Poison`** can send a delivery to dead letters at once, with a safe reason. Other failures ask for redelivery until `attempts`, then go to dead letters.
 7. It writes one log line.
+
+With a positive `concurrency`, the runtime waits for a slot before processing the delivery. If the context ends during the wait, a pull delivery is retried and a push delivery receives HTTP 503.
 
 ### 4.3 The functions
 
 ```go
 func Tenant(event Event) (string, error) // required for tenant.from payload
-func Identify(event Event) string
+func Identify(event Event) string // required in once mode
+func Stamp(event Event) (string, time.Time) // required in latest mode
 func Handle(ctx context.Context, env factory.Env, event Event) error
 func Poison(err error) bool      // optional
 func Transient(err error) bool   // optional
@@ -875,6 +883,8 @@ func Transient(err error) bool   // optional
 **`Tenant`.** Return the city from the decoded event. Consumers and projections use this city for their transaction and log. A transient resolution failure follows the feature’s retry policy.
 
 **`Identify`.** Decide the id that recognises a message that arrives again. Use the id that the sender gives the event, not a value that changes between deliveries.
+
+**`Stamp`.** Return the entity's key and the timestamp from the producer. Declare only the contract for the chosen mode. For example, `sync-parking-facilities` uses each facility's id and the asset register's update time.
 
 **`Handle`.** Decide what one message changes. `env.Caller` holds only the tenant.
 
@@ -907,7 +917,7 @@ func Handle(_ context.Context, env factory.Env, event Event) error {
 
 **Mistakes to avoid:**
 - Return every error. Do not acknowledge a message that failed.
-- Do not deduplicate yourself. `Identify` is enough.
+- Let the runtime deduplicate by `Identify` or order snapshots by `Stamp`.
 - A row that is missing now can arrive later. Return `platform.ErrNotFound` as it is: the build retries it. Return `factory.NotFound` only when the row can never arrive.
 
 ---
@@ -931,7 +941,7 @@ A projection keeps a read model (a **view**) from the events of one topic. A rou
 |---|---|
 | `view` | the view's table. |
 
-`topic` and `attempts` are as in Part 4.
+`topic`, `attempts` and `concurrency` are as in Part 4.
 
 ### 5.2 What the build guarantees
 

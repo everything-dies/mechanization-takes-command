@@ -120,16 +120,20 @@ func (registry flagRegistry) checkReads(positions *token.FileSet, file *ast.File
 	for key := range registry {
 		keys[pascal(key)] = key
 	}
-	flagsPackage := ""
+	flagsPackages := make(map[string]bool)
 	for _, imported := range file.Imports {
-		if imported.Path.Value == strconv.Quote(serviceContractsModule+"/flags") {
-			flagsPackage = "flags"
+		path, err := strconv.Unquote(imported.Path.Value)
+		if err == nil && path == serviceContractsModule+"/flags" {
+			name := "flags"
 			if imported.Name != nil {
-				flagsPackage = imported.Name.Name
+				name = imported.Name.Name
+			}
+			if name != "_" {
+				flagsPackages[name] = true
 			}
 		}
 	}
-	if flagsPackage == "" || flagsPackage == "_" {
+	if len(flagsPackages) == 0 {
 		return nil
 	}
 	var problem error
@@ -141,11 +145,11 @@ func (registry flagRegistry) checkReads(positions *token.FileSet, file *ast.File
 		switch reference := node.(type) {
 		case *ast.SelectorExpr:
 			qualifier, ok := reference.X.(*ast.Ident)
-			if ok && qualifier.Obj == nil && qualifier.Name == flagsPackage {
+			if ok && qualifier.Obj == nil && flagsPackages[qualifier.Name] {
 				name = reference.Sel
 			}
 		case *ast.Ident:
-			if flagsPackage == "." && reference.Obj == nil && (len(stack) == 0 || !selectorName(stack[len(stack)-1], reference)) {
+			if flagsPackages["."] && reference.Obj == nil && (len(stack) == 0 || !selectorName(stack[len(stack)-1], reference)) {
 				name = reference
 			}
 		}

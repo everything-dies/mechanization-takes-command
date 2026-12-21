@@ -18,6 +18,13 @@ type NumberFlag = flags.NumberFlag
 
 type flagValues map[string]any
 
+func hasFlagRevision(client openfeature.IClient) bool {
+	_, ok := client.(interface {
+		Revision(context.Context) (string, error)
+	})
+	return ok
+}
+
 func (values flagValues) On(flag BoolFlag) bool {
 	value, _ := values[flag.Name()].(bool)
 	return value
@@ -34,6 +41,10 @@ func (values flagValues) Number(flag NumberFlag) int64 {
 }
 
 func (runtime *Runtime) flags(ctx context.Context, tenant string, names []string) Flags {
+	return runtime.captureFlags(ctx, tenant, names, flags.Default)
+}
+
+func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names []string, defaultFor func(string) any) flagValues {
 	if len(names) == 0 {
 		return flagValues(nil)
 	}
@@ -55,7 +66,7 @@ func (runtime *Runtime) flags(ctx context.Context, tenant string, names []string
 		}
 		var defaults int64
 		for _, name := range names {
-			fallback := flags.Default(name)
+			fallback := defaultFor(name)
 			value, failed := fallback, true
 			if client != nil && revisionError == nil && ctx.Err() == nil {
 				value, failed = evaluateFlag(ctx, client, target, name, fallback)

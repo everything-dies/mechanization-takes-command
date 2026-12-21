@@ -13,6 +13,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"
 )
@@ -33,7 +34,7 @@ func TestEventSurchargeRequiresTheCityFlag(test *testing.T) {
 	})
 	database := postgres.New(storetest.New(test))
 	service, err := NewService(platform.Dependencies{
-		Clock: fake.NewClock(), Logger: &fake.Logger{}, Store: database, Flags: api.NewClient(),
+		Clock: fake.NewClock(), Logger: &fake.Logger{}, Store: database, Flags: tariffFlagClient{api.NewClient()},
 		Tokens: fake.Tokens{"clerk": {Tenant: "porto", Grants: map[string][]string{"lisbon": {"write"}}}},
 	})
 	if err != nil {
@@ -82,6 +83,10 @@ func TestEventSurchargeRequiresTheCityFlag(test *testing.T) {
 		test.Fatal(err)
 	}
 }
+
+type tariffFlagClient struct{ openfeature.IClient }
+
+func (tariffFlagClient) Revision(context.Context) (string, error) { return "test", nil }
 
 func surcharge(enabled bool) map[string]memprovider.InMemoryFlag {
 	return map[string]memprovider.InMemoryFlag{

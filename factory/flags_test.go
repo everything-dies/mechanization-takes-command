@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
@@ -71,6 +72,68 @@ func TestFlagProviderErrorUsesAndCountsTheDefault(test *testing.T) {
 	}
 }
 
+func TestFlagRequestRetriesCaptureAcrossDatasetReload(test *testing.T) {
+	const pilotMaxArms = "pilot-max-arms"
+	dataset := func(revision string, surcharge bool, arms int64) map[string]memprovider.InMemoryFlag {
+		return map[string]memprovider.InMemoryFlag{
+			"revision":                  {State: memprovider.Enabled, DefaultVariant: "current", Variants: map[string]any{"current": revision}},
+			flags.EventSurcharge.Name(): {State: memprovider.Enabled, DefaultVariant: "current", Variants: map[string]any{"current": surcharge}},
+			pilotMaxArms:                {State: memprovider.Enabled, DefaultVariant: "current", Variants: map[string]any{"current": arms}},
+		}
+	}
+	provider := memprovider.NewInMemoryProvider(dataset("1", true, 3))
+	client := reloadingFlagClient{
+		IClient: rawFlagClient(test, provider),
+		reload:  sync.OnceFunc(func() { provider.UpdateFlags(dataset("2", false, 4)) }),
+	}
+	runtime := New(platform.Dependencies{Flags: client})
+	snapshot := runtime.captureFlags(test.Context(), "lisbon", []string{flags.EventSurcharge.Name(), pilotMaxArms}, func(name string) any {
+		if name == pilotMaxArms {
+			return int64(2)
+		}
+		return flags.Default(name)
+	})
+	if surcharge, arms := snapshot.On(flags.EventSurcharge), snapshot[pilotMaxArms]; surcharge || arms != int64(4) {
+		test.Fatalf("request got surcharge %t and %v pilot arms, want false and 4 from revision 2", surcharge, arms)
+	}
+}
+
+type reloadingFlagClient struct {
+	openfeature.IClient
+	reload func()
+}
+
+func (client reloadingFlagClient) Revision(ctx context.Context) (string, error) {
+	return client.StringValue(ctx, "revision", "", openfeature.NewEvaluationContext("lisbon", nil))
+}
+
+func (client reloadingFlagClient) BooleanValueDetails(ctx context.Context, flag string, fallback bool, target openfeature.EvaluationContext, options ...openfeature.Option) (openfeature.BooleanEvaluationDetails, error) {
+	value, err := client.IClient.BooleanValueDetails(ctx, flag, fallback, target, options...)
+	client.reload()
+	return value, err
+}
+
+func TestFlagProviderMustExposeDatasetRevision(test *testing.T) {
+	client := rawFlagClient(test, memprovider.NewInMemoryProvider(nil))
+	service, err := Build(platform.Dependencies{Flags: client, Clock: fake.NewClock(), Logger: &fake.Logger{}}, func(runtime *Runtime, service *Service) error {
+		return Serve(runtime, service, Endpoint[struct{}, struct{}, struct{}]{
+			Name: "show-tariff", Route: "GET /tariffs", Flags: []string{flags.EventSurcharge.Name()},
+			Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+			Steps: func(context.Context, Env, struct{}, struct{}) (struct{}, error) { return struct{}{}, nil },
+		})
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if err := service.Start(test.Context()); err == nil || !strings.Contains(err.Error(), "must expose dataset revisions") {
+		test.Fatalf("Start with unversioned flag client = %v", err)
+	}
+}
+
+type revisionFlagClient struct{ openfeature.IClient }
+
+func (*revisionFlagClient) Revision(context.Context) (string, error) { return "1", nil }
+
 func TestFlagServiceRequiresAValidInitialDataset(test *testing.T) {
 	for _, dataset := range []string{"", `{"event-surcharge":{}}`} {
 		service, err := Build(platform.Dependencies{Files: flagFile{dataset: dataset}}, func(runtime *Runtime, service *Service) error {
@@ -120,7 +183,11 @@ func TestAskOnlyFlagServiceWaitsForItsInitialDataset(test *testing.T) {
 	}
 }
 
-func flagClient(test *testing.T, provider *memprovider.InMemoryProvider) *openfeature.Client {
+func flagClient(test *testing.T, provider *memprovider.InMemoryProvider) *revisionFlagClient {
+	return &revisionFlagClient{IClient: rawFlagClient(test, provider)}
+}
+
+func rawFlagClient(test *testing.T, provider *memprovider.InMemoryProvider) *openfeature.Client {
 	test.Helper()
 	api := isolated.NewAPI()
 	if err := api.SetProviderAndWait(test.Context(), provider); err != nil {

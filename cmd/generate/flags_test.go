@@ -17,6 +17,32 @@ func TestBuildRejectsAnUnlistedFlag(test *testing.T) {
 	expect(test, run(test, root), `flag "event-surcharge" must be listed`, "contracts.go:")
 }
 
+func TestBuildRejectsUnlistedFlagForImportSpellings(test *testing.T) {
+	for _, spec := range []struct{ name, declaration string }{
+		{"raw string", "parkingflags `github.com/fernandocamargo/contracts-experiment/service-contracts/flags`"},
+		{"blank", "_ `github.com/fernandocamargo/contracts-experiment/service-contracts/flags`\n\t\tparkingflags \"github.com/fernandocamargo/contracts-experiment/service-contracts/flags\""},
+		{"trailing blank", "parkingflags \"github.com/fernandocamargo/contracts-experiment/service-contracts/flags\"\n\t\t_ \"github.com/fernandocamargo/contracts-experiment/service-contracts/flags\""},
+		{"dot", ". `github.com/fernandocamargo/contracts-experiment/service-contracts/flags`"},
+		{"other name", "renamedflags `github.com/fernandocamargo/contracts-experiment/service-contracts/flags`"},
+	} {
+		test.Run(spec.name, func(test *testing.T) {
+			root := test.TempDir()
+			copyFixture(test, filepath.Join("..", "..", "flags", "flags.json"), filepath.Join(root, "flags", "flags.json"))
+			contracts := strings.Replace(good, `"context"`, "\"context\"\n\t\t"+spec.declaration, 1)
+			qualifier := "parkingflags.EventSurcharge"
+			if spec.name == "dot" {
+				qualifier = "EventSurcharge"
+			}
+			if spec.name == "other name" {
+				qualifier = "renamedflags.EventSurcharge"
+			}
+			contracts = strings.Replace(contracts, "return Output{}, nil", "_ = env.Flags.On("+qualifier+"); return Output{}, nil", 1)
+			feature(test, root, "show-tariff", `{"route":"GET /tariffs/{id}","resource":{"table":"tariffs","param":"id"}}`, contracts)
+			expect(test, run(test, root), `flag "event-surcharge" must be listed`, "contracts.go:")
+		})
+	}
+}
+
 func TestRestrictSignatureAndStub(test *testing.T) {
 	const declaration = `{"route":"GET /tariffs/{id}","resource":{"table":"tariffs","param":"id"},"restrict":true}`
 	const signature = "func Restrict(flags factory.Flags, input Input) error"

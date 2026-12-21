@@ -15,12 +15,17 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/service"
 	"github.com/jackc/pgx/v5"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"
 	"github.com/riverqueue/river"
 )
 
 type freeHourRelayLog map[string]chan struct{}
+
+type freeHourFlagClient struct{ openfeature.IClient }
+
+func (freeHourFlagClient) Revision(context.Context) (string, error) { return "test", nil }
 
 func (logger freeHourRelayLog) Log(ctx context.Context, event string, fields map[string]any) {
 	if event != "outbox.delivery" || fields["outcome"] != "sent" {
@@ -59,7 +64,7 @@ func TestFreeHourRulePublication(test *testing.T) {
 			test.Error(err)
 		}
 	})
-	deps.Flags = api.NewClient()
+	deps.Flags = freeHourFlagClient{api.NewClient()}
 	deps.Logger = sent
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{TestOnly: true})
 	deps.Operations = postgres.Operations{}

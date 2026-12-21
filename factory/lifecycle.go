@@ -169,6 +169,9 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			if runtime.Deps.Flags.State() != openfeature.ReadyState {
 				return errors.New("the feature flag provider is not ready")
 			}
+			if !hasFlagRevision(runtime.Deps.Flags) {
+				return errors.New("the feature flag provider must expose dataset revisions")
+			}
 		}
 		if err := runtime.Recover(startContext); err != nil {
 			return err

@@ -22,6 +22,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/service"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"
 	"github.com/riverqueue/river"
@@ -369,7 +370,7 @@ func TestServiceLifecycle(test *testing.T) {
 		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
 		instance, err := service.NewService(platform.Dependencies{
 			Deployment: platform.Deployment{Region: "eu-central"},
-			Clock:      fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: api.NewClient(),
+			Clock:      fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
 			Operations: postgres.Operations{},
 			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
 			Jobs: lifecycleJobs{
@@ -410,6 +411,10 @@ func TestServiceLifecycle(test *testing.T) {
 		}
 	})
 }
+
+type lifecycleFlagClient struct{ openfeature.IClient }
+
+func (lifecycleFlagClient) Revision(context.Context) (string, error) { return "1", nil }
 
 type observeDone struct {
 	context.Context

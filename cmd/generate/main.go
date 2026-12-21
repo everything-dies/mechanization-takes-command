@@ -92,6 +92,7 @@ type Feature struct {
 	Isolation        string              `json:"isolation"`
 	Retries          *int                `json:"retries"`
 	Idempotent       bool                `json:"idempotent"`
+	Auth             *AuthSettings       `json:"auth"`
 	Optional         bool                `json:"optional"`
 	Allowance        *Allowance          `json:"allowance"`
 	Capacity         *Capacity           `json:"capacity"`
@@ -126,6 +127,25 @@ type Feature struct {
 	name           string // the folder
 	replayAttempts int
 	publishCatalog sinkCatalog
+}
+
+type AuthSettings struct {
+	Kind    *string `json:"kind"`
+	MaxSkew *string `json:"maxSkew"`
+}
+
+func (auth *AuthSettings) kind() string {
+	if auth != nil && auth.Kind != nil {
+		return *auth.Kind
+	}
+	return "bearer"
+}
+
+func (auth *AuthSettings) maxSkew() string {
+	if auth != nil && auth.MaxSkew != nil {
+		return *auth.MaxSkew
+	}
+	return "5m"
 }
 
 // TenantSource declares where a feature gets its tenant scope.
@@ -261,9 +281,11 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("isolation must be serializable")
 		case field == "retries" && (feature.Isolation == "" || feature.Retries == nil || *feature.Retries < 0):
 			add("retries requires serializable isolation and a nonnegative integer")
+		case field == "auth" && feature.Auth == nil:
+			add("auth must be an object")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
-		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
 	}
@@ -605,6 +627,14 @@ func (feature *Feature) readOnly() bool {
 
 func (feature *Feature) tenantProblems(params map[string]bool) []string {
 	var problems []string
+	authKind := feature.Auth.kind()
+	if authKind != "bearer" && authKind != "hmac" {
+		problems = append(problems, fmt.Sprintf("unsupported auth.kind %q", authKind))
+	}
+	maxSkew, err := time.ParseDuration(feature.Auth.maxSkew())
+	if err != nil || maxSkew <= 0 {
+		problems = append(problems, "auth.maxSkew must be a positive duration")
+	}
 	switch feature.Permission {
 	case "", "read", "write":
 	default:
@@ -625,6 +655,9 @@ func (feature *Feature) tenantProblems(params map[string]bool) []string {
 	case "http", "saga":
 		switch source.From {
 		case "token", "partner":
+			if source.From == "partner" && authKind != "hmac" {
+				problems = append(problems, `tenant.from "partner" requires auth.kind "hmac"`)
+			}
 			if feature.Permission == "" {
 				problems = append(problems, fmt.Sprintf("tenant.from %s requires permission", source.From))
 			}
@@ -1168,6 +1201,9 @@ func common(feature *Feature) string {
 	}
 	if feature.Permission != "" {
 		text += fmt.Sprintf("Permission: %q,\n", feature.Permission)
+	}
+	if feature.Auth.kind() == "hmac" {
+		text += fmt.Sprintf("PartnerMaxSkew: %s,\n", duration(feature.Auth.maxSkew()))
 	}
 	if request := feature.Request; request != nil {
 		text += fmt.Sprintf("Request: factory.Request{Format: %q, FileField: %q, MaxBytes: %d, Accept: %s},\n",

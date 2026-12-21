@@ -294,9 +294,12 @@ A facility import declares a per-caller rate and a bounded worker queue.
 |---|---|
 | `kind` | `http` (the default), `saga`, `consumer`, `projection` or `schedule`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
-| `roles` | the roles that may call. Empty: any caller with a valid token. |
+| `roles` | the roles that may call. Empty permits any authenticated caller. |
 | `tenant` | declares the tenant source, for example `"tenant": {"from": "path", "param": "city"}`. |
-| `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route uses the registered authenticated partner's city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
+| `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route requires `auth.kind: hmac` and uses the authenticated partner's registered city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
+| `auth.kind` | HTTP, sagas and flows use `bearer` by default, or `hmac` for RFC 9421 signed partner requests. Sign `@method`, `@path`, `@query`, `content-digest`, and `idempotency-key` when present. Include `created` and use the registered partner ID as `keyid`. |
+| `auth.maxSkew` | Positive duration before and after server time allowed for a signature's creation time. Defaults to `5m`. An accepted signature can be used once. Sign each retry again and reuse its idempotency key. |
+| `auth` | Authentication settings for an HTTP, saga or flow feature. |
 | `tenant.param` | the route path parameter that carries the city when `tenant.from` is `path`. |
 | `permission` | `read` or `write` for the resolved city. Required for a path tenant. The `write` grant includes `read`. A route declared with `read` runs in a read-only transaction. Writing routes require `write` when they declare a permission. |
 | `shared` | lists the shared tables the feature writes, for example `"shared": ["tenants"]`. Table names come from `store/shared.json`. Read methods and column filters can be used without declaring write access. Writes to `tenants` require both the existing and incoming rows, where present, to belong to the deployment region. |
@@ -370,7 +373,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 For each request, the build does these steps in this order:
 
 1. It reads the trace id from `X-Trace-Id`, or makes a new one. It sends the trace id back.
-2. It verifies the bearer token (401 for an invalid token, 503 when verification is unavailable).
+2. It authenticates the request. Bearer verification returns 401 for an invalid token and 503 when verification is unavailable. Partner authentication reads the body within the route limit (413), verifies the digest and signature, and claims the signature before passing the authenticated partner to the pipeline. Invalid or repeated signatures get the same 401 response.
 3. It checks the roles (403).
 4. It resolves the tenant.
 5. It checks the required grant (403).
@@ -387,6 +390,8 @@ For each request, the build does these steps in this order:
 16. With `optional`, it calls **`Optional`**.
 17. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
 18. It writes one log line.
+
+For enabled HMAC routes, configure `Dependencies.Partners`, `postgres.New(pool)` for the store and `postgres.NewWorkerJobs(pool, river.Config{})` for jobs. The service registers the River worker that removes expired replay claims. An idempotent retry uses a fresh signature and the original idempotency key.
 
 ### Audit
 
@@ -629,7 +634,7 @@ The rollback example reads a city-scoped document in `tariff-revisions`, keyed b
 func Ask(ctx context.Context, services factory.Services, input Input) (Output, error)
 ```
 
-`Ask` forwards the validated and authorized request to an outside service. The route makes no store transaction and holds no database connection while waiting. Calls use the service policy and its circuit breaker; an unavailable service answers 503 and a refusal answers 422. `ask` takes no resource, idempotency, optional answer or isolation setting.
+`Ask` forwards the validated and authorized request to an outside service. The outside call runs outside a store transaction and holds no database connection while waiting. Calls use the service policy and its circuit breaker; an unavailable service answers 503 and a refusal answers 422. `ask` takes no resource, idempotency, optional answer or isolation setting.
 
 ### 2.10 `Optional` (`"optional": true`)
 

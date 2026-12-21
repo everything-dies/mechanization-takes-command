@@ -149,7 +149,7 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 	ctx := Trace(request.Context(), request)
 	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 	var caller platform.Identity
-	if err := runtime.routeCaller(request.WithContext(ctx), roles, endpoint.Tenant, permission, &caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request.WithContext(ctx), endpoint.PartnerMaxSkew, 0, roles, endpoint.Tenant, permission, &caller); err != nil {
 		status := Fail(writer, err)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return

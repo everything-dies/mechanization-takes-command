@@ -55,6 +55,11 @@ func TestGeneratedTablesHideTrackedRuntimeHandles(test *testing.T) {
 	}
 }
 
+func TestPartnerSignaturesHaveNoFeatureHandle(test *testing.T) {
+	err := checkTableHandle(filepath.Join("..", ".."), "resource.row", "partner_signatures")
+	expect(test, err, "partner_signatures")
+}
+
 func TestTableGeneratorRejectsBrokenSchemas(test *testing.T) {
 	fixtures := []struct {
 		name, diagnostic string

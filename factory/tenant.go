@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -69,11 +70,28 @@ func (source TenantSource) check(roles []string, permission string) error {
 	}
 }
 
+func (runtime *Runtime) routeCallerWithAuth(writer http.ResponseWriter, request *http.Request, partnerMaxSkew time.Duration, maxBytes int64,
+	roles []string, source TenantSource, permission string, caller *platform.Identity) error {
+	if partnerMaxSkew == 0 {
+		return runtime.routeCaller(request, roles, source, permission, caller)
+	}
+	identity, err := runtime.identifyPartner(writer, request, partnerMaxSkew, maxBytes)
+	if err != nil {
+		return err
+	}
+	return runtime.scopeCaller(request, roles, source, permission, caller, identity, true)
+}
+
 func (runtime *Runtime) routeCaller(request *http.Request, roles []string, source TenantSource, permission string, caller *platform.Identity) error {
 	identity, err := runtime.Identify(request)
 	if err != nil {
 		return err
 	}
+	return runtime.scopeCaller(request, roles, source, permission, caller, identity, false)
+}
+
+func (runtime *Runtime) scopeCaller(request *http.Request, roles []string, source TenantSource, permission string,
+	caller *platform.Identity, identity platform.Identity, signedPartner bool) error {
 	*caller = identity
 	if err := Require(identity, roles); err != nil {
 		return err
@@ -86,6 +104,9 @@ func (runtime *Runtime) routeCaller(request *http.Request, roles []string, sourc
 	case "path":
 		caller.Tenant = request.PathValue(source.Param)
 	case "partner":
+		if signedPartner {
+			break
+		}
 		caller.Tenant = ""
 		if caller.Partner == "" || runtime.Deps.Partners == nil {
 			return Forbidden("a registered partner is required")

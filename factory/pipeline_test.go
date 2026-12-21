@@ -19,10 +19,8 @@ import (
 )
 
 func TestThePipelineOrder(test *testing.T) {
-	// Section 3.4 stages still to come:
-	// M3: HMAC and replay protection, Parse, and Format.
-	// M5: durable Process admission with a status route.
-	// M7: the audit record and per-request metrics (N-16).
+	// M6 adds partner HMAC and signature replay protection.
+	// M7 adds per-request metrics (N-16).
 	pool := storetest.New(test)
 	database := postgres.New(pool)
 	if err := database.Transaction(test.Context(), platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {

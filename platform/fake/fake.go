@@ -1,4 +1,4 @@
-// Package fake provides test doubles for platform time, tokens and logging.
+// Package fake provides test doubles for platform time, identity, queues and logging.
 package fake
 
 import (
@@ -131,6 +131,21 @@ func (tokens Tokens) Verify(ctx context.Context, token string) (platform.Identit
 	}
 	return identity, nil
 }
+
+// Partners is a fixed table of inbound partner credentials.
+type Partners map[string]platform.PartnerCredentials
+
+// Lookup returns the configured partner, including its rotated secrets and grants.
+func (partners Partners) Lookup(ctx context.Context, id string) (platform.PartnerCredentials, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return platform.PartnerCredentials{}, false, err
+	}
+	partner, ok := partners[id]
+	return partner, ok, nil
+}
+
+// Send accepts outbound partner messages in tests.
+func (Partners) Send(ctx context.Context, _ string, _ platform.Webhook) error { return ctx.Err() }
 
 // ---- Logger ------------------------------------------------------------------------------------------------------
 

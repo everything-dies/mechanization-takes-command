@@ -6,6 +6,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/jwtauth"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -105,6 +107,40 @@ func TestVerifyJWT(test *testing.T) {
 			checkRejection(test, tokens, sign(test, jwt.SigningMethodRS256, rsaKey, "first", changed))
 		})
 	}
+	test.Run("HS256 with public key", func(test *testing.T) {
+		publicKey := x509.MarshalPKCS1PublicKey(&rsaKey.PublicKey)
+		token := sign(test, jwt.SigningMethodHS256, publicKey, "first", valid)
+		service, err := factory.Build(platform.Dependencies{Tokens: tokens, Logger: &fake.Logger{}},
+			func(runtime *factory.Runtime, service *factory.Service) error {
+				return factory.Ask(runtime, service, factory.AskEndpoint[struct{}, struct{}]{
+					Name: "read-tariff", Route: "GET /tariff", Permission: "read",
+					Validate:  func(struct{}) error { return nil },
+					Authorize: func(platform.Identity, struct{}) error { return nil },
+					Ask: func(context.Context, factory.Services, struct{}) (struct{}, error) {
+						test.Error("rejected token reached the feature")
+						return struct{}{}, nil
+					},
+				})
+			})
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := service.Start(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		defer func() {
+			if err := service.Stop(test.Context()); err != nil {
+				test.Error(err)
+			}
+		}()
+		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/tariff", nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		response := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			test.Errorf("HS256 returned %d, want 401", response.Code)
+		}
+	})
 	test.Run("alg none", func(test *testing.T) {
 		checkRejection(test, tokens, sign(test, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "first", valid))
 	})

@@ -33,6 +33,9 @@ type OutboxDelivery = sqlc.OutboxDelivery
 // OutboxMessage is the generated database row model.
 type OutboxMessage = sqlc.OutboxMessage
 
+// PartnerSignature is the generated database row model.
+type PartnerSignature = sqlc.PartnerSignature
+
 // PricePilot is the generated database row model.
 type PricePilot = sqlc.PricePilot
 

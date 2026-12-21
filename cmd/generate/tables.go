@@ -184,6 +184,10 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if definition := schema[name]; definition != nil && definition.view {
 				continue
 			}
+			// Replay claims are global to a partner and available only through the runtime.
+			if name == "partner_signatures" {
+				continue
+			}
 			tenant := !slices.Contains(shared, name)
 			if definition := schema[name]; tenant && definition != nil {
 				if err := definition.checkTenantUniqueness(); err != nil {

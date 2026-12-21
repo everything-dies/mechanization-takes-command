@@ -19,6 +19,7 @@ import (
 	exportpilotresults "github.com/fernandocamargo/contracts-experiment/service-contracts/features/export-pilot-results"
 	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
 	importzones "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-zones"
+	joinparkingpromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/join-parking-promotion"
 	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
 	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
@@ -52,6 +53,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		exportpilotresults.Mount,
 		importfacilities.Mount,
 		importzones.Mount,
+		joinparkingpromotion.Mount,
 		listfacilities.Mount,
 		orderassignmentrules.Mount,
 		pilothistory.Mount,

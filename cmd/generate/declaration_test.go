@@ -66,6 +66,24 @@ func TestTenantAndSharedDeclarations(test *testing.T) {
 	}
 }
 
+func TestAuthDeclarationRefusals(test *testing.T) {
+	for _, fixture := range []struct{ name, auth, tenant, want string }{
+		{"bad-kind", `"auth":{"kind":"basic"}`, "token", `unsupported auth.kind`},
+		{"bad-duration", `"auth":{"maxSkew":"later"}`, "token", "auth.maxSkew must be a positive duration"},
+		{"zero-skew", `"auth":{"maxSkew":"0s"}`, "token", "auth.maxSkew must be a positive duration"},
+		{"empty-skew", `"auth":{"maxSkew":""}`, "token", "auth.maxSkew must be a positive duration"},
+		{"partner-without-hmac", `"auth":{"kind":"bearer"}`, "partner", `tenant.from "partner" requires auth.kind "hmac"`},
+		{"partner-default-bearer", `"kind":"http"`, "partner", `tenant.from "partner" requires auth.kind "hmac"`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			declaration := `{"route":"GET /cities","permission":"read",` + fixture.auth + `,"tenant":{"from":"` + fixture.tenant + `"}}`
+			feature(test, root, fixture.name, declaration, "")
+			expect(test, run(test, root), fixture.want)
+		})
+	}
+}
+
 func TestClosedDeclarations(test *testing.T) {
 	const transient = "func Transient(err error) bool { return false }\n"
 	cases := []struct {

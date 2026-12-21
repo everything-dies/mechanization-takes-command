@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -27,6 +28,8 @@ type AskEndpoint[I, O any] struct {
 	Restrict     func(Flags, I) error
 	Authorize    func(platform.Identity, I) error
 	Ask          func(context.Context, Services, I) (O, error)
+
+	PartnerMaxSkew time.Duration
 }
 
 // Ask registers a forwarding route that does not acquire a database connection.
@@ -50,14 +53,16 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
 	return service.declare(featureMount{
-		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch, hasFlags: len(endpoint.Flags) > 0,
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		partnerAuth: endpoint.PartnerMaxSkew != 0, hasFlags: len(endpoint.Flags) > 0,
 		mount: func(active *Service) error {
 			return active.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
 				ctx := Trace(request.Context(), request)
 				writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 				var caller platform.Identity
 				status := func() int {
-					if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller); err != nil {
+					tracedRequest := request.WithContext(ctx)
+					if err := runtime.routeCallerWithAuth(writer, tracedRequest, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller); err != nil {
 						return Fail(writer, err)
 					}
 					if limiter != nil {
@@ -66,13 +71,13 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 						}
 					}
 					var input I
-					if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch {
-						if _, err := Decode(request, &input); err != nil {
+					if tracedRequest.Method == http.MethodPost || tracedRequest.Method == http.MethodPut || tracedRequest.Method == http.MethodPatch {
+						if _, err := Decode(tracedRequest, &input); err != nil {
 							return Fail(writer, err)
 						}
 					}
 					if endpoint.Bind != nil {
-						if err := endpoint.Bind(&input, request); err != nil {
+						if err := endpoint.Bind(&input, tracedRequest); err != nil {
 							return Fail(writer, err)
 						}
 					}

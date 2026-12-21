@@ -88,6 +88,12 @@ type OutboxMessage struct {
 	CreatedAt pgtype.Timestamptz `db:"created_at"`
 }
 
+type PartnerSignature struct {
+	Partner   string             `db:"partner"`
+	Signature []byte             `db:"signature"`
+	ExpiresAt pgtype.Timestamptz `db:"expires_at"`
+}
+
 type PricePilot struct {
 	Tenant   string             `db:"tenant"`
 	ID       string             `db:"id"`

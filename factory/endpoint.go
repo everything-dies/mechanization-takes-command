@@ -109,6 +109,8 @@ type Endpoint[I, R, O any] struct {
 	AuditSettings AuditSettings
 	Audit         func(I, O) Change
 
+	PartnerMaxSkew time.Duration
+
 	Bind      func(input *I, request *http.Request) error // path and query parameters
 	Validate  func(input I) error
 	Parse     func(file File, input *I) error
@@ -160,7 +162,8 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		routes = append(routes, endpoint.Tracked.Route)
 	}
 	return service.declare(featureMount{
-		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch, hasFlags: len(endpoint.Flags) != 0,
+		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		partnerAuth: endpoint.PartnerMaxSkew != 0, hasFlags: len(endpoint.Flags) != 0,
 		mount: func(active *Service) error {
 			if workers != nil {
 				active.workers = append(active.workers, workers)
@@ -243,7 +246,8 @@ func (endpoint Endpoint[I, R, O]) check() error {
 
 func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, services Services, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	request = request.WithContext(ctx)
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
 	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
@@ -690,6 +694,8 @@ type SagaEndpoint[I, S, O any] struct {
 	Environments []platform.Environment // nil allows every environment
 	RegionSwitch bool                   // requires the deployment switch for Name
 
+	PartnerMaxSkew time.Duration
+
 	Bind          func(input *I, request *http.Request) error
 	Validate      func(input I) error
 	Authorize     func(caller platform.Identity, input I) error
@@ -758,6 +764,7 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	}
 	return service.declare(featureMount{
 		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
+		partnerAuth: endpoint.PartnerMaxSkew != 0,
 		mount: func(active *Service) error {
 			return active.route(endpoint.Route, handler)
 		},
@@ -773,7 +780,8 @@ type sagaCallerKey struct{}
 
 func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtime, runner *Runner[S], limiter *Limiter,
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	if err := runtime.routeCaller(request.WithContext(ctx), endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	request = request.WithContext(ctx)
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
 	identity := *caller

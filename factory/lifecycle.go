@@ -33,11 +33,12 @@ type Service struct {
 	// Stop closes background admission and waits for accepted work within the context.
 	Stop func(context.Context) error
 
-	mux       *http.ServeMux
-	workers   []serviceWorkers
-	features  []featureMount
-	hasFlags  bool
-	schedules []ScheduleTask
+	mux         *http.ServeMux
+	workers     []serviceWorkers
+	features    []featureMount
+	hasFlags    bool
+	partnerAuth bool
+	schedules   []ScheduleTask
 }
 
 type serviceWorkers interface {
@@ -176,6 +177,18 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		}
 		if err := startContext.Err(); err != nil {
 			return err
+		}
+		if active.partnerAuth && deps.Partners != nil {
+			if _, ok := deps.Store.(partnerSignatureStore); !ok {
+				return errors.New("partner authentication requires a signature replay store")
+			}
+			jobs, ok := deps.Jobs.(interface{ RegisterPartnerSignatureCleanup() error })
+			if !ok {
+				return errors.New("partner authentication requires a signature cleanup job adapter")
+			}
+			if err := jobs.RegisterPartnerSignatureCleanup(); err != nil {
+				return err
+			}
 		}
 		if deps.Jobs != nil {
 			if err := runtime.registerRelays(outboxWorkers); err != nil {

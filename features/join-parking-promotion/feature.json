@@ -1,0 +1,10 @@
+{
+  "route": "POST /partner/cities/{city}/promotions/{id}/agreements",
+  "auth": {"kind": "hmac", "maxSkew": "5m"},
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "roles": ["partner"],
+  "idempotent": true,
+  "status": 201,
+  "audit": {"action": "promotion.agreement-proposed"}
+}

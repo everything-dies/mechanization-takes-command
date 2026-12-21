@@ -24,6 +24,7 @@ func (access Access) Require() {
 type Rows interface {
 	Query(ctx context.Context, consume func(pgx.Rows) error, statement string, arguments ...any) error
 	Exec(ctx context.Context, statement string, arguments ...any) error
+	ExecRows(ctx context.Context, statement string, arguments ...any) (int64, error)
 	Replace(ctx context.Context, replacement Replacement) error
 	ScanLimit() int
 }

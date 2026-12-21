@@ -125,7 +125,8 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 	trace := platform.WithTrace(ctx, NewID())
 	invocation, cancel := context.WithTimeout(trace, task.Deadline)
 	defer cancel()
-	invocation = (featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}).context(invocation)
+	invocation = worker.runtime.metricContext(invocation, featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared})
+	started := time.Now()
 	env := Env{Caller: platform.Identity{Tenant: tick.Tenant}, Flags: worker.runtime.flags(invocation, tick.Tenant, task.Flags),
 		Services: scheduleServices(worker.runtime, task)}
 	var err error
@@ -144,6 +145,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 			return task.Run(fenced, env, tick)
 		})
 	}
+	worker.runtime.recordUnit(invocation, started, "job", jobOutcome(err, false))
 	outcome := "success"
 	switch {
 	case err != nil:

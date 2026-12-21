@@ -25,7 +25,11 @@ func (runtime *Runtime) registerRelays(workers map[string]int) error {
 			return fmt.Errorf("outbox sink %q is not configured", name)
 		}
 		if err := jobs.RegisterRelay(name, workers[name], func(ctx context.Context, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {
-			return runtime.relay(ctx, sink, job, id, attempt, limit, persistTimeout)
+			ctx = runtime.metricContext(ctx, featureScope{name: "outbox-relay"})
+			started := time.Now()
+			err := runtime.relay(ctx, sink, job, id, attempt, limit, persistTimeout)
+			runtime.recordUnit(ctx, started, "job", jobOutcome(err, attempt < limit))
+			return err
 		}); err != nil {
 			return err
 		}

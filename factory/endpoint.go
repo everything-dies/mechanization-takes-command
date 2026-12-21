@@ -150,10 +150,12 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		})
 	}
 	handler := func(writer http.ResponseWriter, request *http.Request) {
-		ctx := Trace(request.Context(), request)
+		started := time.Now()
+		ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
 		status := endpoint.serve(ctx, runtime, services, limiter, workers, &caller, writer, request)
+		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 	}
 	routes := []string{endpoint.Route}
@@ -428,7 +430,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 			}
 			return encoded, txError
 		}
-		body, err = loadAnswer(ctx, endpoint.cache, identity.Tenant, input, request, uploaded, func() (json.RawMessage, error) {
+		body, err = runtime.loadAnswer(ctx, endpoint.cache, identity.Tenant, input, request, uploaded, func() (json.RawMessage, error) {
 			encoded, txError := transact()
 			if txError == nil && endpoint.cache != nil && postprocess {
 				var restored O
@@ -455,7 +457,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	}
 	if endpoint.Optional != nil {
 		if optionalError := endpoint.Optional(ctx, services, loaded, input, &output); optionalError != nil {
-			// The feature answers without the optional part, and says so (rule 15).
+			runtime.recordAbsorbed(ctx, "optional")
 			if body, err = degraded(output); err != nil {
 				return Fail(writer, err)
 			}
@@ -643,11 +645,13 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	ctx = (featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan}).context(ctx)
+	ctx = runtime.metricContext(ctx, featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan})
+	started := time.Now()
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
 		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
 	})
 	status, _ := Answer(err)
+	runtime.recordUnit(ctx, started, "job", jobOutcome(err, false))
 	runtime.Log(ctx, endpoint.Name+" (work)", item.caller.Tenant, status, map[string]any{"caller": item.caller.UserID})
 	return err
 }
@@ -791,10 +795,12 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
 	handler := func(writer http.ResponseWriter, request *http.Request) {
-		ctx := Trace(request.Context(), request)
+		started := time.Now()
+		ctx := runtime.metricContext(Trace(request.Context(), request), runner.scope)
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
 		status := endpoint.serve(ctx, runtime, runner, limiter, &caller, writer, request)
+		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 	}
 	return service.declare(featureMount{

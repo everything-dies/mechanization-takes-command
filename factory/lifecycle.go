@@ -13,6 +13,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/flagsgoff"
 	"github.com/open-feature/go-sdk/openfeature"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Service exposes the HTTP handler and pull subscriptions for a host to serve after Start.
@@ -102,6 +103,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 	var stopped, jobsAttempted bool
 	var stopError error
 	var flagClient *flagsgoff.Client
+	var tickMetric metric.Registration
 	drained := make(chan struct{})
 	service.Start = func(ctx context.Context) (err error) {
 		mutex.Lock()
@@ -160,7 +162,8 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 				if deps.Files == nil {
 					return errors.New("flags require an OpenFeature client or the flags file bucket")
 				}
-				flagClient, err = flagsgoff.Open(startContext, deps.Files, deps.Intervals["flags"])
+				flagContext := runtime.metricContext(startContext, featureScope{name: "flags"})
+				flagClient, err = flagsgoff.Open(flagContext, measuredFiles{deps.Files}, deps.Intervals["flags"])
 				if err != nil {
 					return fmt.Errorf("load flag dataset: %w", err)
 				}
@@ -171,6 +174,14 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			}
 			if !hasFlagRevision(runtime.Deps.Flags) {
 				return errors.New("the feature flag provider must expose dataset revisions")
+			}
+		}
+		if schedules, ok := deps.Schedules.(interface {
+			RegisterTickMetric(metric.Meter, string) (metric.Registration, error)
+		}); ok && deps.Meter != nil && deps.Region != "" {
+			tickMetric, err = schedules.RegisterTickMetric(deps.Meter, deps.Region)
+			if err != nil {
+				return fmt.Errorf("register schedule tick metric: %w", err)
 			}
 		}
 		if err := runtime.Recover(startContext); err != nil {
@@ -247,8 +258,11 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 			}
 			go func() {
 				starting.Wait()
+				if tickMetric != nil {
+					stopError = tickMetric.Unregister()
+				}
 				if jobsAttempted {
-					stopError = deps.Jobs.Stop(context.WithoutCancel(ctx))
+					stopError = errors.Join(stopError, deps.Jobs.Stop(context.WithoutCancel(ctx)))
 				}
 				for _, workers := range service.workers {
 					workers.wait()

@@ -57,7 +57,8 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 		partnerAuth: endpoint.PartnerMaxSkew != 0, hasFlags: len(endpoint.Flags) > 0,
 		mount: func(active *Service) error {
 			return active.route(endpoint.Route, func(writer http.ResponseWriter, request *http.Request) {
-				ctx := Trace(request.Context(), request)
+				started := time.Now()
+				ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
 				writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 				var caller platform.Identity
 				status := func() int {
@@ -99,6 +100,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 					Reply(writer, endpoint.Status, output)
 					return endpoint.Status
 				}()
+				runtime.recordRequest(ctx, started, status)
 				runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 			})
 		},

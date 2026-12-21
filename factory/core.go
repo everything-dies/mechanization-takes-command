@@ -22,44 +22,39 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/metric"
 )
 
 // Runtime holds the state that lives as long as the service: breakers and rate limits are shared by all requests.
 type Runtime struct {
-	Deps              platform.Dependencies
-	Services          Services
-	Caches            AnswerCaches
-	outboxRoutes      map[string][]string
-	featureEvents     map[string][]string
-	outboxAttempts    map[string]int
-	mutex             sync.Mutex
-	breakers          map[string]*Breaker
-	limiters          map[string]*Limiter
-	sagas             map[string]recoverer
-	keys              map[string]*sync.Mutex
-	flagDefaults      atomic.Int64
-	flagDefaultMetric metric.Int64Counter
-	storeRetryMetric  metric.Int64Counter
+	Deps            platform.Dependencies
+	Services        Services
+	Caches          AnswerCaches
+	outboxRoutes    map[string][]string
+	featureEvents   map[string][]string
+	outboxAttempts  map[string]int
+	mutex           sync.Mutex
+	breakers        map[string]*Breaker
+	limiters        map[string]*Limiter
+	sagas           map[string]recoverer
+	keys            map[string]*sync.Mutex
+	flagDefaults    atomic.Int64
+	unitDuration    metric.Float64Histogram
+	outsideDuration metric.Float64Histogram
+	metrics         sync.Map
 }
 
 // New returns a runtime over the platform's dependencies.
 func New(deps platform.Dependencies) *Runtime {
 	runtime := &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
 	if deps.Meter != nil {
-		runtime.flagDefaultMetric = counter(deps.Meter, "flag_defaults_total")
-		runtime.storeRetryMetric = counter(deps.Meter, "store_retries_total")
+		for _, name := range []string{"flag_defaults_total", "store_retries_total"} {
+			runtime.metrics.Store(name, counter(deps.Meter, name))
+		}
+		runtime.unitDuration = durationHistogram(deps.Meter, "unit_duration_seconds")
+		runtime.outsideDuration = durationHistogram(deps.Meter, "outside_call_duration_seconds")
 	}
 	return runtime
-}
-
-func counter(meter metric.Meter, name string) metric.Int64Counter {
-	instrument, err := meter.Int64Counter(name)
-	if err != nil {
-		otel.Handle(err)
-	}
-	return instrument
 }
 
 func validTenant(tenant string) bool {
@@ -77,8 +72,11 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	options := platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan, Isolation: scope.isolation}
 	attempt := func() error {
 		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
-			tx := &traced{RelationalAccess: store.ForwardRelationalAccess(raw), raw: raw, ctx: ctx,
-				tenant: tenant, shared: scope.shared, feature: scope.name, runtime: runtime}
+			tx := &traced{raw: raw, ctx: ctx, tenant: tenant, shared: scope.shared, feature: scope.name, runtime: runtime}
+			tx.RelationalAccess = store.ForwardRelationalAccess(raw)
+			if runtime.Deps.Meter != nil {
+				tx.RelationalAccess = tx.WithRowRecorder(tx.recordRows)
+			}
 			err := work(tx)
 			if err == nil {
 				if lease, ok := ctx.Value(scheduleLeaseKey{}).(platform.Lease); ok {

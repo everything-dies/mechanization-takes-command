@@ -19,7 +19,7 @@ func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Serv
 	task.poll = func(ctx, parent context.Context, env Env, tick Tick, lease platform.Lease) (bool, error) {
 		stopAt := runtime.Deps.Clock.Now().Add(task.Deadline)
 		filter := selectRows(tick)
-		read := (featureScope{readOnly: true}).context(ctx)
+		read := (featureScope{name: task.Name, readOnly: true}).context(ctx)
 		fenced := context.WithValue(ctx, scheduleLeaseKey{}, lease)
 		return runtime.sweep(ctx, parent, lease, stopAt, func(after *string) ([]string, bool, error) {
 			var keys []string

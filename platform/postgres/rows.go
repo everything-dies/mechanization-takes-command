@@ -48,10 +48,16 @@ func registerGeometry(ctx context.Context, connection *pgx.Conn) error {
 
 // Exec runs a relational write on this transaction.
 func (backend relationalTransaction) Exec(ctx context.Context, statement string, arguments ...any) error {
+	_, err := backend.ExecRows(ctx, statement, arguments...)
+	return err
+}
+
+// ExecRows returns the number of rows affected by a relational write.
+func (backend relationalTransaction) ExecRows(ctx context.Context, statement string, arguments ...any) (int64, error) {
 	transaction := backend.transaction.native
 	if err := registerGeometry(ctx, transaction.Conn()); err != nil {
-		return mapError(err)
+		return 0, mapError(err)
 	}
-	_, err := transaction.Exec(ctx, statement, arguments...)
-	return mapError(err)
+	tag, err := transaction.Exec(ctx, statement, arguments...)
+	return tag.RowsAffected(), mapError(err)
 }

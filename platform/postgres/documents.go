@@ -60,8 +60,14 @@ func (transaction *transaction) Put(table string, key string, value any, expecte
 
 // Delete removes a document if it exists.
 func (transaction *transaction) Delete(table string, key string) error {
-	_, err := transaction.native.Exec(transaction.ctx, "DELETE FROM public.documents WHERE name = $1 AND key = $2", table, key)
-	return mapError(err)
+	_, err := transaction.DeleteDocumentRows(table, key)
+	return err
+}
+
+// DeleteDocumentRows removes a document and returns the number of affected rows.
+func (transaction *transaction) DeleteDocumentRows(table string, key string) (int64, error) {
+	tag, err := transaction.native.Exec(transaction.ctx, "DELETE FROM public.documents WHERE name = $1 AND key = $2", table, key)
+	return tag.RowsAffected(), mapError(err)
 }
 
 // Lock holds a tenant's document key until this transaction ends.

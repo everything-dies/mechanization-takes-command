@@ -85,6 +85,7 @@ func (table Table[Row, Columns]) readPage(ctx context.Context, transaction platf
 		}
 		return nil, "", err
 	}
+	recordRows(transaction, table.name, "read", int64(len(found)))
 	if len(found) <= size {
 		return found, "", nil
 	}

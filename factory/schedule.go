@@ -123,13 +123,15 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 		for _, tenant := range tenants {
 			tick.Tenant, tick.Key = tenant, fmt.Sprintf("%s/%s/%s", task.Name, deps.Region, tenant)
 			invocation, cancel := context.WithTimeout(ctx, task.Deadline)
-			invocation = platform.WithTrace(invocation, NewID())
+			scope := featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}
+			invocation = runtime.metricContext(platform.WithTrace(invocation, NewID()), scope)
+			started := time.Now()
 			services := scheduleServices(runtime, task)
 			var err error
 			if task.Task == "ensure" {
 				err = task.Ensure(invocation, services, tick)
 			} else {
-				err = runtime.transaction((featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}).context(invocation), tenant, func(tx *traced) error {
+				err = runtime.transaction(invocation, tenant, func(tx *traced) error {
 					env := Env{Tx: tx, Services: services, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
 					return task.Run(invocation, env, tick)
 				})
@@ -137,6 +139,7 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 			if err == nil {
 				err = invocation.Err()
 			}
+			runtime.recordUnit(invocation, started, "job", jobOutcome(err, false))
 			cancel()
 			if err != nil {
 				return fmt.Errorf("startup schedule %s: %w", task.Name, err)

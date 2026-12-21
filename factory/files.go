@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -24,6 +25,9 @@ type Files struct {
 
 // NewFiles creates a capability limited to declared buckets, modes and sizes.
 func NewFiles(storage platform.Files, tenant string, policy map[string]FilePolicy) Files {
+	if storage != nil {
+		storage = measuredFiles{storage}
+	}
 	return Files{storage: storage, tenant: tenant, policy: policy}
 }
 
@@ -141,4 +145,37 @@ func (reader *boundedInput) Read(buffer []byte) (int, error) {
 	count, err := reader.reader.Read(buffer)
 	reader.count += int64(count)
 	return count, err
+}
+
+type measuredFiles struct{ platform.Files }
+
+func (files measuredFiles) Open(ctx context.Context, bucket, name string) (io.ReadCloser, platform.FileInfo, error) {
+	started := time.Now()
+	body, info, err := files.Files.Open(ctx, bucket, name)
+	recordFileAttempt(ctx, started, err)
+	return body, info, err
+}
+
+func (files measuredFiles) Save(ctx context.Context, bucket, name string, body io.Reader, info platform.FileInfo, options platform.SaveOptions) (platform.FileInfo, error) {
+	started := time.Now()
+	saved, err := files.Files.Save(ctx, bucket, name, body, info, options)
+	recordFileAttempt(ctx, started, err)
+	return saved, err
+}
+
+func (files measuredFiles) Info(ctx context.Context, bucket, name string) (platform.FileInfo, error) {
+	started := time.Now()
+	info, err := files.Files.Info(ctx, bucket, name)
+	recordFileAttempt(ctx, started, err)
+	return info, err
+}
+
+func recordFileAttempt(ctx context.Context, started time.Time, err error) {
+	if runtime, _ := ctx.Value(metricRuntimeKey{}).(*Runtime); runtime != nil {
+		outcome := "ok"
+		if err != nil {
+			outcome = "failed"
+		}
+		runtime.recordOutside(ctx, time.Since(started), "files", outcome)
+	}
 }

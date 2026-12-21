@@ -13,6 +13,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // ---- What a contract receives -----------------------------------------------------------------------------------
@@ -77,6 +78,10 @@ type traced struct {
 	wroteBusiness   atomic.Bool
 }
 
+func (tx *traced) recordRows(table, operation string, count int64) {
+	tx.runtime.count(tx.ctx, "store_rows_total", count, attribute.String("table", table), attribute.String("operation", operation))
+}
+
 // CheckTableWrite restricts shared table writes and keeps regional work outside city tables.
 func (tx *traced) CheckTableWrite(table string, tenant bool) error {
 	switch {
@@ -122,7 +127,11 @@ func (tx *traced) Get(table string, key string, value any) (int64, error) {
 	if err := tx.checkDocumentName(table); err != nil {
 		return 0, err
 	}
-	return tx.raw.Get(table, key, value)
+	version, err := tx.raw.Get(table, key, value)
+	if err == nil {
+		tx.recordRows("documents", "read", 1)
+	}
+	return version, err
 }
 
 // Scan visits documents outside the runtime's namespaces.
@@ -130,7 +139,13 @@ func (tx *traced) Scan(table string, prefix string, each func(string, json.RawMe
 	if err := tx.checkDocumentName(table); err != nil {
 		return err
 	}
-	return tx.raw.Scan(table, prefix, each)
+	var read int64
+	err := tx.raw.Scan(table, prefix, func(key string, body json.RawMessage) bool {
+		read++
+		return each(key, body)
+	})
+	tx.recordRows("documents", "read", read)
+	return err
 }
 
 // Put writes a document outside the runtime's namespaces.
@@ -141,6 +156,7 @@ func (tx *traced) Put(table string, key string, value any, expected int64) (int6
 	version, err := tx.raw.Put(table, key, value, expected)
 	if err == nil {
 		tx.wroteBusiness.Store(true)
+		tx.recordRows("documents", "written", 1)
 	}
 	return version, err
 }
@@ -150,7 +166,18 @@ func (tx *traced) Delete(table string, key string) error {
 	if err := tx.checkDocumentName(table); err != nil {
 		return err
 	}
-	err := tx.raw.Delete(table, key)
+	var err error
+	if counted, ok := tx.raw.(interface {
+		DeleteDocumentRows(string, string) (int64, error)
+	}); ok {
+		var deleted int64
+		deleted, err = counted.DeleteDocumentRows(table, key)
+		if err == nil {
+			tx.recordRows("documents", "written", deleted)
+		}
+	} else {
+		err = tx.raw.Delete(table, key)
+	}
 	if err == nil {
 		tx.wroteBusiness.Store(true)
 	}

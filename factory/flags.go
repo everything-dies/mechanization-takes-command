@@ -5,6 +5,7 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
 	"github.com/open-feature/go-sdk/openfeature"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // BoolFlag is the name of a generated boolean flag.
@@ -64,7 +65,7 @@ func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names [
 		if versioned != nil {
 			revision, revisionError = versioned.Revision(ctx)
 		}
-		var defaults int64
+		var defaults []string
 		for _, name := range names {
 			fallback := defaultFor(name)
 			value, failed := fallback, true
@@ -73,7 +74,7 @@ func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names [
 			}
 			values[name] = value
 			if failed {
-				defaults++
+				defaults = append(defaults, name)
 			}
 		}
 		if versioned != nil && revisionError == nil && ctx.Err() == nil {
@@ -83,11 +84,10 @@ func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names [
 				continue
 			}
 		}
-		if defaults > 0 {
-			runtime.flagDefaults.Add(defaults)
-			if runtime.flagDefaultMetric != nil {
-				runtime.flagDefaultMetric.Add(ctx, defaults)
-			}
+		runtime.flagDefaults.Add(int64(len(defaults)))
+		for _, name := range defaults {
+			runtime.Count(ctx, "flag_defaults_total", attribute.String("flag", name))
+			runtime.recordAbsorbed(ctx, "flag-default")
 		}
 		return values
 	}

@@ -1093,4 +1093,4 @@ The continuation key lives in `schedule_state` for each job and city. The dispat
 
 `factory.Tick` carries the region, optional tenant, scheduled time, start time and stable key. The fixed-interval occurrence is `t.Truncate(interval).UTC()`. A late dispatcher coalesces missed intervals to the latest due occurrence.
 
-`schedule_ticks_total` reports one value per job and region. Tenant tick counts are summed within their region. Each replica exposes the same durable total, so scrape one replica or take the maximum across replicas.
+`schedule_ticks_total` reports one value per job and region. The `feature` attribute is the job name. The service registers the observable counter at start and unregisters it at stop. Tenant tick counts are summed within their region. Each replica exposes the same durable total, so scrape one replica or take the maximum across replicas.

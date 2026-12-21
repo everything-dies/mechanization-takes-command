@@ -21,9 +21,7 @@ func (runtime *Runtime) retrySerializable(ctx context.Context, retries int, atte
 		WithBackoff(delays.Base, delays.Max).
 		ReturnLastFailure().
 		OnRetry(func(failsafe.ExecutionEvent[any]) {
-			if runtime.storeRetryMetric != nil {
-				runtime.storeRetryMetric.Add(ctx, 1)
-			}
+			runtime.Count(ctx, "store_retries_total")
 		}).
 		Build()
 	err := failsafe.With(policy).WithContext(ctx).Run(attempt)

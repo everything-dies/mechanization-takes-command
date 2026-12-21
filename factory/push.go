@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -57,43 +58,51 @@ func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push P
 func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushProtocol) http.HandlerFunc {
 	handle := runtime.Handler(consumer)
 	return func(writer http.ResponseWriter, request *http.Request) {
-		ctx := Trace(request.Context(), request)
+		started := time.Now()
+		ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: consumer.name})
 		traceID := platform.TraceID(ctx)
 		writer.Header().Set(platform.TraceHeader, traceID)
 		request = request.WithContext(ctx)
 		if request.Method == http.MethodOptions {
-			runtime.confirmPush(writer, request, protocol, nil)
+			status := runtime.confirmPush(writer, request, protocol, nil)
+			runtime.recordRequest(ctx, started, status)
 			return
 		}
 		if request.Body != nil {
 			request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
 		}
 		envelope, err := protocol.Decode(ctx, request)
+		var status int
 		switch {
 		case err != nil:
-			status := pushProtocolStatus(err)
+			status = pushProtocolStatus(err)
 			writer.WriteHeader(status)
 			runtime.Log(ctx, "push.decode", "", status, nil)
 		case envelope.Handshake != nil:
-			runtime.confirmPush(writer, request, protocol, envelope.Handshake)
+			status = runtime.confirmPush(writer, request, protocol, envelope.Handshake)
 		case envelope.Message.ID == "" || envelope.Message.Attempt < 0:
-			writer.WriteHeader(http.StatusBadRequest)
-			runtime.Log(ctx, "push.decode", "", http.StatusBadRequest, nil)
+			status = http.StatusBadRequest
+			writer.WriteHeader(status)
+			runtime.Log(ctx, "push.decode", "", status, nil)
 		default:
 			message := envelope.Message
 			message.Topic, message.TraceID = consumer.Topic, traceID
-			status := pushStatus(handle(ctx, message))
+			status = pushStatus(handle(ctx, message))
 			writer.WriteHeader(status)
 		}
+		runtime.recordRequest(ctx, started, status)
 	}
 }
 
-func (runtime *Runtime) confirmPush(writer http.ResponseWriter, request *http.Request, protocol platform.PushProtocol, handshake *platform.PushHandshake) {
+func (runtime *Runtime) confirmPush(writer http.ResponseWriter, request *http.Request, protocol platform.PushProtocol, handshake *platform.PushHandshake) int {
+	status := http.StatusOK
 	err := protocol.Confirm(request.Context(), request, handshake, writer)
 	if err != nil {
-		writer.WriteHeader(pushProtocolStatus(err))
+		status = pushProtocolStatus(err)
+		writer.WriteHeader(status)
 	}
 	runtime.Log(request.Context(), "push.handshake", "", 0, nil)
+	return status
 }
 
 // Consumer failures always ask the sender to retry, even if a failed dead letter returns a protocol error.

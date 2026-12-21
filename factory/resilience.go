@@ -219,6 +219,11 @@ func sameOrigin(first, second *url.URL) bool {
 
 // RunService applies a typed handle's timeout, retry and breaker policies.
 func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, repeatable bool, call func(context.Context) (T, error), transients ...Transient) (T, error) {
+	metrics, _ := ctx.Value(metricRuntimeKey{}).(*Runtime)
+	return runService(ctx, metrics, policy, breaker, repeatable, call, transients...)
+}
+
+func runService[T any](ctx context.Context, metrics *Runtime, policy Policy, breaker *Breaker, repeatable bool, call func(context.Context) (T, error), transients ...Transient) (T, error) {
 	var zero T
 	if ctx.Err() != nil {
 		return zero, fmt.Errorf("%w: %w", platform.ErrTimeout, ctx.Err())
@@ -244,6 +249,8 @@ func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, rep
 		}
 		return time.Until(deadline)
 	}
+	started := time.Now()
+	var elapsed time.Duration
 	var policies []failsafe.Policy[T]
 	if repeatable && policy.Attempts > 1 {
 		maximum := min(policy.Max, math.MaxInt64/2)
@@ -257,11 +264,22 @@ func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, rep
 		retry := retrypolicy.NewBuilder[T]().
 			HandleIf(func(_ T, err error) bool { return !errors.Is(err, errDeadline) && transient(MapServiceError(err)) }).
 			WithMaxRetries(policy.Attempts-1).WithBackoff(base, maximum).WithJitterFactor(.2)
-		if bounded {
+		if bounded || metrics != nil {
 			retry.OnRetryScheduled(func(event failsafe.ExecutionScheduledEvent[T]) {
-				if event.Delay >= remaining() {
+				elapsed = time.Since(started)
+				if bounded && event.Delay >= remaining() {
 					cancelDeadline(errDeadline)
 				}
+			})
+		}
+		if metrics != nil {
+			retry.OnRetry(func(event failsafe.ExecutionEvent[T]) {
+				outcome := "retry"
+				if errors.Is(event.LastError(), circuitbreaker.ErrOpen) {
+					outcome = "open"
+				}
+				metrics.recordOutside(ctx, elapsed, policy.Dependency, outcome)
+				started, elapsed = time.Now(), 0
 			})
 		}
 		policies = append(policies, retry.Build())
@@ -293,6 +311,19 @@ func RunService[T any](ctx context.Context, policy Policy, breaker *Breaker, rep
 		result, callError := call(callContext)
 		return result, MapServiceError(callError)
 	})
+	if metrics != nil {
+		outcome := "failed"
+		switch {
+		case errors.Is(err, circuitbreaker.ErrOpen):
+			outcome = "open"
+		case err == nil:
+			outcome = "ok"
+		}
+		if elapsed == 0 {
+			elapsed = time.Since(started)
+		}
+		metrics.recordOutside(ctx, elapsed, policy.Dependency, outcome)
+	}
 	if errors.Is(err, circuitbreaker.ErrOpen) {
 		return zero, ErrBreakerOpen
 	}
@@ -358,6 +389,11 @@ func MapServiceStatus(status int) error {
 
 // Degrade runs an optional call: when it fails, the feature goes on without it.
 func Degrade[T any](ctx context.Context, runtime *Runtime, policy Policy, call func(context.Context) (T, error)) (T, bool) {
+	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+	ctx = runtime.metricContext(ctx, scope)
 	result, err := RunService(ctx, policy, runtime.Breaker(policy.Dependency, policy.Failures, policy.Cooldown), true, call)
+	if err != nil {
+		runtime.recordAbsorbed(ctx, "optional")
+	}
 	return result, err == nil
 }

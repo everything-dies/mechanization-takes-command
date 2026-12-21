@@ -34,17 +34,21 @@ func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime, services Ser
 }
 
 func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runtime, services Services,
-	job platform.JobRef, tenant string, id string, attempt int) error {
+	job platform.JobRef, tenant string, id string, attempt int) (runError error) {
 	operations := runtime.Deps.Operations
 	jobs := runtime.Deps.Jobs
 	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, scan: endpoint.Scan}
+	ctx = runtime.metricContext(ctx, scope)
+	started := time.Now()
+	defer func() {
+		runtime.recordUnit(ctx, started, "job", jobOutcome(runError, attempt < endpoint.Tracked.Attempts))
+	}()
 	if scope.regional != (tenant == regionalTenant) {
 		return platform.ErrRejected
 	}
 	if scope.regional {
 		tenant = ""
 	}
-	ctx = scope.context(ctx)
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		operation, err := operations.Lock(ctx, tx, endpoint.Name, id)
 		if err != nil {

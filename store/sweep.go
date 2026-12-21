@@ -34,11 +34,12 @@ func (table Table[Row, Columns]) Keys(ctx context.Context, tx platform.ReadTx, f
 	if err != nil {
 		return nil, false, err
 	}
+	recordRows(tx, table.name, "read", int64(len(keys)))
 	more := len(keys) > limit
 	return keys[:min(len(keys), limit)], more, nil
 }
 
 // MatchForUpdate reads and locks the current row only if it still matches the predicate.
 func (table Table[Row, Columns]) MatchForUpdate(ctx context.Context, tx platform.Tx, id string, filter Filter[Row]) (Row, error) {
-	return readOne[Row](ctx, tx, table.selectRows(All(NewColumn[string, Row](relational.Key(), "id").Is(id), filter), nil).Limit(2).ForUpdate())
+	return table.readOne(ctx, tx, table.selectRows(All(NewColumn[string, Row](relational.Key(), "id").Is(id), filter), nil).Limit(2).ForUpdate(), "read")
 }

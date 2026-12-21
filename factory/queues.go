@@ -53,8 +53,17 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 		if message.TraceID == "" {
 			message.TraceID = NewID()
 		}
-		ctx = platform.WithTrace(ctx, message.TraceID)
-		outcome, err := runtime.consume(scope.context(ctx), consumer, &message)
+		ctx = runtime.metricContext(platform.WithTrace(ctx, message.TraceID), scope)
+		started := time.Now()
+		outcome, err := runtime.consume(ctx, consumer, &message)
+		metricOutcome := outcome
+		switch outcome {
+		case "stale", "already handled":
+			metricOutcome = "duplicate"
+		case "dead letter":
+			metricOutcome = "dead"
+		}
+		runtime.recordUnit(ctx, started, "message", metricOutcome)
 		status := 0
 		if consumer.push {
 			status = pushStatus(err)
@@ -194,6 +203,7 @@ func (runtime *Runtime) deadLetter(ctx context.Context, message platform.Message
 	if err := runtime.Deps.Queue.DeadLetter(ctx, message, safeReason(cause)); err != nil {
 		return "retry", err
 	}
+	runtime.recordAbsorbed(ctx, "dead-letter")
 	return "dead letter", nil
 }
 

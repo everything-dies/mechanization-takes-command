@@ -37,7 +37,9 @@ func (runtime *Runtime) registerOutboxUpkeep() error {
 	}
 	stalled := counter(meter, "outbox_stalled_deliveries_total")
 	return jobs.RegisterOutboxUpkeep(alertEvery, func(ctx context.Context) error {
-		return store.UpkeepOutbox(ctx, runtime.Deps.Region, now(), retainSent, alertAfter, alertEvery, func(alert platform.OutboxAlert) {
+		ctx = runtime.metricContext(ctx, featureScope{name: "outbox-upkeep"})
+		started := time.Now()
+		err := store.UpkeepOutbox(ctx, runtime.Deps.Region, now(), retainSent, alertAfter, alertEvery, func(alert platform.OutboxAlert) {
 			trace := platform.WithTrace(ctx, alert.TraceID)
 			fields := map[string]any{
 				"tenant": alert.Tenant, "event": alert.EventID, "delivery": alert.DeliveryID, "sink": alert.Sink,
@@ -49,8 +51,10 @@ func (runtime *Runtime) registerOutboxUpkeep() error {
 				slog.WarnContext(trace, "outbox.stalled", "traceId", alert.TraceID, "delivery", fields)
 			}
 			if stalled != nil {
-				stalled.Add(trace, 1, metric.WithAttributes(attribute.String("sink", alert.Sink), attribute.String("state", alert.State)))
+				stalled.Add(trace, 1, metric.WithAttributes(featureAttribute(trace), attribute.String("sink", alert.Sink), attribute.String("state", alert.State)))
 			}
 		})
+		runtime.recordUnit(ctx, started, "job", jobOutcome(err, true))
+		return err
 	})
 }

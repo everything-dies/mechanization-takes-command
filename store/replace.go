@@ -26,7 +26,7 @@ func (table Table[Row, Columns]) Replace(ctx context.Context, transaction platfo
 	version := slices.Index(columns, "version")
 	copyColumns := slices.Delete(slices.Clone(columns), version, version+1)
 	tenantColumn := slices.Index(columns, "tenant")
-	return rows.Replace(ctx, relational.Replacement{
+	err = rows.Replace(ctx, relational.Replacement{
 		Table: table.name, TenantTable: table.tenant, Columns: columns, CopyColumns: copyColumns,
 		Predicate: predicate, Arguments: arguments,
 		Source: func(tenant string) pgx.CopyFromSource {
@@ -39,4 +39,8 @@ func (table Table[Row, Columns]) Replace(ctx context.Context, transaction platfo
 			})
 		},
 	})
+	if err == nil {
+		recordRows(transaction, table.name, "replaced", int64(len(replacements)))
+	}
+	return err
 }

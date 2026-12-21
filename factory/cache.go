@@ -12,6 +12,7 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/maypok86/otter/v2"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // CacheSettings bounds a feature's answer cache by age and entry count.
@@ -61,7 +62,7 @@ func (caches *AnswerCaches) Clear(feature string) {
 	}
 }
 
-func loadAnswer(ctx context.Context, cache *answerCache, tenant string, input any, request *http.Request, upload *File,
+func (runtime *Runtime) loadAnswer(ctx context.Context, cache *answerCache, tenant string, input any, request *http.Request, upload *File,
 	load func() (json.RawMessage, error),
 ) (json.RawMessage, error) {
 	if cache == nil {
@@ -79,9 +80,19 @@ func loadAnswer(ctx context.Context, cache *answerCache, tenant string, input an
 		Upload      *File
 	}{input, request.URL.EscapedPath(), query, request.PostForm, upload})
 	if err != nil {
+		runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", "error"))
 		return load()
 	}
 	key := answerKey{tenant: tenant, input: sha256.Sum256(raw)}
-	return cache.Get(ctx, key, otter.LoaderFunc[answerKey, json.RawMessage](
-		func(context.Context, answerKey) (json.RawMessage, error) { return load() }))
+	outcome := "hit"
+	answer, err := cache.Get(ctx, key, otter.LoaderFunc[answerKey, json.RawMessage](
+		func(context.Context, answerKey) (json.RawMessage, error) {
+			outcome = "load"
+			return load()
+		}))
+	if err != nil {
+		outcome = "error"
+	}
+	runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", outcome))
+	return answer, err
 }

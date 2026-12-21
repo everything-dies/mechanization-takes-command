@@ -146,16 +146,19 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 	if regional {
 		permission, roles = "", endpoint.Roles
 	}
-	ctx := Trace(request.Context(), request)
+	started := time.Now()
+	ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
 	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 	var caller platform.Identity
 	if err := runtime.routeCallerWithAuth(writer, request.WithContext(ctx), endpoint.PartnerMaxSkew, 0, roles, endpoint.Tenant, permission, &caller); err != nil {
 		status := Fail(writer, err)
+		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return
 	}
 	if runtime.Deps.Operations == nil || runtime.Deps.Jobs == nil {
 		status := Fail(writer, platform.ErrUnavailable)
+		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return
 	}
@@ -165,6 +168,7 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 	}
 	if err != nil {
 		status := Fail(writer, err)
+		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return
 	}
@@ -179,6 +183,7 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 		status.Error = &platform.StatusError{Code: operation.FailureCode}
 	}
 	platform.WriteStatus(writer, status)
+	runtime.recordRequest(ctx, started, http.StatusOK)
 	runtime.Log(ctx, endpoint.Name, caller.Tenant, http.StatusOK, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 }
 

@@ -221,7 +221,7 @@ func (store *ScheduleStore) RegisterTickMetric(meter metric.Meter, region string
 		}
 		for _, total := range totals {
 			observer.ObserveInt64(counter, total.Total,
-				metric.WithAttributes(attribute.String("job", total.Job), attribute.String("region", total.Region)))
+				metric.WithAttributes(attribute.String("feature", total.Job), attribute.String("job", total.Job), attribute.String("region", total.Region)))
 		}
 		return nil
 	}, counter)

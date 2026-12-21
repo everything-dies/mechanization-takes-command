@@ -135,7 +135,7 @@ func Register[S any](runtime *Runtime, saga Saga[S]) (*Runner[S], error) {
 	if _, twice := runtime.sagas[saga.Name]; twice {
 		return nil, fmt.Errorf("saga %s is registered twice", saga.Name)
 	}
-	runner := &Runner[S]{runtime: runtime, saga: saga, steps: steps}
+	runner := &Runner[S]{runtime: runtime, saga: saga, steps: steps, scope: featureScope{name: saga.Name}}
 	runtime.sagas[saga.Name] = runner
 	return runner, nil
 }
@@ -275,6 +275,7 @@ func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fin
 
 // drive takes a stored run to its end: completed, or compensated.
 func (runner *Runner[S]) drive(ctx context.Context, record *sagaRecord) (int, json.RawMessage, error) {
+	ctx = runner.runtime.metricContext(ctx, runner.scope)
 	if record.TraceID != "" {
 		ctx = platform.WithTrace(ctx, record.TraceID)
 	}
@@ -386,7 +387,7 @@ func (runner *Runner[S]) attempt(ctx context.Context, step Step[S], before map[s
 		}
 		results <- result
 	}()
-	result.after, result.err = RunService(ctx, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (map[string]json.RawMessage, error) {
+	result.after, result.err = runService(ctx, nil, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (map[string]json.RawMessage, error) {
 		state, err := decodeState[S](before)
 		if err != nil {
 			return nil, err
@@ -456,6 +457,7 @@ func (runner *Runner[S]) fail(ctx context.Context, record *sagaRecord, cause err
 // request's end and the saga's deadline cannot cancel, so an undo is never cut short. An undo that keeps failing
 // leaves the saga compensating; Recover tries again from that undo.
 func (runner *Runner[S]) compensate(ctx context.Context, record *sagaRecord, answer Status) error {
+	ctx = runner.runtime.metricContext(ctx, runner.scope)
 	ctx = context.WithValue(context.WithoutCancel(ctx), deadlineContext{}, time.Time{})
 	state, err := decodeState[S](record.State)
 	if err != nil {
@@ -470,7 +472,7 @@ func (runner *Runner[S]) compensate(ctx context.Context, record *sagaRecord, ans
 		if step.Undo != nil {
 			undoCtx := context.WithValue(ctx, stepKeyContext{}, record.ID+"/"+name)
 			undoCtx = runner.runtime.serviceContext(undoCtx)
-			_, err := RunService(undoCtx, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (struct{}, error) {
+			_, err := runService(undoCtx, nil, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, step.Undo(ctx, state)
 			}, step.Transient)
 			if err != nil {

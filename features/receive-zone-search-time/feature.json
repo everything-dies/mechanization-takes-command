@@ -1,0 +1,9 @@
+{
+  "kind": "consumer",
+  "topic": "data-platform.zone-search-time",
+  "ingress": {"kind": "push", "route": "POST /push/data-platform/zone-search-time"},
+  "tenant": {"from": "payload"},
+  "regionSwitch": true,
+  "attempts": 3,
+  "audit": false
+}

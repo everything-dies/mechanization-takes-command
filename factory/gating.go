@@ -16,6 +16,7 @@ type featureMount struct {
 	topic            string
 	hasFlags         bool
 	partnerAuth      bool
+	pushIngress      bool
 	skipMissingQueue bool
 	mount            func(*Service) error
 	skip             func()
@@ -64,6 +65,7 @@ func activateFeatures(ctx context.Context, deps platform.Dependencies, features 
 	for _, feature := range enabled {
 		active.hasFlags = active.hasFlags || feature.hasFlags
 		active.partnerAuth = active.partnerAuth || feature.partnerAuth
+		active.pushIngress = active.pushIngress || feature.pushIngress
 		if feature.mount != nil {
 			if err := feature.mount(&active); err != nil {
 				return Service{}, nil, err
@@ -79,7 +81,7 @@ func (feature featureMount) skipReason(ctx context.Context, deps platform.Depend
 		return "environment", nil
 	case feature.regionSwitch && (deps.Config == nil || !deps.Config.FeatureEnabled(feature.name)):
 		return "region_disabled", nil
-	case feature.topic == "":
+	case feature.topic == "" || feature.pushIngress:
 		return "", nil
 	case deps.Queue == nil:
 		return "", fmt.Errorf("feature %q: a broker is required for topic %q", feature.name, feature.topic)

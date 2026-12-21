@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -15,6 +16,7 @@ import (
 // Consumer says how the build consumes one topic. Identify, Handle and Poison are the feature's contracts.
 type Consumer struct {
 	name     string
+	push     bool
 	Topic    string
 	Attempts int // deliveries before a message goes to the dead letter queue
 	Identify func(platform.Message) string
@@ -40,10 +42,18 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 			message.TraceID = NewID()
 		}
 		ctx = platform.WithTrace(ctx, message.TraceID)
-		outcome, err := runtime.consume((featureScope{name: consumer.name, shared: consumer.Shared}).context(ctx), consumer, &message)
-		runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, 0, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
-		return err
+		return runtime.deliver(ctx, consumer, &message)
 	}
+}
+
+func (runtime *Runtime) deliver(ctx context.Context, consumer Consumer, message *platform.Message) error {
+	outcome, err := runtime.consume((featureScope{name: consumer.name, shared: consumer.Shared}).context(ctx), consumer, message)
+	status := 0
+	if consumer.push {
+		status = pushStatus(err)
+	}
+	runtime.Log(ctx, "consume "+consumer.Topic, message.Tenant, status, map[string]any{"message": message.ID, "attempt": message.Attempt, "outcome": outcome})
+	return err
 }
 
 func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message *platform.Message) (string, error) {
@@ -56,7 +66,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 			if _, field := errors.AsType[*platform.FieldError](err); field {
 				return runtime.deadLetter(ctx, *message, ErrMalformed)
 			}
-			return runtime.consumerFailure(ctx, consumer, *message, err)
+			return runtime.consumerFailure(ctx, consumer, message, err)
 		}
 		message.Tenant = tenant
 	}
@@ -90,15 +100,40 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 	case errors.Is(err, errHandled):
 		return "already handled", nil
 	default:
-		return runtime.consumerFailure(ctx, consumer, *message, err)
+		return runtime.consumerFailure(ctx, consumer, message, err)
 	}
 }
 
-func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, message platform.Message, err error) (string, error) {
-	if (consumer.Poison != nil && consumer.Poison(err)) || message.Attempt >= max(consumer.Attempts, 1) {
-		return runtime.deadLetter(ctx, message, err)
+func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, message *platform.Message, err error) (string, error) {
+	if consumer.Poison != nil && consumer.Poison(err) {
+		return runtime.deadLetter(ctx, *message, err)
+	}
+	if consumer.push && message.Attempt == 0 {
+		attempt, countError := runtime.Deps.Store.(pushAttemptStore).RecordPushFailure(ctx, consumer.Topic, message.ID)
+		if countError != nil {
+			return "retry", countError
+		}
+		message.Attempt = attempt
+	}
+	if message.Attempt >= max(consumer.Attempts, 1) {
+		return runtime.deadLetter(ctx, *message, err)
 	}
 	return "retry", err
+}
+
+func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, push PushIngress, feature featureMount) error {
+	if consumer.Topic == "" {
+		return fmt.Errorf("feature %q needs a topic", feature.name)
+	}
+	if slices.ContainsFunc(service.features, func(existing featureMount) bool { return existing.topic == consumer.Topic }) {
+		return fmt.Errorf("two features consume %s", consumer.Topic)
+	}
+	feature.topic = consumer.Topic
+	if push != (PushIngress{}) {
+		return runtime.registerPush(service, consumer, push, feature)
+	}
+	service.Subscriptions[consumer.Topic] = platform.Subscription{Topic: consumer.Topic, Handler: runtime.Handler(consumer)}
+	return service.declare(feature)
 }
 
 var errHandled = errors.New("already handled")

@@ -102,6 +102,7 @@ type Feature struct {
 	Deadline         string              `json:"deadline"`
 	Steps            []SagaStep          `json:"steps"`
 	Topic            string              `json:"topic"`
+	Ingress          Ingress             `json:"ingress"`
 	Attempts         int                 `json:"attempts"`
 	View             string              `json:"view"`
 	Tenant           *TenantSource       `json:"tenant"`
@@ -320,6 +321,26 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		}
 	case "consumer", "projection":
+		kind := feature.Ingress.Kind
+		if kind == "" {
+			kind = "queue"
+		}
+		if kind != "queue" && kind != "push" {
+			add("ingress.kind must be queue or push")
+		}
+		if kind == "push" {
+			if feature.Ingress.Route == "" {
+				add("push ingress needs a route")
+			} else if !strings.HasPrefix(feature.Ingress.Route, "POST ") || !routePattern.MatchString(feature.Ingress.Route) {
+				add(`ingress.route must be a POST route, like "POST /push/events"`)
+			}
+			if feature.SkipMissingQueue {
+				add(`skipMissingQueue cannot be used with push ingress`)
+			}
+			if feature.Ingress.Protocol == "" {
+				feature.Ingress.Protocol = "cloudevents"
+			}
+		}
 		if feature.Topic == "" {
 			add("a %s needs a topic", feature.Kind)
 		}
@@ -931,18 +952,13 @@ func generate(featuresDir string, serviceDir string) error {
 		}
 		generatedNames[generatedName] = path
 		dir := filepath.Dir(path)
-		if other := routeOwner(routes, feature.Route, feature.name); other != "" {
-			failures = append(failures, fmt.Sprintf("%s: %s already answers %s", path, other, feature.Route))
-		}
-		if feature.Tracked != nil {
-			if other := routeOwner(routes, feature.Tracked.Route, feature.name); other != "" {
-				failures = append(failures, fmt.Sprintf("%s: tracked status route %s conflicts with %s", path, feature.Tracked.Route, other))
-			}
+		for _, problem := range featureRouteProblems(routes, feature) {
+			failures = append(failures, fmt.Sprintf("%s: %s", path, problem))
 		}
 		if other := topics[feature.Topic]; feature.Topic != "" && other != "" {
 			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, feature.Topic))
 		}
-		routes[feature.Route], topics[feature.Topic] = feature.name, feature.name
+		topics[feature.Topic] = feature.name
 		if rowError := feature.checkRowResource(root); rowError != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, rowError))
 			continue
@@ -998,15 +1014,28 @@ func routeKey(route string) string {
 
 func checkRouteCollisions(features []*Feature) []string {
 	routes := map[string]string{}
-	var problems []string
+	problems := make([]string, 0, len(features))
 	for _, feature := range features {
-		if owner := routeOwner(routes, feature.Route, feature.name); owner != "" {
-			problems = append(problems, fmt.Sprintf("%s already answers %s", owner, feature.Route))
-		}
-		if feature.Tracked != nil {
-			if owner := routeOwner(routes, feature.Tracked.Route, feature.name); owner != "" {
-				problems = append(problems, fmt.Sprintf("tracked status route %s conflicts with %s", feature.Tracked.Route, owner))
+		problems = append(problems, featureRouteProblems(routes, feature)...)
+	}
+	return problems
+}
+
+func featureRouteProblems(routes map[string]string, feature *Feature) []string {
+	var problems []string
+	if owner := routeOwner(routes, feature.Route, feature.name); owner != "" {
+		problems = append(problems, fmt.Sprintf("%s already answers %s", owner, feature.Route))
+	}
+	if feature.Ingress.Kind == "push" {
+		for _, route := range []string{feature.Ingress.Route, "OPTIONS " + strings.TrimPrefix(feature.Ingress.Route, "POST ")} {
+			if owner := routeOwner(routes, route, feature.name); owner != "" {
+				problems = append(problems, fmt.Sprintf("%s already answers %s", owner, route))
 			}
+		}
+	}
+	if feature.Tracked != nil {
+		if owner := routeOwner(routes, feature.Tracked.Route, feature.name); owner != "" {
+			problems = append(problems, fmt.Sprintf("tracked status route %s conflicts with %s", feature.Tracked.Route, owner))
 		}
 	}
 	return problems
@@ -1238,6 +1267,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			return fmt.Sprintf("%s: %s,\n", name, name)
 		}
 		return ""
+	}
+	if feature.Ingress.Kind == "push" {
+		settings += fmt.Sprintf("Push: factory.PushIngress{Route: %q, Protocol: %q},\n", feature.Ingress.Route, feature.Ingress.Protocol)
 	}
 	settings += feature.auditWiring(present)
 	if len(feature.Flags) != 0 {

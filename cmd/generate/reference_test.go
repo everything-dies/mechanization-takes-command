@@ -39,7 +39,12 @@ func TestTheReferenceHoldsEveryContractWithItsSignature(test *testing.T) {
 			}
 		}
 	}
-	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "deadline", "topic", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age", "publish", "audit"} {
+	for _, field := range []string{"ingress.kind", "ingress.route", "ingress.protocol"} {
+		if !strings.Contains(reference, "`"+field+"`") {
+			test.Errorf("REFERENCE.md does not describe %q", field)
+		}
+	}
+	for _, field := range []string{"route", "roles", "status", "resource", "work", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "deadline", "topic", "ingress", "attempts", "view", "trigger", "cron", "interval", "scope", "task", "lock", "source", "pageSize", "age", "publish", "audit"} {
 		if !strings.Contains(reference, `"`+field+`"`) {
 			test.Errorf("REFERENCE.md does not show the feature.json field %q", field)
 		}

@@ -103,6 +103,13 @@ type PricePilot struct {
 	Status   string             `db:"status"`
 }
 
+type PushAttempt struct {
+	Topic     string             `db:"topic"`
+	MessageID string             `db:"message_id"`
+	Failures  int64              `db:"failures"`
+	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
+}
+
 type RateBand struct {
 	Tenant   string      `db:"tenant"`
 	ID       string      `db:"id"`

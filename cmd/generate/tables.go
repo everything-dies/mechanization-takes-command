@@ -156,7 +156,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 		if general, ok := declaration.(*ast.GenDecl); ok && general.Tok == token.TYPE {
 			for _, specification := range general.Specs {
 				model := specification.(*ast.TypeSpec)
-				if model.Name.IsExported() {
+				if model.Name.IsExported() && model.Name.Name != "PushAttempt" {
 					data.Models = append(data.Models, model.Name.Name)
 				}
 			}
@@ -184,8 +184,8 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 			if definition := schema[name]; definition != nil && definition.view {
 				continue
 			}
-			// Replay claims are global to a partner and available only through the runtime.
-			if name == "partner_signatures" {
+			// Partner replay claims and push attempts are available only through the runtime.
+			if name == "partner_signatures" || name == "push_attempts" {
 				continue
 			}
 			tenant := !slices.Contains(shared, name)

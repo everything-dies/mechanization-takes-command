@@ -35,17 +35,6 @@ func (service *Service) route(route string, handler http.HandlerFunc) (err error
 	return nil
 }
 
-func (service *Service) consume(name string, topic string, regionSwitch bool, skipMissingQueue bool, hasFlags bool, handler platform.Handler) error {
-	if topic == "" {
-		return fmt.Errorf("feature %q needs a topic", name)
-	}
-	if _, exists := service.Subscriptions[topic]; exists {
-		return fmt.Errorf("two features consume %s", topic)
-	}
-	service.Subscriptions[topic] = platform.Subscription{Topic: topic, Handler: handler}
-	return service.declare(featureMount{name: name, topic: topic, regionSwitch: regionSwitch, skipMissingQueue: skipMissingQueue, hasFlags: hasFlags})
-}
-
 // ---- Settings from feature.json ----------------------------------------------------------------------------------
 
 // Source supplies the path key and the document table or projection, when applicable.
@@ -841,7 +830,7 @@ func DefaultPoison(err error) bool {
 		(errors.As(err, &status) && status.Code >= 400 && status.Code < 500)
 }
 
-// Subscriber is one queue consumer. E is the event in the message's body.
+// Subscriber is one consumer. E is the event in the message's body.
 type Subscriber[E any] struct {
 	AuditSettings    AuditSettings
 	Audit            func(E) Change
@@ -858,6 +847,7 @@ type Subscriber[E any] struct {
 	Poison           func(err error) bool
 	RegionSwitch     bool // requires the deployment switch for Name
 	SkipMissingQueue bool // allows starting without this topic
+	Push             PushIngress
 }
 
 // Subscribe declares the consumer and its start-up gates.
@@ -867,7 +857,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 	}
 	services := runtime.Services.WithPolicies(subscriber.Policies)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
-	handler := runtime.Handler(Consumer{
+	consumer := Consumer{
 		name:     subscriber.Name,
 		Topic:    subscriber.Topic,
 		Attempts: subscriber.Attempts,
@@ -895,8 +885,10 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			return nil
 		},
 		Poison: poison(subscriber.Poison),
+	}
+	return runtime.registerConsumer(service, consumer, subscriber.Push, featureMount{
+		name: subscriber.Name, regionSwitch: subscriber.RegionSwitch, skipMissingQueue: subscriber.SkipMissingQueue, hasFlags: len(subscriber.Flags) != 0,
 	})
-	return service.consume(subscriber.Name, subscriber.Topic, subscriber.RegionSwitch, subscriber.SkipMissingQueue, len(subscriber.Flags) != 0, handler)
 }
 
 func decodeEvent[E any](body json.RawMessage) (E, error) {
@@ -941,6 +933,7 @@ type Projection[E, V any] struct {
 	Poison           func(err error) bool
 	RegionSwitch     bool // requires the deployment switch for Name
 	SkipMissingQueue bool // allows starting without this topic
+	Push             PushIngress
 }
 
 // Follow declares the projection and its start-up gates.
@@ -948,7 +941,8 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 	if projection.Order == nil || projection.Project == nil || projection.View == "" {
 		return fmt.Errorf("%s: Order, Project and a view are needed", projection.Name)
 	}
-	handler := runtime.Handler(Consumer{
+	consumer := Consumer{
+		name:     projection.Name,
 		Topic:    projection.Topic,
 		Attempts: projection.Attempts,
 		Tenant:   messageTenant(projection.Tenant),
@@ -984,6 +978,8 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 			return projection.AuditSettings.Record(env, projection.Name, projection.Audit(event))
 		},
 		Poison: poison(projection.Poison),
+	}
+	return runtime.registerConsumer(service, consumer, projection.Push, featureMount{
+		name: projection.Name, regionSwitch: projection.RegionSwitch, skipMissingQueue: projection.SkipMissingQueue,
 	})
-	return service.consume(projection.Name, projection.Topic, projection.RegionSwitch, projection.SkipMissingQueue, false, handler)
 }

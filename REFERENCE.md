@@ -294,6 +294,9 @@ A facility import declares a per-caller rate and a bounded worker queue.
 |---|---|
 | `kind` | `http` (the default), `saga`, `consumer`, `projection` or `schedule`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
+| `ingress.kind` | For consumers and projections, `queue` (default) or `push`. |
+| `ingress.route` | Required POST route for push ingress. The build reserves both POST and OPTIONS at that path. |
+| `ingress.protocol` | Registered push protocol name. Defaults to `cloudevents`. |
 | `roles` | the roles that may call. Empty permits any authenticated caller. |
 | `tenant` | declares the tenant source, for example `"tenant": {"from": "path", "param": "city"}`. |
 | `tenant.from` | HTTP and sagas use `token` by default, or select `path`, `partner` or `none`. A partner route requires `auth.kind: hmac` and uses the authenticated partner's registered city. A regional route uses `none` and requires a global role in `"roles"`. Consumers and projections use `envelope` by default, or select `payload` and declare `Tenant`. |
@@ -829,10 +832,23 @@ A consumer handles the messages of one topic. The queue delivers each message **
 | Field | Meaning |
 |---|---|
 | `topic` | the topic. One consumer for each topic. |
+| `ingress` | Consumer or projection delivery settings. `kind` is `queue` by default or `push`; push requires a POST `route`. `protocol` defaults to `cloudevents`. Push cannot use `skipMissingQueue`. |
 | `attempts` | the deliveries before a message that keeps failing goes to the dead letter queue |
 | `flags` | the flags that `Handle` reads for the message's city. |
 | `calls` | the policy of each service, as in Part 2 |
 | `skipMissingQueue` | for consumers and projections, set `"skipMissingQueue": true` to skip a missing topic at start-up. A missing required topic or a broker inspection error fails `Start`. |
+
+For example, the parking search-time forecast consumer declares
+`"ingress": {"kind": "push", "route": "POST /push/data-platform/zone-search-time", "protocol": "cloudevents"}`.
+Register the protocol in `Dependencies.PushProtocols` with a verifier scoped to
+the push audience. Enable the example with the `receive-zone-search-time` region
+switch and provide the PostgreSQL store, River workers, and a dead-letter broker.
+CloudEvents carries the event body as data, and accepts a
+`tenant` extension for envelope tenancy and a positive `attempt` extension for
+sender-supplied delivery counts. The runtime acknowledges completed or
+dead-lettered deliveries with HTTP 200 and asks the sender to retry with HTTP 503.
+When the attempt is omitted, PostgreSQL records failures by topic and CloudEvents
+source and ID. A River job deletes counts that have seen no failures for seven days.
 
 ### 4.2 What the build guarantees
 

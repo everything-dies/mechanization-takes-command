@@ -66,7 +66,9 @@ type PushEnvelope struct {
 type PushProtocol interface {
 	// Decode returns ErrUnauthenticated for invalid authentication or ErrMalformedPush for a malformed envelope.
 	Decode(ctx context.Context, request *http.Request) (PushEnvelope, error)
-	Confirm(ctx context.Context, handshake PushHandshake) (status int, contentType string, body []byte, err error)
+	// Confirm writes the entire handshake response. Return an error before writing the response.
+	// An OPTIONS request has no decoded handshake.
+	Confirm(ctx context.Context, request *http.Request, handshake *PushHandshake, response http.ResponseWriter) error
 }
 
 // Subscription describes a pull consumer. Zero concurrency selects the broker default.

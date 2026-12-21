@@ -19,7 +19,10 @@ func TestGatingDeclarations(test *testing.T) {
 		{"empty environments", `{"route":"GET /seed","environments":[]}`, "", "environments must list at least one environment"},
 		{"queue switch on HTTP", `{"route":"GET /seed","skipMissingQueue":true}`, "", `field "skipMissingQueue" does not apply to kind "http"`},
 		{"environments on a consumer", `{"kind":"consumer","topic":"events","environments":["test"]}`, "", `field "environments" does not apply to kind "consumer"`},
-		{"push with optional queue", `{"kind":"consumer","topic":"events","ingress":{"kind":"push"},"skipMissingQueue":true}`, "", `unknown field "ingress"`},
+		{"push with optional queue", `{"kind":"consumer","topic":"events","ingress":{"kind":"push","route":"POST /push/events"},"skipMissingQueue":true}`, "", `skipMissingQueue cannot be used with push ingress`},
+		{"push needs route", `{"kind":"consumer","topic":"events","ingress":{"kind":"push"}}`, "", `push ingress needs a route`},
+		{"push projection", `{"kind":"projection","topic":"parking.forecasts","view":"forecast","ingress":{"kind":"push","route":"POST /push/forecasts"}}`, `factory.PushIngress{Route: "POST /push/forecasts", Protocol: "cloudevents"}`, ""},
+		{"push needs POST", `{"kind":"consumer","topic":"parking.forecasts","ingress":{"kind":"push","route":"GET /push/forecasts"}}`, "", `ingress.route must be a POST route`},
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			root := test.TempDir()
@@ -112,4 +115,15 @@ func TestClosedDeclarations(test *testing.T) {
 		expect(test, run(test, root), `generated name "showpayment" also used by`,
 			filepath.Join("show-payment", "feature.json"), filepath.Join("showpayment", "feature.json"))
 	})
+}
+
+func TestPushRouteCollision(test *testing.T) {
+	for _, pushName := range []string{"a-push", "z-push"} {
+		test.Run(pushName, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, pushName, `{"kind":"consumer","topic":"parking.forecasts","ingress":{"kind":"push","route":"POST /push/{zone}"},"audit":false}`, "")
+			feature(test, root, "parking-route", `{"route":"POST /push/{id}","audit":false}`, "")
+			expect(test, run(test, root), "already answers")
+		})
+	}
 }

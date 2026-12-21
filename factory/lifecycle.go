@@ -38,6 +38,7 @@ type Service struct {
 	features    []featureMount
 	hasFlags    bool
 	partnerAuth bool
+	pushIngress bool
 	schedules   []ScheduleTask
 }
 
@@ -187,6 +188,15 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 				return errors.New("partner authentication requires a signature cleanup job adapter")
 			}
 			if err := jobs.RegisterPartnerSignatureCleanup(); err != nil {
+				return err
+			}
+		}
+		if active.pushIngress {
+			jobs, ok := deps.Jobs.(interface{ RegisterPushAttemptCleanup() error })
+			if !ok {
+				return errors.New("push ingress requires an attempt cleanup job adapter")
+			}
+			if err := jobs.RegisterPushAttemptCleanup(); err != nil {
 				return err
 			}
 		}

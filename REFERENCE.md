@@ -210,6 +210,14 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 `outbox/sinks.json` names the sinks for outside deliveries. Each entry specifies `type` (`http`, `push` or `broker`), a `handle`, and positive integers for `attempts` and `workers`. An HTTP handle names an HTTP service folder under `services/`. Push and broker handles name logical topics that deployment resolves to physical topics.
 
+Push and broker entries require the three policy settings below. Deployment passes them to `OpenPush` or `OpenBroker` when constructing the sink. HTTP entries use the policy from their service's `calls` and must omit these fields.
+
+| Sink setting | Meaning |
+|---|---|
+| `sinks.timeout` | `timeout` is a positive Go duration string for one send. |
+| `sinks.failures` | `failures` is the positive number of transient failures that opens the breaker. |
+| `sinks.cooldown` | `cooldown` is a positive Go duration string before the breaker permits a trial send. |
+
 | HTTP sink operation | Contract |
 |---|---|
 | `PublishEvent` | Accepts the immutable event bytes as `application/octet-stream` and requires an `Idempotency-Key` header. The service contract defines the path and acknowledgment status. The folder's generated handle sends once with its authentication, timeout and breaker. |

@@ -125,7 +125,7 @@ func checkPushAcknowledgment(test *testing.T, event platform.Outbound) {
 		}
 		return err
 	}
-	sink, err := OpenPush(test.Context(), "parking", topic,
+	sink, err := OpenPush(test.Context(), "parking", topic, time.Second, 5, 30*time.Second,
 		option.WithEndpoint(server.Addr), option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		option.WithGRPCDialOption(grpc.WithUnaryInterceptor(dropAck)))
@@ -190,7 +190,7 @@ func checkBrokerAcknowledgment(test *testing.T, event platform.Outbound) {
 		})
 	}
 	config.Producer.Interceptors = []sarama.ProducerInterceptor{mockAdmission{producer}}
-	sink, err := OpenBroker([]string{broker.Addr()}, config, topic)
+	sink, err := OpenBroker([]string{broker.Addr()}, config, topic, time.Second, 5, 30*time.Second)
 	if err != nil {
 		test.Fatal(err)
 	}

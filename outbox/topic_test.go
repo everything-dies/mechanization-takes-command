@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
@@ -17,7 +19,85 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 )
+
+func TestPushSinkPolicy(test *testing.T) {
+	test.Run("timeout", func(test *testing.T) {
+		release := make(chan struct{})
+		started := make(chan struct{}, 1)
+		defer close(release)
+		sink := openPushPolicyTestSink(test, 250*time.Millisecond, 3, func() error {
+			started <- struct{}{}
+			<-release
+			return nil
+		})
+		ctx, cancel := context.WithTimeout(test.Context(), 5*time.Second)
+		defer cancel()
+		if err := sink.Send(ctx, platform.Outbound{}, platform.Delivery{}); !errors.Is(err, platform.ErrTimeout) || ctx.Err() != nil {
+			test.Fatalf("Send = %v, caller context = %v, want the sink timeout", err, ctx.Err())
+		}
+		select {
+		case <-started:
+		case <-ctx.Done():
+			test.Fatal("Publish did not reach the fake topic")
+		}
+	})
+	test.Run("breaker", func(test *testing.T) {
+		var sends atomic.Int32
+		const failures = 2
+		sink := openPushPolicyTestSink(test, 5*time.Second, failures, func() error {
+			sends.Add(1)
+			return status.Error(codes.Unavailable, "temporarily unavailable")
+		})
+		for i := range failures + 1 {
+			if err := sink.Send(test.Context(), platform.Outbound{}, platform.Delivery{}); !errors.Is(err, platform.ErrUnavailable) {
+				test.Fatalf("Send %d = %v, want unavailable", i+1, err)
+			}
+			if count := int(sends.Load()); count != min(i+1, failures) {
+				test.Fatalf("after send %d, Publish calls = %d, want %d", i+1, count, min(i+1, failures))
+			}
+		}
+	})
+}
+
+type policyPublisher struct {
+	pubsubpb.UnimplementedPublisherServer
+	publish func() error
+}
+
+func (server policyPublisher) Publish(context.Context, *pubsubpb.PublishRequest) (*pubsubpb.PublishResponse, error) {
+	return &pubsubpb.PublishResponse{MessageIds: []string{"ack"}}, server.publish()
+}
+
+func openPushPolicyTestSink(test *testing.T, timeout time.Duration, failures int, publish func() error) *TopicSink {
+	test.Helper()
+	listener := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer()
+	pubsubpb.RegisterPublisherServer(server, policyPublisher{publish: publish})
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	test.Cleanup(func() {
+		server.Stop()
+		if err := <-done; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			test.Error(err)
+		}
+	})
+	conn, err := grpc.NewClient("passthrough:///parking-pubsub",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		test.Fatal(err)
+	}
+	sink, err := OpenPush(test.Context(), "parking", "tariff-changes", timeout, failures, time.Minute,
+		option.WithGRPCConn(conn), option.WithoutAuthentication())
+	if err != nil {
+		_ = conn.Close()
+		test.Fatal(err)
+	}
+	cleanupTopic(test, sink)
+	return sink
+}
 
 func TestSinkSingleAttempt(test *testing.T) {
 	const topic = "tariff-changes"
@@ -43,7 +123,7 @@ func TestSinkSingleAttempt(test *testing.T) {
 					test.Error(err)
 				}
 			})
-			sink, err := OpenPush(test.Context(), "parking", topic,
+			sink, err := OpenPush(test.Context(), "parking", topic, time.Second, 5, 30*time.Second,
 				option.WithEndpoint(server.Addr), option.WithoutAuthentication(),
 				option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 			if err != nil {
@@ -93,7 +173,7 @@ func TestSinkSingleAttempt(test *testing.T) {
 				return nil
 			})
 			config.Producer.Interceptors = []sarama.ProducerInterceptor{mockAdmission{producer}}
-			sink, err := OpenBroker([]string{broker.Addr()}, config, topic)
+			sink, err := OpenBroker([]string{broker.Addr()}, config, topic, time.Second, 5, 30*time.Second)
 			if err != nil {
 				test.Fatal(err)
 			}

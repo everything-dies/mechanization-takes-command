@@ -68,7 +68,7 @@ func TestRelayCrashAfterOutsideAcceptance(test *testing.T) {
 	}
 
 	repeated := make(chan relayAcceptance, 1)
-	startRelay(test, ctx, pool, postgres.New(pool), river.Config{TestOnly: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+	startRelay(test, ctx, pool, postgres.New(pool), 2, river.Config{TestOnly: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
 		select {
 		case repeated <- acceptance(ctx, event, delivery):
 			return nil
@@ -109,7 +109,7 @@ func TestRelayDeliveryOutcomes(test *testing.T) {
 			defer cancel()
 			pool := storetest.New(test)
 			job := stageRelay(test, ctx, pool, scenario.budget)
-			startRelay(test, ctx, pool, postgres.New(pool), river.Config{TestOnly: true}, func(_ context.Context, _ platform.Outbound, delivery platform.Delivery) error {
+			startRelay(test, ctx, pool, postgres.New(pool), 2, river.Config{TestOnly: true}, func(_ context.Context, _ platform.Outbound, delivery platform.Delivery) error {
 				if delivery.Attempt == 1 {
 					return fmt.Errorf("%w: private sink reply", scenario.firstError)
 				}
@@ -170,7 +170,7 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 					return err
 				}}
 			}
-			startRelay(test, ctx, pool, store, river.Config{TestOnly: true, LeaderElectionDisabled: true},
+			startRelay(test, ctx, pool, store, 2, river.Config{TestOnly: true, LeaderElectionDisabled: true},
 				func(ctx context.Context, _ platform.Outbound, delivery platform.Delivery) error {
 					if delivery.Attempt != 1 {
 						test.Errorf("unexpected outside send on attempt %d", delivery.Attempt)
@@ -186,6 +186,116 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 				})
 			requireRelayState(test, ctx, pool, relayState{"pending", "", "discarded", 2, 2, 0}, true)
 		})
+	}
+}
+
+func TestRelayRescuedJobRejectsOldFailure(test *testing.T) {
+	// River's rescuer runs every 30 seconds and its scheduler every 5 seconds.
+	ctx, cancel := context.WithTimeout(test.Context(), 65*time.Second)
+	defer cancel()
+	pool := storetest.New(test)
+	store := postgres.New(pool)
+	stageRelayDelivery(test, ctx, pool, 2)
+	client, clientError := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "public"})
+	if clientError != nil {
+		test.Fatal(clientError)
+	}
+	jobs, listError := client.JobList(ctx, river.NewJobListParams().Queues(relaySinkName))
+	if listError != nil {
+		test.Fatal(listError)
+	}
+	if len(jobs.Jobs) != 1 {
+		test.Fatalf("staged jobs = %d, want 1", len(jobs.Jobs))
+	}
+	jobID := jobs.Jobs[0].ID
+
+	oldTimedOut := make(chan error, 1)
+	returnFailure := make(chan struct{})
+	oldResult := make(chan error, 1)
+	finishOld := make(chan struct{})
+	config := river.Config{TestOnly: true, LeaderElectionDisabled: true, JobTimeout: 2 * time.Second}
+	oldStore := relayWriteHook{Store: store, write: func(_ context.Context, finish func() error) error {
+		err := finish()
+		oldResult <- err
+		// River finalizes by job ID. Hold it until the replacement commits.
+		select {
+		case <-finishOld:
+		case <-ctx.Done():
+		}
+		return err
+	}}
+	stopOld := startRelay(test, ctx, pool, oldStore, 1, config, func(jobCtx context.Context, _ platform.Outbound, delivery platform.Delivery) error {
+		if delivery.Attempt != 1 {
+			test.Errorf("first client received attempt %d", delivery.Attempt)
+			return platform.ErrRejected
+		}
+		<-jobCtx.Done()
+		oldTimedOut <- jobCtx.Err()
+		select {
+		case <-returnFailure:
+			return platform.ErrRejected
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	if err := waitRelayEvent(test, ctx, oldTimedOut); !errors.Is(err, context.DeadlineExceeded) {
+		test.Fatalf("first worker context = %v, want job timeout", err)
+	}
+
+	replacement := make(chan relayAcceptance, 1)
+	acceptDelivery := make(chan struct{})
+	stopNew := startRelay(test, ctx, pool, store, 1, river.Config{
+		TestOnly: true, JobTimeout: 2 * time.Second, RescueStuckJobsAfter: 3 * time.Second,
+	}, func(jobCtx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+		replacement <- acceptance(jobCtx, event, delivery)
+		select {
+		case <-acceptDelivery:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	if receipt := waitRelayEvent(test, ctx, replacement); receipt.Delivery != "day-rate-delivery" || receipt.Attempt != 2 {
+		test.Fatalf("replacement received %+v, want the same delivery on attempt 2", receipt)
+	}
+	row, jobError := client.JobGet(ctx, jobID)
+	if jobError != nil || row.State != "running" || row.Attempt != 2 {
+		test.Fatalf("rescued job = %+v, error %v, want original job running on attempt 2", row, jobError)
+	}
+	close(returnFailure)
+	if err := waitRelayEvent(test, ctx, oldResult); !errors.Is(err, platform.ErrConflict) {
+		test.Fatalf("stale worker result = %v, want a fenced failure", err)
+	}
+	requireDeliveryStatus(test, ctx, store, "pending", "", 2)
+
+	close(acceptDelivery)
+	if err := stopNew(ctx); err != nil {
+		test.Fatal(err)
+	}
+	sent := requireDeliveryStatus(test, ctx, store, "sent", "", 2)
+	close(finishOld)
+	if err := stopOld(ctx); err != nil {
+		test.Fatal(err)
+	}
+	final := requireDeliveryStatus(test, ctx, store, "sent", "", 2)
+	if !final.UpdatedAt.Equal(sent.UpdatedAt) {
+		test.Fatalf("final delivery timestamp = %v, want %v", final.UpdatedAt, sent.UpdatedAt)
+	}
+	row, jobError = client.JobGet(ctx, jobID)
+	if jobError != nil || row.State != "completed" || row.Attempt != 2 {
+		test.Fatalf("final job = %+v, error %v, want completion on attempt 2", row, jobError)
+	}
+}
+
+func waitRelayEvent[T any](test *testing.T, ctx context.Context, event <-chan T) T {
+	test.Helper()
+	select {
+	case value := <-event:
+		return value
+	case <-ctx.Done():
+		test.Fatal(ctx.Err())
+		var zero T
+		return zero
 	}
 }
 
@@ -214,7 +324,7 @@ func TestBrokerDeliveryFailureRemainsVisible(test *testing.T) {
 		pending := requireDeliveryStatus(test, ctx, store, "pending", "", 0)
 		// Hold delayed retries for the explicit retry below.
 		config := river.Config{TestOnly: true, LeaderElectionDisabled: true}
-		startRelay(test, ctx, pool, store, config,
+		startRelay(test, ctx, pool, store, 2, config,
 			func(context.Context, platform.Outbound, platform.Delivery) error {
 				return fmt.Errorf("%w: private broker detail", platform.ErrUnavailable)
 			})
@@ -250,7 +360,7 @@ func TestBrokerDeliveryFailureRemainsVisible(test *testing.T) {
 		if err != nil || result.RowsAffected() != 1 {
 			test.Fatalf("age crashed relay: %v", err)
 		}
-		startRelay(test, ctx, pool, store, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error {
+		startRelay(test, ctx, pool, store, 2, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error {
 			test.Error("River retried a crashed final attempt")
 			return platform.ErrRejected
 		})
@@ -267,7 +377,7 @@ func TestBrokerDeliveryFailureRemainsVisible(test *testing.T) {
 		store := postgres.New(pool)
 		job := stageRelay(test, ctx, pool, 1)
 		pending := requireDeliveryStatus(test, ctx, store, "pending", "", 0)
-		startRelay(test, ctx, pool, store, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error { return nil })
+		startRelay(test, ctx, pool, store, 2, river.Config{TestOnly: true}, func(context.Context, platform.Outbound, platform.Delivery) error { return nil })
 		requireRelayState(test, ctx, pool, relayState{"sent", "", "completed", 1, 1, 1}, true)
 		sent := requireDeliveryStatus(test, ctx, store, "sent", "", 1)
 		if !sent.UpdatedAt.After(pending.UpdatedAt) {
@@ -310,6 +420,16 @@ func retryRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, job in
 
 func stageRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, attempts int) int64 {
 	test.Helper()
+	stageRelayDelivery(test, ctx, pool, attempts)
+	var job int64
+	if err := pool.QueryRow(ctx, "SELECT id FROM public.river_job WHERE queue = $1 AND args = '{\"deliveryId\":\"day-rate-delivery\"}'", relaySinkName).Scan(&job); err != nil {
+		test.Fatal(err)
+	}
+	return job
+}
+
+func stageRelayDelivery(test *testing.T, ctx context.Context, pool *pgxpool.Pool, attempts int) {
+	test.Helper()
 	err := postgres.New(pool).Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
 		if err := tx.Publish(fanoutTopic, platform.Message{
 			ID: "day-rate-event", Topic: fanoutTopic, Tenant: "lisbon", Region: "eu-central", TraceID: fanoutTrace, Body: []byte(fanoutBody),
@@ -321,11 +441,6 @@ func stageRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, attemp
 	if err != nil {
 		test.Fatal(err)
 	}
-	var job int64
-	if err := pool.QueryRow(ctx, "SELECT id FROM public.river_job WHERE queue = $1 AND args = '{\"deliveryId\":\"day-rate-delivery\"}'", relaySinkName).Scan(&job); err != nil {
-		test.Fatal(err)
-	}
-	return job
 }
 
 type relayState struct {
@@ -366,14 +481,14 @@ func requireRelayState(test *testing.T, ctx context.Context, pool *pgxpool.Pool,
 	}
 }
 
-func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store platform.Store, config river.Config, sink relaySink) {
+func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store platform.Store, workers int, config river.Config, sink relaySink) func(context.Context) error {
 	test.Helper()
 	instance, err := factory.Build(platform.Dependencies{
 		Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 			"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
 		}}, Store: store, Jobs: postgres.NewWorkerJobs(pool, config), Sinks: sink, Logger: &fake.Logger{},
 	}, func(_ *factory.Runtime, service *factory.Service) error {
-		service.OutboxWorkers[relaySinkName] = 2
+		service.OutboxWorkers[relaySinkName] = workers
 		return nil
 	})
 	if err != nil {
@@ -389,6 +504,7 @@ func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store 
 			test.Error(err)
 		}
 	})
+	return instance.Stop
 }
 
 func crashRelayWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, failure bool, verify func(relayAcceptance)) {
@@ -500,7 +616,7 @@ func runRelayCrashWorker(test *testing.T, database string) {
 	failure := os.Getenv(relayCrashFailure) == "true"
 	store := postgres.New(pool)
 	startRelay(test, test.Context(), pool, relayCrashStore{Store: store, OutboxUpkeepStore: store, job: job, failure: failure},
-		river.Config{TestOnly: true, LeaderElectionDisabled: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
+		2, river.Config{TestOnly: true, LeaderElectionDisabled: true}, func(ctx context.Context, event platform.Outbound, delivery platform.Delivery) error {
 			if encodeError := json.NewEncoder(os.Stdout).Encode(acceptance(ctx, event, delivery)); encodeError != nil {
 				return encodeError
 			}

@@ -259,6 +259,11 @@ func missingReferenceEntries(reference string) []string {
 			missing = append(missing, "outbox upkeep contract "+contract)
 		}
 	}
+	for _, field := range sinkPolicyFields {
+		if !rows[field] {
+			missing = append(missing, "field "+field)
+		}
+	}
 	for _, feature := range referenceFeatures {
 		kinds, contracts := feature.contracts()
 		for _, each := range contracts {

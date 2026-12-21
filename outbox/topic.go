@@ -30,12 +30,13 @@ type TopicSink struct {
 	topic   *pubsub.Topic
 	push    *gcp.Client
 	breaker *factory.Breaker
+	policy  factory.Policy
 }
 
 var _ platform.Sink = (*TopicSink)(nil)
 
 // OpenPush opens a Cloud Pub/Sub topic with a dedicated single-attempt publisher.
-func OpenPush(ctx context.Context, project, topic string, options ...option.ClientOption) (*TopicSink, error) {
+func OpenPush(ctx context.Context, project, topic string, timeout time.Duration, failures int, cooldown time.Duration, options ...option.ClientOption) (*TopicSink, error) {
 	config := &gcp.ClientConfig{TopicAdminCallOptions: &pubsubapi.TopicAdminCallOptions{
 		// The publisher's retry wrapper delegates to this retryer and requires it to be non-nil.
 		Publish: []gax.CallOption{gax.WithRetry(func() gax.Retryer { return noPublishRetry{} })},
@@ -48,7 +49,7 @@ func OpenPush(ctx context.Context, project, topic string, options ...option.Clie
 	destination := gcppubsubv2.OpenTopic(client, topic, &gcppubsubv2.TopicOptions{
 		BatcherOptions: batcher.Options{MaxBatchSize: 1},
 	})
-	return &TopicSink{topic: destination, push: client, breaker: factory.NewBreaker(5, 30*time.Second)}, nil
+	return &TopicSink{topic: destination, push: client, policy: factory.Policy{Timeout: timeout}, breaker: factory.NewBreaker(failures, cooldown)}, nil
 }
 
 type noPublishRetry struct{}
@@ -56,7 +57,7 @@ type noPublishRetry struct{}
 func (noPublishRetry) Retry(error) (time.Duration, bool) { return 0, false }
 
 // OpenBroker opens a Kafka topic with producer retries disabled. A nil config uses driver defaults.
-func OpenBroker(brokers []string, config *sarama.Config, topic string) (*TopicSink, error) {
+func OpenBroker(brokers []string, config *sarama.Config, topic string, timeout time.Duration, failures int, cooldown time.Duration) (*TopicSink, error) {
 	if config == nil {
 		config = kafkapubsub.MinimalConfig()
 	}
@@ -72,7 +73,7 @@ func OpenBroker(brokers []string, config *sarama.Config, topic string) (*TopicSi
 	if err != nil {
 		return nil, err
 	}
-	return &TopicSink{topic: destination, breaker: factory.NewBreaker(5, 30*time.Second)}, nil
+	return &TopicSink{topic: destination, policy: factory.Policy{Timeout: timeout}, breaker: factory.NewBreaker(failures, cooldown)}, nil
 }
 
 // Send waits for the result of publishing the event to the configured topic.
@@ -89,7 +90,7 @@ func (sink *TopicSink) Send(ctx context.Context, event platform.Outbound, delive
 			"trace-id":   event.TraceID,
 		},
 	}
-	_, err := factory.RunService(platform.WithTrace(ctx, event.TraceID), factory.Policy{}, sink.breaker, false, func(callCtx context.Context) (struct{}, error) {
+	_, err := factory.RunService(platform.WithTrace(ctx, event.TraceID), sink.policy, sink.breaker, false, func(callCtx context.Context) (struct{}, error) {
 		return struct{}{}, topicError(sink.topic.Send(callCtx, message))
 	})
 	if errors.Is(err, factory.ErrBreakerOpen) {

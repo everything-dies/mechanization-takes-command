@@ -11,13 +11,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 type sinkDefinition struct {
-	Type     string `json:"type"`
-	Handle   string `json:"handle"`
-	Attempts int    `json:"attempts"`
-	Workers  int    `json:"workers"`
+	Type     string          `json:"type"`
+	Handle   string          `json:"handle"`
+	Attempts int             `json:"attempts"`
+	Workers  int             `json:"workers"`
+	Timeout  json.RawMessage `json:"timeout"`
+	Failures json.RawMessage `json:"failures"`
+	Cooldown json.RawMessage `json:"cooldown"`
 }
 
 type sinkCatalog map[string]sinkDefinition
@@ -86,8 +90,28 @@ func readSinkCatalog(root string) (sinkCatalog, error) {
 		if sink.Attempts <= 0 || sink.Workers <= 0 {
 			return nil, fmt.Errorf("%s: sink %q attempts and workers must be positive", path, name)
 		}
+		if sink.Type == "http" {
+			if sink.Timeout != nil || sink.Failures != nil || sink.Cooldown != nil {
+				return nil, fmt.Errorf("%s: http sink %q cannot set timeout, failures or cooldown", path, name)
+			}
+		} else {
+			var failures int
+			if !positiveSinkDuration(sink.Timeout) || !positiveSinkDuration(sink.Cooldown) ||
+				json.Unmarshal(sink.Failures, &failures) != nil || failures <= 0 {
+				return nil, fmt.Errorf("%s: sink %q requires positive timeout, failures and cooldown", path, name)
+			}
+		}
 	}
 	return catalog, nil
+}
+
+func positiveSinkDuration(raw json.RawMessage) bool {
+	var value string
+	if json.Unmarshal(raw, &value) != nil {
+		return false
+	}
+	duration, err := time.ParseDuration(value)
+	return err == nil && duration > 0
 }
 
 func (sink sinkDefinition) checkHandle(root string, serviceHandles []string) error {

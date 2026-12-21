@@ -8,8 +8,8 @@ import (
 )
 
 func TestOutboxDeclarations(test *testing.T) {
-	const push = `"tariffs":{"type":"push","handle":"tariffChanges","attempts":3,"workers":1}`
-	const broker = `"rebalance":{"type":"broker","handle":"rebalance","attempts":4,"workers":2}`
+	const push = `"tariffs":{"type":"push","handle":"tariffChanges","attempts":3,"workers":1,"timeout":"5s","failures":5,"cooldown":"30s"}`
+	const broker = `"rebalance":{"type":"broker","handle":"rebalance","attempts":4,"workers":2,"timeout":"5s","failures":5,"cooldown":"30s"}`
 	const catalog = "{" + push + "," + broker + "}"
 	const valid = `"tariff.changed":["tariffs","rebalance"]`
 	for _, entry := range []struct {
@@ -80,5 +80,44 @@ func TestPublishInternalEventWiring(test *testing.T) {
 		if !strings.Contains(string(source), want) {
 			test.Errorf("feature mount lacks %s", want)
 		}
+	}
+}
+
+func TestOutboxSinkPolicyValidation(test *testing.T) {
+	const entry = `"tariffs":{"type":"push","handle":"tariffChanges","attempts":3,"workers":1`
+	const policy = `,"timeout":"5s","failures":3,"cooldown":"30s"`
+	const http = `"audit":{"type":"http","handle":"parking-audit","attempts":3,"workers":1`
+	for _, scenario := range []struct {
+		name, sink, want string
+	}{
+		{"missing timeout", entry + strings.Replace(policy, `,"timeout":"5s"`, "", 1), "requires positive"},
+		{"missing failures", entry + strings.Replace(policy, `,"failures":3`, "", 1), "requires positive"},
+		{"missing cooldown", entry + strings.Replace(policy, `,"cooldown":"30s"`, "", 1), "requires positive"},
+		{"invalid timeout", entry + strings.Replace(policy, `"5s"`, `"soon"`, 1), "requires positive"},
+		{"nonpositive failures", entry + strings.Replace(policy, `:3`, `:0`, 1), "requires positive"},
+		{"invalid cooldown", entry + strings.Replace(policy, `"30s"`, `"-1s"`, 1), "requires positive"},
+		{"HTTP timeout", http + `,"timeout":""`, "cannot set timeout, failures or cooldown"},
+		{"HTTP failures", http + `,"failures":0`, "cannot set timeout, failures or cooldown"},
+		{"HTTP cooldown", http + `,"cooldown":null`, "cannot set timeout, failures or cooldown"},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			root := test.TempDir()
+			serviceDir := filepath.Join(root, "services", "parking-audit")
+			if err := os.MkdirAll(filepath.Clean(serviceDir), 0o750); err != nil {
+				test.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Clean(filepath.Join(serviceDir, "service.json")), []byte(`{"protocol":"http"}`), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			outboxDir := filepath.Join(root, "outbox")
+			if err := os.Mkdir(outboxDir, 0o750); err != nil {
+				test.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Clean(filepath.Join(outboxDir, "sinks.json")), []byte("{"+scenario.sink+"}}"), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			_, err := readSinkCatalog(root)
+			expect(test, err, scenario.want)
+		})
 	}
 }

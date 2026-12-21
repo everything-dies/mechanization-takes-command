@@ -115,6 +115,8 @@ const outboxOperation = "PublishEvent"
 
 const outboxWorkersField = "OutboxWorkers"
 
+var sinkPolicyFields = []string{"sinks.timeout", "sinks.failures", "sinks.cooldown"}
+
 var relayContracts = []string{
 	"RelayJobs", "RelayTx", "outbox_deliveries.error_code", "outbox_deliveries.attempts", "outbox_deliveries.updated_at", "Deliveries.Status",
 }

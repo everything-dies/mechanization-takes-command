@@ -855,6 +855,19 @@ dead-lettered deliveries with HTTP 200 and asks the sender to retry with HTTP 50
 When the attempt is omitted, PostgreSQL records failures by topic and CloudEvents
 source and ID. A River job deletes counts that have seen no failures for seven days.
 
+| Pull queue contract | Meaning |
+|---|---|
+| `pubsubqueue.Queue.Run` | Serves the subscriptions enabled by service `Start` until the host cancels its context or a receive fails. Close the queue after `Run` returns. |
+
+For Google Pub/Sub pull ingress, each topic names a subscription. The adapter
+reads the tenant and trace ID from the `tenant` and `trace-id` attributes.
+Grant publish access only to publishers trusted to supply the city tenant.
+When Pub/Sub omits the delivery attempt, the PostgreSQL store counts failures by
+topic and Pub/Sub message ID. A dead-letter publish carries the safe `reason`
+attribute, and the original delivery is acknowledged after that publish succeeds.
+In a pull-only service, the host can register the shared attempt cleanup job
+with `RegisterPushAttemptCleanup` before starting River.
+
 ### 4.2 What the build guarantees
 
 For each delivery, in this order:

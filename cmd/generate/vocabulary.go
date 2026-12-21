@@ -103,6 +103,8 @@ const undecided = `return errors.New("not decided yet")`
 
 const regionSignature = "func (env Env) Region() string"
 
+const pullQueueRun = "pubsubqueue.Queue.Run"
+
 // An event entry with a null sink list declares internal publication.
 const internalPublishExample = `"publish": {"price-pilot.changed": null}`
 

@@ -9,7 +9,7 @@ import (
 	"github.com/riverqueue/river"
 )
 
-// RecordPushFailure atomically increments the failure count for a delivery.
+// RecordPushFailure atomically increments the fallback count for a push or pull delivery.
 func (store *Store) RecordPushFailure(ctx context.Context, topic string, id string) (int, error) {
 	var failures int
 	err := store.pool.QueryRow(ctx, `

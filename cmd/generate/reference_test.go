@@ -176,6 +176,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `environments` |", "field environments"},
 		{"| `regionSwitch` |", "field regionSwitch"},
 		{"| `skipMissingQueue` |", "field skipMissingQueue"},
+		{"| `" + pullQueueRun + "` |", "pull queue contract " + pullQueueRun},
 		{"func Filter(caller platform.Identity, input Input) store.Filter[Row]", "signature func Filter(caller platform.Identity, input Input) store.Filter[Row]"},
 		{"func Show(row Row) Output", "signature func Show(row Row) Output"},
 		{"| `Row` |", "type Row"},
@@ -248,6 +249,9 @@ func missingReferenceEntries(reference string) []string {
 	var missing []string
 	if !signatures[regionSignature] {
 		missing = append(missing, "signature "+regionSignature)
+	}
+	if !rows[pullQueueRun] {
+		missing = append(missing, "pull queue contract "+pullQueueRun)
 	}
 	if !signatures[publishSignature] {
 		missing = append(missing, "signature "+publishSignature)

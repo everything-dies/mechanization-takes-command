@@ -159,8 +159,8 @@ func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, 
 	if consumer.Poison != nil && consumer.Poison(err) {
 		return runtime.deadLetter(ctx, *message, err)
 	}
-	if consumer.push && message.Attempt == 0 {
-		attempt, countError := runtime.Deps.Store.(pushAttemptStore).RecordPushFailure(ctx, consumer.Topic, message.ID)
+	if store, ok := runtime.Deps.Store.(pushAttemptStore); ok && message.Attempt == 0 {
+		attempt, countError := store.RecordPushFailure(ctx, consumer.Topic, message.ID)
 		if countError != nil {
 			return "retry", countError
 		}

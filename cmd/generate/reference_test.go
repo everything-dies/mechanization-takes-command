@@ -102,6 +102,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
+	{Kind: "consumer", File: &FileImport{}},
 	{Kind: "consumer", Mode: "latest"},
 	{Kind: "projection"},
 	{Kind: "projection", Tenant: &TenantSource{From: "payload"}},
@@ -155,6 +156,10 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"func Stamp(event Event) (string, time.Time)", "signature func Stamp(event Event) (string, time.Time)"},
 		{"| `mode` |", "field mode"},
 		{"| `concurrency` |", "field concurrency"},
+		{"| `file.maxBytes` |", "field file.maxBytes"},
+		{"| `files.<bucket>.mode` |", "field files.<bucket>.mode"},
+		{"| `exclusive` |", "field exclusive"},
+		{"func Handle(ctx context.Context, env factory.Env, event Event, rows [][]string) error", "signature func Handle(ctx context.Context, env factory.Env, event Event, rows [][]string) error"},
 		{"func Order(event Event) (string, int64)", "signature func Order(event Event) (string, int64)"},
 		{"| `Input` |", "type Input"},
 		{"func Restrict(flags factory.Flags, input Input) error", "signature func Restrict(flags factory.Flags, input Input) error"},
@@ -329,7 +334,11 @@ func declarationSettingPaths(structure reflect.Type, prefix string) []string {
 			}
 		case reflect.Map:
 			if field.Type.Elem().Kind() == reflect.Struct {
-				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+".<service>.")...)
+				key := "<service>"
+				if field.Type.Elem() == reflect.TypeFor[FileGrant]() {
+					key = "<bucket>"
+				}
+				paths = append(paths, declarationSettingPaths(field.Type.Elem(), setting+"."+key+".")...)
 			}
 		case reflect.Slice:
 			if field.Type.Elem().Kind() == reflect.Struct {

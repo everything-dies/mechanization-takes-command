@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -276,16 +277,26 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 	}
 	buffered := bufio.NewReader(reader)
 	var source io.Reader = buffered
-	magic, _ := buffered.Peek(2)
+	magic, err := buffered.Peek(2)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
 	if bytes.Equal(magic, []byte{0x1f, 0x8b}) {
 		compressed, err := gzip.NewReader(buffered)
 		if err != nil {
-			return nil, platform.FieldError{Field: "file", Message: "is not valid gzip"}
+			if errors.Is(err, gzip.ErrHeader) || errors.Is(err, io.ErrUnexpectedEOF) {
+				err = platform.FieldError{Field: "file", Message: "is not valid gzip"}
+			}
+			return nil, err
 		}
 		defer func() { _ = compressed.Close() }()
 		source = compressed
 	}
-	limited := &limitCounter{reader: io.LimitReader(source, maxBytes+1)}
+	readLimit := maxBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	limited := &limitCounter{reader: io.LimitReader(source, readLimit)}
 	decoder := csv.NewReader(limited)
 	decoder.FieldsPerRecord = -1
 	rows := make([][]string, 0)
@@ -301,7 +312,11 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 			if limited.count > maxBytes {
 				return nil, Status{http.StatusRequestEntityTooLarge, "the file exceeds its decompressed size limit"}
 			}
-			return nil, platform.FieldError{Field: "file", Message: "is not valid CSV"}
+			if _, malformed := errors.AsType[*csv.ParseError](err); malformed ||
+				errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, io.ErrUnexpectedEOF) {
+				err = platform.FieldError{Field: "file", Message: "is not valid CSV"}
+			}
+			return nil, err
 		}
 		rows = append(rows, row)
 		if len(rows) > maxRows {

@@ -30,6 +30,7 @@ type Consumer struct {
 	Tenant      func(platform.Message) (string, error)
 	Shared      []string
 	Handle      func(ctx context.Context, tx platform.Tx, message platform.Message) error
+	prepareFile func(context.Context, platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error)
 	Poison      func(err error) bool
 }
 
@@ -104,7 +105,15 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		}
 		err = runtime.consumeLatest(ctx, consumer, *message, key, at)
 	} else {
-		err = runtime.consumeOnce(ctx, consumer, *message)
+		id := message.ID
+		if consumer.Identify != nil {
+			id = consumer.Identify(*message)
+		}
+		if consumer.prepareFile != nil {
+			err = runtime.consumeFile(ctx, consumer, *message, id)
+		} else {
+			err = runtime.consumeOnce(ctx, consumer, *message, id)
+		}
 	}
 	switch {
 	case err == nil:
@@ -113,16 +122,14 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		return "stale", nil
 	case errors.Is(err, errHandled):
 		return "already handled", nil
+	case errors.Is(err, errRegionalBusy), errors.Is(err, platform.ErrRegionalLockLost):
+		return "retry", err
 	default:
 		return runtime.consumerFailure(ctx, consumer, message, err)
 	}
 }
 
-func (runtime *Runtime) consumeOnce(ctx context.Context, consumer Consumer, message platform.Message) error {
-	id := message.ID
-	if consumer.Identify != nil {
-		id = consumer.Identify(message)
-	}
+func (runtime *Runtime) consumeOnce(ctx context.Context, consumer Consumer, message platform.Message, id string) error {
 	return runtime.transaction(ctx, message.Tenant, func(tx *traced) error {
 		name := consumer.Topic + "/" + id
 		if err := tx.raw.Lock(handledTable, name); err != nil {
@@ -140,6 +147,30 @@ func (runtime *Runtime) consumeOnce(ctx context.Context, consumer Consumer, mess
 		_, err := tx.raw.Put(handledTable, name, true, platform.Absent)
 		return err
 	})
+}
+
+var errRegionalBusy = fmt.Errorf("%w: regional lock is busy", platform.ErrUnavailable)
+
+func (runtime *Runtime) consumeFile(ctx context.Context, consumer Consumer, message platform.Message, id string) error {
+	locker, ok := runtime.Deps.Store.(regionalLocker)
+	if !ok {
+		return fmt.Errorf("%w: file consumption requires regional lock support", platform.ErrUnavailable)
+	}
+	acquired, err := locker.WithRegionalLock(ctx, runtime.Deps.Region, consumer.name, func(preparation context.Context) error {
+		var err error
+		consumer.Handle, err = consumer.prepareFile(preparation, message)
+		return err
+	}, func(commit context.Context) error {
+		return runtime.consumeOnce(commit, consumer, message, id)
+	})
+	if err == nil && !acquired {
+		return errRegionalBusy
+	}
+	return err
+}
+
+type regionalLocker interface {
+	WithRegionalLock(context.Context, string, string, func(context.Context) error, func(context.Context) error) (bool, error)
 }
 
 func (runtime *Runtime) consumeLatest(ctx context.Context, consumer Consumer, message platform.Message, key string, at time.Time) error {
@@ -189,6 +220,7 @@ func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, pu
 		return fmt.Errorf("two features consume %s", consumer.Topic)
 	}
 	feature.topic = consumer.Topic
+	feature.fileConsumer = consumer.prepareFile != nil
 	if push != (PushIngress{}) {
 		return runtime.registerPush(service, consumer, push, feature)
 	}

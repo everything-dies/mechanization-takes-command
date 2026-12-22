@@ -18,14 +18,19 @@ import (
 
 // Store implements the platform store using an application connection pool.
 type Store struct {
-	pool *pgxpool.Pool
+	pool           *pgxpool.Pool
+	regionalLimits regionalLockLimits
 }
 
 var _ platform.Store = (*Store)(nil)
 
 // New wraps an application pool. The caller owns the pool's lifetime.
-func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+func New(pool *pgxpool.Pool, options ...Option) *Store {
+	store := &Store{pool: pool, regionalLimits: regionalLockLimits{regionalIdleTimeout, regionalTransactionTimeout, regionalHeartbeat}}
+	for _, option := range options {
+		option(store)
+	}
+	return store
 }
 
 // Transaction runs work atomically with a database-enforced tenant scope.
@@ -56,6 +61,11 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 		database = connection
 	}
 	return mapError(pgx.BeginTxFunc(ctx, database, nativeOptions, func(native pgx.Tx) error {
+		if lock, ok := ctx.Value(regionalLockContext{store}).(regionalLock); ok {
+			if err := lock.check(ctx, native); err != nil {
+				return err
+			}
+		}
 		if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
 			return err
 		}

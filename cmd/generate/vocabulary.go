@@ -240,12 +240,13 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 			identity = contract{name: "Stamp", params: []param{p("event", "Event")}, results: []string{"string", "time.Time"}, required: true,
 				doc: "Stamp returns the entity key and producer timestamp. Only strictly newer timestamps reach Handle.", stub: `return "", time.Time{}`}
 		}
-		return []kind{{"Event", "Event is the body of one message."}}, feature.withTenant(
-			identity,
-			contract{name: "Handle", params: []param{ctxParam, envParam, p("event", "Event")}, results: []string{"error"}, required: true,
-				doc: "Handle makes the change one message asks for, inside the transaction of the message's tenant. The message is acknowledged when the change commits.", stub: undecided},
-			poison(), transient(),
-		)
+		handle := contract{name: "Handle", params: []param{ctxParam, envParam, p("event", "Event")}, results: []string{"error"}, required: true,
+			doc: "Handle makes the change one message asks for, inside the transaction of the message's tenant. The message is acknowledged when the change commits.", stub: undecided}
+		if feature.File != nil {
+			handle.params = append(handle.params, p("rows", "[][]string"))
+			handle.doc = "Handle imports the decoded CSV rows in the tenant's write transaction."
+		}
+		return []kind{{"Event", "Event is the body of one message."}}, feature.withTenant(identity, handle, poison(), transient())
 	case "projection":
 		return []kind{{"Event", "Event is the body of one message."}, {"View", "View is the read model of one key."}}, feature.withTenant(
 			contract{name: "Order", params: []param{p("event", "Event")}, results: []string{"string", "int64"}, required: true,
@@ -370,7 +371,7 @@ type Ingress struct {
 var fieldsByKind = map[string][]string{
 	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
-	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
+	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
 }

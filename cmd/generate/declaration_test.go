@@ -42,6 +42,49 @@ func TestGatingDeclarations(test *testing.T) {
 	}
 }
 
+func TestFileDeclarationRefusals(test *testing.T) {
+	const settings = `"file":{"bucket":"imports","name":"object","format":"csv","maxBytes":1024,"maxRows":10}`
+	const grant = `"files":{"imports":{"mode":"read","limit":1024}}`
+	const exclusive = `"exclusive":"region"`
+	const object = "Object string"
+	const contract = "package importfile\n" +
+		"type Event struct { " + object + " `json:\"object,omitempty\"` }\n" +
+		"func Identify(event Event) string { return \"\" }\n" +
+		"func Handle(ctx context.Context, env factory.Env, event Event, rows [][]string) error { return nil }\n"
+	for _, fixture := range []struct{ name, settings, grant, exclusive, event, problem string }{
+		{"missing exclusive", settings, grant, "", object, `file consumer needs "exclusive": "region"`},
+		{"exclusive without file", "", "", exclusive, object, "exclusive requires file"},
+		{"empty exclusive", settings, grant, `"exclusive":""`, object, "exclusive must be region"},
+		{"unsupported exclusive", settings, grant, `"exclusive":"city"`, object, "exclusive must be region"},
+		{"missing bucket", strings.Replace(settings, "imports", "", 1), grant, exclusive, object, "file.bucket is required"},
+		{"missing name", strings.Replace(settings, "object", "", 1), grant, exclusive, object, "file.name is required"},
+		{"unsupported format", strings.Replace(settings, "csv", "json", 1), grant, exclusive, object, "file.format must be csv"},
+		{"missing bytes", strings.Replace(settings, `,"maxBytes":1024`, "", 1), grant, exclusive, object, "file.maxBytes must be positive"},
+		{"zero bytes", strings.Replace(settings, `"maxBytes":1024`, `"maxBytes":0`, 1), grant, exclusive, object, "file.maxBytes must be positive"},
+		{"missing rows", strings.Replace(settings, `,"maxRows":10`, "", 1), grant, exclusive, object, "file.maxRows must be positive"},
+		{"negative rows", strings.Replace(settings, `"maxRows":10`, `"maxRows":-1`, 1), grant, exclusive, object, "file.maxRows must be positive"},
+		{"missing grant", settings, "", exclusive, object, "file.bucket requires a files.imports grant"},
+		{"wrong grant", settings, strings.Replace(grant, "read", "write", 1), exclusive, object, "files.imports must grant read"},
+		{"no matching field", settings, grant, exclusive, "object string", `file.name "object" must name a string JSON field of Event`},
+		{"non-string field", settings, grant, exclusive, "Object int", `file.name "object" must name a string JSON field of Event`},
+		{"latest mode", settings, grant, exclusive + `,"mode":"latest"`, object, `file consumer cannot use mode "latest"`},
+		{"push ingress", settings, grant, exclusive + `,"ingress":{"kind":"push","route":"POST /files"}`, object, `file consumer cannot use ingress.kind "push"`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			var declaration strings.Builder
+			declaration.WriteString(`{"kind":"consumer","topic":"occupancy.files"`)
+			for _, setting := range []string{fixture.settings, fixture.grant, fixture.exclusive} {
+				if setting != "" {
+					declaration.WriteString("," + setting)
+				}
+			}
+			feature(test, root, "import-occupancy-file", declaration.String()+"}", strings.Replace(contract, object, fixture.event, 1))
+			expect(test, run(test, root), fixture.problem)
+		})
+	}
+}
+
 // TestTenantAndSharedDeclarations checks the regional scope and shared table vocabulary.
 func TestTenantAndSharedDeclarations(test *testing.T) {
 	for _, fixture := range []struct {

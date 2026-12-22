@@ -2,6 +2,8 @@
 package tables
 
 import (
+	"time"
+
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
@@ -23,6 +25,9 @@ type DriverGroup = sqlc.DriverGroup
 
 // Facility is the generated database row model.
 type Facility = sqlc.Facility
+
+// FacilityOccupancy is the generated database row model.
+type FacilityOccupancy = sqlc.FacilityOccupancy
 
 // FreeHourRule is the generated database row model.
 type FreeHourRule = sqlc.FreeHourRule
@@ -170,6 +175,31 @@ var Facilities = store.NewTable[Facility](relational.Key(), "facilities", true, 
 	Name:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "name")},
 	Kind:      store.Text[Facility]{Column: store.NewColumn[string, Facility](relational.Key(), "kind")},
 	UpdatedAt: store.NewColumn[pgtype.Timestamptz, Facility](relational.Key(), "updated_at"),
+})
+
+type facilityOccupanciesColumns struct {
+	// Tenant filters and sorts by tenant.
+	Tenant store.Text[FacilityOccupancy]
+	// ID filters and sorts by id.
+	ID store.Text[FacilityOccupancy]
+	// Version filters and sorts by version.
+	Version store.Column[int64, FacilityOccupancy]
+	// Facility filters and sorts by facility.
+	Facility store.Text[FacilityOccupancy]
+	// Hour filters and sorts by hour.
+	Hour store.Column[time.Time, FacilityOccupancy]
+	// Occupied filters and sorts by occupied.
+	Occupied store.Column[int64, FacilityOccupancy]
+}
+
+// FacilityOccupancies is the typed handle for the facility_occupancies table.
+var FacilityOccupancies = store.NewTable[FacilityOccupancy](relational.Key(), "facility_occupancies", true, facilityOccupanciesColumns{
+	Tenant:   store.Text[FacilityOccupancy]{Column: store.NewColumn[string, FacilityOccupancy](relational.Key(), "tenant")},
+	ID:       store.Text[FacilityOccupancy]{Column: store.NewColumn[string, FacilityOccupancy](relational.Key(), "id")},
+	Version:  store.NewColumn[int64, FacilityOccupancy](relational.Key(), "version"),
+	Facility: store.Text[FacilityOccupancy]{Column: store.NewColumn[string, FacilityOccupancy](relational.Key(), "facility")},
+	Hour:     store.NewColumn[time.Time, FacilityOccupancy](relational.Key(), "hour"),
+	Occupied: store.NewColumn[int64, FacilityOccupancy](relational.Key(), "occupied"),
 })
 
 type freeHourRulesColumns struct {

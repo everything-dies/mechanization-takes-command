@@ -16,6 +16,24 @@ type FilePolicy struct {
 	Limit int64
 }
 
+// FileImport specifies the object and bounds for a regional file consumer.
+type FileImport[E any] struct {
+	Bucket   string
+	Name     func(E) string
+	MaxBytes int64
+	MaxRows  int
+	Policies map[string]FilePolicy
+}
+
+func (file *FileImport[E]) read(ctx context.Context, files Files, name string) ([][]string, error) {
+	reader, _, err := files.Open(ctx, file.Bucket, name)
+	if err != nil {
+		return nil, err
+	}
+	rows, decodeError := DecodeTable(reader, file.MaxBytes, file.MaxRows)
+	return rows, errors.Join(decodeError, reader.Close())
+}
+
 // Files is a feature-scoped file handle for use before a write transaction.
 type Files struct {
 	storage platform.Files

@@ -18,6 +18,7 @@ import (
 	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
 	exportpilotresults "github.com/fernandocamargo/contracts-experiment/service-contracts/features/export-pilot-results"
 	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
+	importoccupancyfile "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-occupancy-file"
 	importzones "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-zones"
 	joinparkingpromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/join-parking-promotion"
 	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
@@ -54,6 +55,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		expirepricepilots.Mount,
 		exportpilotresults.Mount,
 		importfacilities.Mount,
+		importoccupancyfile.Mount,
 		importzones.Mount,
 		joinparkingpromotion.Mount,
 		listfacilities.Mount,

@@ -898,6 +898,8 @@ type Subscriber[E any] struct {
 	Tenant           func(event E) (string, error)
 	Shared           []string
 	Handle           func(ctx context.Context, env Env, event E) error
+	File             *FileImport[E]
+	HandleFile       func(ctx context.Context, env Env, event E, rows [][]string) error
 	Poison           func(err error) bool
 	RegionSwitch     bool // requires the deployment switch for Name
 	SkipMissingQueue bool // allows starting without this topic
@@ -906,11 +908,31 @@ type Subscriber[E any] struct {
 
 // Subscribe declares the consumer and its start-up gates.
 func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[E]) error {
-	if (subscriber.Identify == nil) == (subscriber.Stamp == nil) || subscriber.Handle == nil {
+	if subscriber.File == nil && ((subscriber.Identify == nil) == (subscriber.Stamp == nil) || subscriber.Handle == nil || subscriber.HandleFile != nil) {
 		return fmt.Errorf("%s: Handle and exactly one of Identify and Stamp are needed", subscriber.Name)
+	}
+	if file := subscriber.File; file != nil && (subscriber.Identify == nil || subscriber.Stamp != nil || subscriber.Handle != nil ||
+		subscriber.HandleFile == nil || subscriber.Push != (PushIngress{}) || file.Name == nil) {
+		return fmt.Errorf("%s: file consumption requires an object name, Identify and HandleFile with queue delivery", subscriber.Name)
 	}
 	services := runtime.Services.WithPolicies(subscriber.Policies)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	handle := func(ctx context.Context, tx platform.Tx, message platform.Message, event E, rows [][]string) error {
+		env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
+		var err error
+		if subscriber.File != nil {
+			err = subscriber.HandleFile(ctx, env, event, rows)
+		} else {
+			err = subscriber.Handle(ctx, env, event)
+		}
+		if err != nil {
+			return err
+		}
+		if subscriber.Audit != nil {
+			return subscriber.AuditSettings.Record(env, subscriber.Name, subscriber.Audit(event))
+		}
+		return nil
+	}
 	consumer := Consumer{
 		name:        subscriber.Name,
 		Topic:       subscriber.Topic,
@@ -923,16 +945,25 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if err != nil {
 				return ErrMalformed
 			}
-			env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
-			if err := subscriber.Handle(ctx, env, event); err != nil {
-				return err
-			}
-			if subscriber.Audit != nil {
-				return subscriber.AuditSettings.Record(env, subscriber.Name, subscriber.Audit(event))
-			}
-			return nil
+			return handle(ctx, tx, message, event, nil)
 		},
 		Poison: poison(subscriber.Poison),
+	}
+	if file := subscriber.File; file != nil {
+		consumer.prepareFile = func(ctx context.Context, message platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error) {
+			event, err := decodeEvent[E](message.Body)
+			if err != nil {
+				return nil, err
+			}
+			files := NewFiles(runtime.Deps.Files, message.Tenant, file.Policies)
+			rows, err := file.read(ctx, files, file.Name(event))
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context, tx platform.Tx, message platform.Message) error {
+				return handle(ctx, tx, message, event, rows)
+			}, nil
+		}
 	}
 	if subscriber.Stamp != nil {
 		consumer.Stamp = func(message platform.Message) (string, time.Time) {

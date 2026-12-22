@@ -84,6 +84,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"rate_bands", "id, tariff_id, starts_at, ends_at, hourly", "$2, $2, '08:00', '09:00', 120", "id", "version"},
 		{"zones", "id, name, boundary", "$2, 'Zone', ST_GeomFromText('MULTIPOLYGON(((0 0,1 0,1 1,0 0)))', 4326)", "id", "version"},
 		{"facilities", "id, zone_id, name, kind, updated_at", "$2, $2, 'Facility', 'garage', now()", "id", "version"},
+		{"facility_occupancies", "id, facility, hour, occupied", "$2, 'garage', now(), 12", "id", "version"},
 		{"assignment_rules", "id, facility_id, tariff_id, position", "$2, $2, $2, 1", "id", "version"},
 		{"daily_coverage", "id, facility_id, tariff_id, day", "$2, $2, $2, '2026-01-01'", "id", "version"},
 		{"free_hour_rules", "id, minutes", "$2, 60", "id", "version"},
@@ -427,19 +428,20 @@ func TestIsolationAdvisoryLocksSeparateCitiesAndRegions(test *testing.T) {
 		if err := database.Transaction(ctx, platform.TxOptions{Tenant: "porto"}, work); err != nil {
 			return fmt.Errorf("Porto lock while Lisbon holds the same key: %w", err)
 		}
-		acquired, err := database.WithRegionalLock(ctx, "lisbon", "day-rate", func() error {
-			acquired, err := database.WithRegionalLock(ctx, "lisbon", "day-rate", func() error {
+		noWork := func(context.Context) error { return nil }
+		acquired, err := database.WithRegionalLock(ctx, "lisbon", "day-rate", func(context.Context) error {
+			acquired, err := database.WithRegionalLock(ctx, "lisbon", "day-rate", func(context.Context) error {
 				return errors.New("competing regional lock ran its work")
-			})
+			}, noWork)
 			if err != nil || acquired {
 				return errors.Join(fmt.Errorf("competing regional lock acquired = %t", acquired), err)
 			}
-			acquired, err = database.WithRegionalLock(ctx, "porto", "day-rate", func() error { return nil })
+			acquired, err = database.WithRegionalLock(ctx, "porto", "day-rate", noWork, noWork)
 			if err != nil || !acquired {
 				return errors.Join(fmt.Errorf("other region's lock acquired = %t", acquired), err)
 			}
 			return nil
-		})
+		}, noWork)
 		if err != nil || !acquired {
 			return errors.Join(fmt.Errorf("regional lock acquired alongside tenant lock = %t", acquired), err)
 		}

@@ -128,9 +128,30 @@ type Feature struct {
 	Publish          map[string][]string `json:"publish"`
 	Audit            AuditDeclaration    `json:"audit"`
 
+	Files     map[string]FileGrant `json:"files"`
+	File      *FileImport          `json:"file"`
+	Exclusive string               `json:"exclusive"`
+
 	name           string // the folder
 	replayAttempts int
 	publishCatalog sinkCatalog
+}
+
+// FileImport declares the event field, format and limits for an object import.
+type FileImport struct {
+	Bucket   string `json:"bucket"`
+	Name     string `json:"name"`
+	Format   string `json:"format"`
+	MaxBytes int64  `json:"maxBytes"`
+	MaxRows  int    `json:"maxRows"`
+
+	field string
+}
+
+// FileGrant is a feature's mode and size limit for one bucket.
+type FileGrant struct {
+	Mode  string `json:"mode"`
+	Limit int64  `json:"limit"`
 }
 
 type AuthSettings struct {
@@ -332,6 +353,21 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		}
 	case "consumer", "projection":
+		if feature.Kind == "consumer" {
+			if feature.File != nil {
+				problems = append(problems, feature.fileProblems(slices.Contains(fields, "exclusive"))...)
+			} else {
+				if slices.Contains(fields, "file") {
+					add("file must be an object")
+				}
+				if slices.Contains(fields, "exclusive") {
+					add("exclusive requires file")
+				}
+				if slices.Contains(fields, "files") {
+					add("files requires file")
+				}
+			}
+		}
 		kind := feature.Ingress.Kind
 		if kind == "" {
 			kind = "queue"
@@ -1082,6 +1118,12 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 	if problem := feature.checkSweepItem(found.types["Item"]); problem != "" {
 		problems = append(problems, problem)
 	}
+	if file := feature.File; file != nil {
+		file.field = eventStringField(found.types["Event"], file.Name)
+		if file.field == "" {
+			problems = append(problems, fmt.Sprintf("file.name %q must name a string JSON field of Event", file.Name))
+		}
+	}
 	present := map[string]bool{}
 	known := make(map[string]bool, len(contracts))
 	for _, each := range contracts {
@@ -1295,8 +1337,13 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "consumer":
-		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%s%s%sHandle: Handle,\n%s%s})\n",
-			feature.name, feature.Topic, max(feature.Attempts, 1), settings, optional("Tenant"), policies(feature.Calls), optional("Identify"), optional("Stamp"), optional("Poison"), optional("Transient"))
+		handler := "Handle: Handle,\n"
+		if feature.File != nil {
+			settings += feature.fileWiring()
+			handler = "HandleFile: Handle,\n"
+		}
+		body = fmt.Sprintf("return factory.Subscribe(runtime, service, factory.Subscriber[Event]{\nName: %q,\nTopic: %q,\nAttempts: %d,\n%s%s%s%s%s%s%s%s})\n",
+			feature.name, feature.Topic, max(feature.Attempts, 1), settings, optional("Tenant"), policies(feature.Calls), optional("Identify"), optional("Stamp"), handler, optional("Poison"), optional("Transient"))
 	case "projection":
 		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\n%s%sOrder: Order,\nProject: Project,\n%s})\n",
 			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), settings, optional("Tenant"), optional("Poison"))

@@ -79,6 +79,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `resend-loyalty-rules` | A tracked `Process` resends original loyalty-rule deliveries in the operator's city. Enable it with the region switch. |
 | `promotion-events` | `Identify` and `Handle` apply participation events once and route poison to dead letters. |
 | `sync-parking-facilities` | `Stamp` and `Handle` keep the latest asset register snapshot for each city parking facility. |
+| `import-occupancy-file` | Imports hourly facility occupancy from the city's CSV file once per object. |
 | `pilot-history` | `Order` and `Project` maintain a sequenced promotion history. |
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
@@ -843,6 +844,16 @@ A consumer handles the messages of one topic. The queue delivers each message **
 | `attempts` | the deliveries before a message that keeps failing goes to the dead letter queue |
 | `mode` | `once` by default, using `Identify`. Use `latest` with `Stamp` to apply only strictly newer snapshots. |
 | `concurrency` | Maximum in-flight deliveries per replica for a consumer or projection. A nonnegative whole number. Zero uses the platform default. For pull ingress the subscription carries the limit to the queue. |
+| `file` | CSV import settings for a queue consumer in `once` mode. Requires `exclusive`. |
+| `file.bucket` | Bucket containing the object. Requires a read grant in `files`. |
+| `file.name` | Name of the string JSON field of `Event` that contains the object key. |
+| `file.format` | Use `csv` for plain or gzip-compressed CSV. |
+| `file.maxBytes` | Positive maximum number of decompressed bytes. |
+| `file.maxRows` | Positive maximum number of CSV rows, including a header when present. |
+| `exclusive` | Set to `"region"` for a file consumer. Only one replica in the region can prepare or commit a delivery for the feature at a time. |
+| `files` | Bucket grants for the file consumer. |
+| `files.<bucket>.mode` | The mode of each bucket grant. The import bucket requires `read`. |
+| `files.<bucket>.limit` | Positive read or write size limit in bytes for each granted bucket. |
 | `flags` | the flags that `Handle` reads for the message's city. |
 | `calls` | the policy of each service, as in Part 2 |
 | `skipMissingQueue` | for consumers and projections, set `"skipMissingQueue": true` to skip a missing topic at start-up. A missing required topic or a broker inspection error fails `Start`. |
@@ -886,6 +897,8 @@ For each delivery, in this order:
 
 With a positive `concurrency`, the runtime waits for a slot before processing the delivery. If the context ends during the wait, a pull delivery is retried and a push delivery receives HTTP 503.
 
+A file consumer requires `Dependencies.Region` at start-up. After resolving the city and identity, the runtime acquires the PostgreSQL session lock for the region and feature. It opens, decodes and closes the city's file before opening the write transaction on the lock's connection. The runtime verifies lock ownership during the read, after decoding, and as the first statement inside the transaction. Contention or loss of the lock asks for redelivery even at the attempt limit.
+
 ### 4.3 The functions
 
 ```go
@@ -895,6 +908,12 @@ func Stamp(event Event) (string, time.Time) // required in latest mode
 func Handle(ctx context.Context, env factory.Env, event Event) error
 func Poison(err error) bool      // optional
 func Transient(err error) bool   // optional
+```
+
+For a file consumer, use this signature for `Handle`. It receives the decoded rows in file order.
+
+```go
+func Handle(ctx context.Context, env factory.Env, event Event, rows [][]string) error
 ```
 
 **`Tenant`.** Return the city from the decoded event. Consumers and projections use this city for their transaction and log. A transient resolution failure follows the feature’s retry policy.

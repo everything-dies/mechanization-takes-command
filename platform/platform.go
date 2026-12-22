@@ -24,6 +24,8 @@ var (
 	ErrConflict = errors.New("version conflict")
 	// ErrRetryTransaction reports a transaction that PostgreSQL requires the caller to rerun.
 	ErrRetryTransaction = fmt.Errorf("%w: retry the transaction", ErrConflict)
+	// ErrRegionalLockLost reports that a file import no longer owns its session lock.
+	ErrRegionalLockLost = fmt.Errorf("%w: regional lock lost", ErrUnavailable)
 	// ErrNotFound: no row with that key.
 	ErrNotFound = errors.New("not found")
 	// ErrLeaseLost reports an expired or superseded scheduled invocation.

@@ -5,11 +5,14 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"io"
+	"math"
 	"mime/multipart"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestDecodeTableReadsPlainAndCompressedCSVWithinLimits(test *testing.T) {
@@ -38,6 +41,18 @@ func TestDecodeTableReadsPlainAndCompressedCSVWithinLimits(test *testing.T) {
 	}
 	if _, err := DecodeTable(bytes.NewReader(plain), int64(len(plain)), 2); err == nil {
 		test.Fatal("CSV above the row limit passed")
+	}
+}
+
+func TestDecodeTablePreservesReadErrors(test *testing.T) {
+	const csv = "facility,hour,occupied\n"
+	const maxRows = 10
+	readError := errors.New("interrupted object read")
+	for _, prefix := range []string{"", csv} {
+		reader := io.MultiReader(strings.NewReader(prefix), iotest.ErrReader(readError))
+		if _, err := DecodeTable(reader, math.MaxInt64, maxRows); !errors.Is(err, readError) {
+			test.Fatalf("decoder returned %v, want %v after %q", err, readError, prefix)
+		}
 	}
 }
 

@@ -5,6 +5,8 @@
 package sqlc
 
 import (
+	"time"
+
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -59,6 +61,15 @@ type Facility struct {
 	Name      string             `db:"name"`
 	Kind      string             `db:"kind"`
 	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
+}
+
+type FacilityOccupancy struct {
+	Tenant   string    `db:"tenant"`
+	ID       string    `db:"id"`
+	Version  int64     `db:"version"`
+	Facility string    `db:"facility"`
+	Hour     time.Time `db:"hour"`
+	Occupied int64     `db:"occupied"`
 }
 
 type FreeHourRule struct {

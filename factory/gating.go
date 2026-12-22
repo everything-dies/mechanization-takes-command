@@ -17,6 +17,7 @@ type featureMount struct {
 	hasFlags         bool
 	partnerAuth      bool
 	pushIngress      bool
+	fileConsumer     bool
 	skipMissingQueue bool
 	mount            func(*Service) error
 	skip             func()
@@ -77,6 +78,8 @@ func activateFeatures(ctx context.Context, deps platform.Dependencies, features 
 
 func (feature featureMount) skipReason(ctx context.Context, deps platform.Dependencies, environment platform.Environment) (string, error) {
 	switch {
+	case feature.fileConsumer && deps.Region == "":
+		return "", fmt.Errorf("feature %q: a region is required for file consumption", feature.name)
 	case feature.environments != nil && !slices.Contains(feature.environments, environment):
 		return "environment", nil
 	case feature.regionSwitch && (deps.Config == nil || !deps.Config.FeatureEnabled(feature.name)):

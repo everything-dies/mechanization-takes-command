@@ -722,7 +722,7 @@ func Format(output Output) (factory.Download, error)
 
 `Format` runs after the transaction commits. The runtime checks the media type and `response.maxBytes`, then writes `Content-Disposition` with RFC 6266 formatting, `Content-Type`, `Content-Length` and `X-Content-Type-Options: nosniff`. A formatting error returns the normal safe JSON 500 before any response headers are sent. Optional and process work cannot return a file.
 
-`factory.DecodeTable(reader, maxBytes, maxRows)` is the shared CSV decoder for upload and file-backed imports. It recognizes gzip input and bounds both the decompressed bytes and row count.
+`factory.DecodeTable(reader, maxBytes, maxRows)` recognizes gzip input and bounds the decompressed bytes and row count. File-backed imports receive the decompressed stream directly from the file adapter and apply the same CSV bounds.
 
 `platform.Files` is backed by `gocloud.dev/blob`. `buckets.json` declares whether each bucket is tenant or region scoped. Tenant objects are stored below their city name. Saves verify the SHA-256 of stored bytes, write atomically, and may use `platform.SaveOptions{IfAbsent: true}`. Names ending in `.gz` are compressed on save and decompressed on open. The transactional `factory.Env` has no file handle; prepare file reads and immutable writes before opening the write transaction.
 
@@ -848,7 +848,7 @@ A consumer handles the messages of one topic. The queue delivers each message **
 | `file.bucket` | Bucket containing the object. Requires a read grant in `files`. |
 | `file.name` | Name of the string JSON field of `Event` that contains the object key. |
 | `file.format` | Use `csv` for plain or gzip-compressed CSV. |
-| `file.maxBytes` | Positive maximum number of decompressed bytes. |
+| `file.maxBytes` | Positive maximum number of decompressed bytes, at most the import bucket's grant limit. |
 | `file.maxRows` | Positive maximum number of CSV rows, including a header when present. |
 | `exclusive` | Set to `"region"` for a file consumer. Only one replica in the region can prepare or commit a delivery for the feature at a time. |
 | `files` | Bucket grants for the file consumer. |
@@ -867,8 +867,10 @@ CloudEvents carries the event body as data, and accepts a
 `tenant` extension for envelope tenancy and a positive `attempt` extension for
 sender-supplied delivery counts. The runtime acknowledges completed or
 dead-lettered deliveries with HTTP 200 and asks the sender to retry with HTTP 503.
-When the attempt is omitted, PostgreSQL records failures by topic and CloudEvents
-source and ID. A River job deletes counts that have seen no failures for seven days.
+When the attempt is omitted, PostgreSQL records failures by resolved city, topic,
+and the delivery ID derived from the CloudEvents source and ID. Unresolved
+deliveries have a separate empty city scope. PostgreSQL row security enforces
+the scope. A River job deletes counts that have seen no failures for seven days.
 
 | Pull queue contract | Meaning |
 |---|---|
@@ -878,10 +880,10 @@ For Google Pub/Sub pull ingress, each topic names a subscription. The adapter
 reads the tenant and trace ID from the `tenant` and `trace-id` attributes.
 Grant publish access only to publishers trusted to supply the city tenant.
 When Pub/Sub omits the delivery attempt, the PostgreSQL store counts failures by
-topic and Pub/Sub message ID. A dead-letter publish carries the safe `reason`
+resolved city, topic and Pub/Sub message ID. A dead-letter publish carries the safe `reason`
 attribute, and the original delivery is acknowledged after that publish succeeds.
-In a pull-only service, the host can register the shared attempt cleanup job
-with `RegisterPushAttemptCleanup` before starting River.
+Enabled push or pull consumers that use the PostgreSQL fallback counter require
+a job adapter. The service registers the shared attempt cleanup job at startup.
 
 ### 4.2 What the build guarantees
 
@@ -892,12 +894,16 @@ For each delivery, in this order:
 3. In `once` mode it calls **`Identify`**. It acknowledges a message with an id it already handled and records each new id in the transaction that runs **`Handle`**.
 4. In `latest` mode it calls **`Stamp`**. An empty key or zero timestamp goes straight to dead letters. The runtime truncates the timestamp to microseconds and advances the watermark with a conditional upsert in the city's transaction. An older or equal timestamp is acknowledged as `stale`. A newer timestamp advances the watermark and calls **`Handle`** in the same transaction. Watermarks have no age limit.
 5. On success, it acknowledges the message.
-6. A latest-mode write conflict asks for redelivery, even at the attempt limit. Other errors follow the usual policy. **`Poison`** can send a delivery to dead letters at once, with a safe reason. Other failures ask for redelivery until `attempts`, then go to dead letters.
+6. A latest-mode write conflict consumes an attempt and asks for redelivery until `attempts`, then goes to dead letters. **`Poison`** can send other failures to dead letters at once, with a safe reason. Remaining failures use the same attempt limit.
 7. It writes one log line.
 
 With a positive `concurrency`, the runtime waits for a slot before processing the delivery. If the context ends during the wait, a pull delivery is retried and a push delivery receives HTTP 503.
 
 A file consumer requires `Dependencies.Region` at start-up. After resolving the city and identity, the runtime acquires the PostgreSQL session lock for the region and feature. It opens, decodes and closes the city's file before opening the write transaction on the lock's connection. The runtime verifies lock ownership during the read, after decoding, and as the first statement inside the transaction. Contention or loss of the lock asks for redelivery even at the attempt limit.
+
+Ending preparation closes the file stream. Invalid gzip headers, bad checksums
+and truncated data in a complete object are file field errors. Interrupted
+source reads follow the delivery attempt policy.
 
 ### 4.3 The functions
 
@@ -950,6 +956,8 @@ func Handle(_ context.Context, env factory.Env, event Event) error {
 ```
 
 **`Poison`.** Decide which failures will never succeed. Without `Poison`, these go to the dead letter queue at once: a `platform.FieldError`, `platform.ErrRejected`, and a `factory` error with a 4xx status (`factory.NotFound` included).
+
+**`Transient`.** Override the retry decision for outside service calls made by `Handle`, as in Part 2.
 
 **Mistakes to avoid:**
 - Return every error. Do not acknowledge a message that failed.

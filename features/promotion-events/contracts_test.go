@@ -14,7 +14,7 @@ import (
 func TestMain(tests *testing.M) { storetest.Run(tests) }
 
 func TestThreePromotionDeliveriesHaveOneEffectAndPoisonIsDeadLettered(test *testing.T) {
-	deps := check.Dependencies(storetest.New(test))
+	deps := check.ConsumerDependencies(storetest.New(test))
 	const topic = "promotion.events"
 	queue := &fake.Queue{Topics: map[string]bool{topic: true}}
 	deps.Queue = queue

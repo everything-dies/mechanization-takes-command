@@ -15,6 +15,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 )
 
 // Dependencies connects a fixture database to pricing officers in two cities.
@@ -28,6 +29,13 @@ func Dependencies(pool *pgxpool.Pool) platform.Dependencies {
 			"observer":   {UserID: "observer", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"write"}}},
 		},
 	}
+}
+
+// ConsumerDependencies adds the worker adapter required by PostgreSQL delivery counts.
+func ConsumerDependencies(pool *pgxpool.Pool) platform.Dependencies {
+	deps := Dependencies(pool)
+	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
+	return deps
 }
 
 // Start builds a fixture service and registers its shutdown.

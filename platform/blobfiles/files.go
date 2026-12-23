@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"gocloud.dev/blob"
@@ -73,25 +74,27 @@ func (files *Files) Open(ctx context.Context, bucketName string, name string) (i
 	if err != nil {
 		return nil, platform.FileInfo{}, err
 	}
-	reader, err := bucket.NewReader(ctx, key, nil)
+	readContext, cancel := context.WithCancel(ctx)
+	reader, err := bucket.NewReader(readContext, key, nil)
 	if err != nil {
+		cancel()
 		return nil, platform.FileInfo{}, mapError(err)
 	}
 	attributes, err := bucket.Attributes(ctx, key)
 	if err != nil {
+		cancel()
 		_ = reader.Close()
 		return nil, platform.FileInfo{}, mapError(err)
 	}
-	info := fileInfo(name, attributes)
-	if strings.HasSuffix(name, ".gz") {
-		decompressed, gzipError := gzip.NewReader(reader)
-		if gzipError != nil {
-			_ = reader.Close()
-			return nil, platform.FileInfo{}, platform.ErrRejected
-		}
-		return &gzipReader{Reader: decompressed, source: reader}, info, nil
+	var raw io.Reader
+	reader.As(&raw)
+	interrupt, _ := raw.(io.Closer)
+	body := &objectReader{
+		ctx: readContext, cancel: cancel, interrupt: interrupt,
+		source:     objectSource{reader: reader, remaining: reader.Size()},
+		compressed: strings.HasSuffix(name, ".gz"),
 	}
-	return reader, info, nil
+	return body, fileInfo(name, attributes), nil
 }
 
 // Save writes an object atomically, verifies its SHA-256, and supports create-only writes.
@@ -202,13 +205,86 @@ func mapError(err error) error {
 	return fmt.Errorf("%w: object storage", platform.ErrUnavailable)
 }
 
-type gzipReader struct {
-	*gzip.Reader
-	source io.Closer
+type objectSource struct {
+	reader    *blob.Reader
+	remaining int64
+	failure   error
 }
 
-func (reader *gzipReader) Close() error {
-	return errors.Join(reader.Reader.Close(), reader.source.Close())
+func (source *objectSource) Read(buffer []byte) (int, error) {
+	n, err := source.reader.Read(buffer)
+	source.remaining -= int64(n)
+	if errors.Is(err, io.EOF) {
+		if source.remaining <= 0 {
+			return n, io.EOF
+		}
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
+		source.failure = err
+	}
+	return n, err
+}
+
+type objectReader struct {
+	mu         sync.Mutex
+	ctx        context.Context
+	cancel     context.CancelFunc
+	interrupt  io.Closer
+	source     objectSource
+	compressed bool
+	gzip       *gzip.Reader
+}
+
+func (reader *objectReader) Read(buffer []byte) (int, error) {
+	reader.mu.Lock()
+	defer reader.mu.Unlock()
+	if err := reader.ctx.Err(); err != nil {
+		return 0, err
+	}
+	if !reader.compressed {
+		return reader.source.Read(buffer)
+	}
+	if reader.gzip == nil {
+		gzipReader, err := gzip.NewReader(&reader.source)
+		if err != nil {
+			return 0, reader.gzipError(err, true)
+		}
+		reader.gzip = gzipReader
+	}
+	n, err := reader.gzip.Read(buffer)
+	return n, reader.gzipError(err, false)
+}
+
+func (reader *objectReader) gzipError(err error, header bool) error {
+	if reader.source.failure != nil {
+		return reader.source.failure
+	}
+	if errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || (header && errors.Is(err, io.EOF)) {
+		return platform.FieldError{Field: "file", Message: "is not valid gzip"}
+	}
+	return err
+}
+
+func (reader *objectReader) Close() error {
+	reader.cancel()
+	if !reader.mu.TryLock() {
+		// The driver stream can be closed while Go Cloud is still updating its read state.
+		if reader.interrupt != nil {
+			_ = reader.interrupt.Close()
+		}
+		reader.mu.Lock()
+	}
+	defer reader.mu.Unlock()
+	if reader.gzip != nil {
+		_ = reader.gzip.Close()
+	}
+	err := reader.source.reader.Close()
+	if errors.Is(err, os.ErrClosed) {
+		return nil
+	}
+	return err
 }
 
 var _ platform.Files = (*Files)(nil)

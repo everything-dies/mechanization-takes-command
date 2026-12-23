@@ -13,7 +13,7 @@ import (
 
 func TestAssetRegisterFacilitySync(test *testing.T) {
 	const topic = "asset-registry.facilities"
-	deps := check.Dependencies(storetest.New(test))
+	deps := check.ConsumerDependencies(storetest.New(test))
 	queue := &fake.Queue{Topics: map[string]bool{topic: true}}
 	deps.Queue = queue
 	service := check.Start(test, deps, syncparkingfacilities.NewService)

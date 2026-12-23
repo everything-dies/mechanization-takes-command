@@ -31,7 +31,7 @@ const (
 
 func TestAPromotionActivatesOnceAndReachesPilotHistory(test *testing.T) {
 	pool := storetest.New(test)
-	deps := check.Dependencies(pool)
+	deps := check.ConsumerDependencies(pool)
 	deps.Queue = &fake.Queue{Topics: map[string]bool{historyTopic: true}}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
 		return factory.Build(deps, activatepromotion.Mount, pilothistory.Mount, showpilothistory.Mount)
@@ -126,7 +126,7 @@ func TestDeclinedPromotionCompensatesFundingAndCapacity(test *testing.T) {
 func TestExistingKindsAndContractForms(test *testing.T) {
 	pool := storetest.New(test, `INSERT INTO public.zones (tenant, id, name, boundary)
 VALUES ('lisbon', 'central', 'Central', ST_GeomFromText('MULTIPOLYGON(((0 0,1 0,1 1,0 0)))', 4326))`)
-	deps := check.Dependencies(pool)
+	deps := check.ConsumerDependencies(pool)
 	const promotionTopic = "promotion.events"
 	deps.Queue = &fake.Queue{Topics: map[string]bool{historyTopic: true, promotionTopic: true}}
 	deps.Tokens = fake.Tokens{"officer": {

@@ -15,6 +15,8 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -66,7 +68,10 @@ func TestRunRedeliversToDeadLetter(test *testing.T) {
 	createTopic(test, queue, deadPath)
 	pool := storetest.New(test)
 	var handled atomic.Int32
-	service := startService(test, platform.Dependencies{Queue: queue, Store: postgres.New(pool), Logger: &fake.Logger{}}, factory.Subscriber[forecast]{
+	service := startService(test, platform.Dependencies{
+		Queue: queue, Store: postgres.New(pool), Logger: &fake.Logger{},
+		Jobs: postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true}),
+	}, factory.Subscriber[forecast]{
 		Name: "zone-search-time", Topic: forecastTopic, Attempts: 3, Concurrency: 1,
 		Identify: func(event forecast) string { return event.Zone },
 		Handle: func(context.Context, factory.Env, forecast) error {
@@ -80,7 +85,15 @@ func TestRunRedeliversToDeadLetter(test *testing.T) {
 	stop()
 
 	var failures int
-	if err := pool.QueryRow(test.Context(), "SELECT failures FROM public.push_attempts WHERE topic = $1 AND message_id = $2", forecastTopic, id).Scan(&failures); err != nil {
+	readContext := test.Context()
+	if err := pgx.BeginFunc(readContext, pool, func(tx pgx.Tx) error {
+		const city = "lisbon"
+		if _, err := tx.Exec(readContext, "SELECT set_config('app.tenant', $1, true)", city); err != nil {
+			return err
+		}
+		return tx.QueryRow(readContext, "SELECT failures FROM public.push_attempts WHERE tenant = $1 AND topic = $2 AND message_id = $3",
+			city, forecastTopic, id).Scan(&failures)
+	}); err != nil {
 		test.Fatal(err)
 	}
 	if message := server.Message(id); message.Deliveries != 3 || handled.Load() != 3 || failures != 3 {

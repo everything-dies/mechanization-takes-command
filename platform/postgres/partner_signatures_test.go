@@ -8,10 +8,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/riverqueue/river"
 )
+
+func TestPartnerSignatureClaimsAcrossCities(test *testing.T) {
+	const signatureBytes = 32
+	const validity = time.Hour
+	store := postgres.New(storetest.New(test))
+	signature := bytes.Repeat([]byte{1}, signatureBytes)
+	expires := time.Now().Add(validity)
+	partners := []platform.PartnerCredentials{{ID: "garage-lisbon", Tenant: "lisbon"}, {ID: "garage-porto", Tenant: "porto"}}
+	for _, partner := range partners {
+		for _, want := range []bool{true, false} {
+			got, err := store.ClaimPartnerSignature(test.Context(), partner.ID, signature, expires)
+			if got != want || err != nil {
+				test.Fatalf("%s partner %s claim = %t, %v, want %t", partner.Tenant, partner.ID, got, err, want)
+			}
+		}
+	}
+}
 
 func TestPartnerSignatureClaimsAndCleanup(test *testing.T) {
 	const queue = "partner_signature_cleanup"

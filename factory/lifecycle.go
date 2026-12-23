@@ -40,6 +40,7 @@ type Service struct {
 	hasFlags    bool
 	partnerAuth bool
 	pushIngress bool
+	consumer    bool
 	schedules   []ScheduleTask
 }
 
@@ -205,10 +206,13 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 				return err
 			}
 		}
-		if active.pushIngress {
+		if _, countsAttempts := deps.Store.(pushAttemptStore); active.consumer && countsAttempts {
 			jobs, ok := deps.Jobs.(interface{ RegisterPushAttemptCleanup() error })
 			if !ok {
-				return errors.New("push ingress requires an attempt cleanup job adapter")
+				if active.pushIngress {
+					return errors.New("push ingress requires an attempt cleanup job adapter")
+				}
+				return errors.New("pull consumers with an attempt store require an attempt cleanup job adapter")
 			}
 			if err := jobs.RegisterPushAttemptCleanup(); err != nil {
 				return err

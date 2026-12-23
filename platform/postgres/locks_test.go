@@ -20,6 +20,30 @@ const (
 
 func noRegionalWork(context.Context) error { return nil }
 
+func TestRegionalLockRefusesSecondAcquisitionOnSameBackend(test *testing.T) {
+	pool := storetest.New(test)
+	connection, err := pool.Acquire(test.Context())
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer connection.Release()
+	backend := connection.Conn()
+	for index, want := range []bool{true, false} {
+		var pid int
+		var acquired bool
+		if err := backend.QueryRow(test.Context(), postgres.AcquireRegionalLockForTest, lockTestRegion, lockTestFeature).Scan(&pid, &acquired); err != nil {
+			test.Fatal(err)
+		}
+		if acquired != want {
+			test.Fatalf("acquisition %d = %t, want %t", index+1, acquired, want)
+		}
+	}
+	var unlocked bool
+	if err := backend.QueryRow(test.Context(), "SELECT pg_advisory_unlock(hashtext($1), hashtext($2))", lockTestRegion, lockTestFeature).Scan(&unlocked); err != nil || !unlocked {
+		test.Fatalf("unlock = %t, %v", unlocked, err)
+	}
+}
+
 func TestRegionalLockSessionLimitsExpireIdleHolder(test *testing.T) {
 	const (
 		idle            = time.Second

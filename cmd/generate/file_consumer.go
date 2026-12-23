@@ -41,10 +41,13 @@ func (feature *Feature) fileProblems(hasExclusive bool) []string {
 		problems = append(problems, `file consumer cannot use ingress.kind "push"`)
 	}
 	grant, found := feature.Files[file.Bucket]
-	if !found {
+	switch {
+	case !found:
 		problems = append(problems, fmt.Sprintf("file.bucket requires a files.%s grant", file.Bucket))
-	} else if grant.Mode != "read" {
+	case grant.Mode != "read":
 		problems = append(problems, fmt.Sprintf("files.%s must grant read", file.Bucket))
+	case file.MaxBytes > grant.Limit:
+		problems = append(problems, fmt.Sprintf("file.maxBytes must not exceed files.%s.limit", file.Bucket))
 	}
 	for _, bucket := range slices.Sorted(maps.Keys(feature.Files)) {
 		grant := feature.Files[bucket]

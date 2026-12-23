@@ -915,7 +915,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 		subscriber.HandleFile == nil || subscriber.Push != (PushIngress{}) || file.Name == nil) {
 		return fmt.Errorf("%s: file consumption requires an object name, Identify and HandleFile with queue delivery", subscriber.Name)
 	}
-	services := runtime.Services.WithPolicies(subscriber.Policies)
+	services := runtime.Services.WithPolicies(subscriber.Policies).WithTransient(subscriber.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	handle := func(ctx context.Context, tx platform.Tx, message platform.Message, event E, rows [][]string) error {
 		env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}

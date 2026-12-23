@@ -129,12 +129,14 @@ func (store lifecycleStore) Transaction(ctx context.Context, options platform.Tx
 
 type lifecycleJobs struct {
 	platform.TrackedJobs
-	start func(context.Context) error
-	stop  func() error
+	start          func(context.Context) error
+	stop           func() error
+	attemptCleanup func() error
 }
 
-func (jobs lifecycleJobs) Start(ctx context.Context) error { return jobs.start(ctx) }
-func (jobs lifecycleJobs) Stop(context.Context) error      { return jobs.stop() }
+func (jobs lifecycleJobs) Start(ctx context.Context) error   { return jobs.start(ctx) }
+func (jobs lifecycleJobs) Stop(context.Context) error        { return jobs.stop() }
+func (jobs lifecycleJobs) RegisterPushAttemptCleanup() error { return jobs.attemptCleanup() }
 
 func buildLifecycleService(test *testing.T, dependencies platform.Dependencies, process func(), consume func()) factory.Service {
 	test.Helper()
@@ -327,7 +329,11 @@ func TestServiceLifecycle(test *testing.T) {
 		release, unblock := context.WithCancel(test.Context())
 		defer unblock()
 		processing := make(chan struct{})
-		dependencies := platform.Dependencies{Store: postgres.New(storetest.New(test))}
+		pool := storetest.New(test)
+		dependencies := platform.Dependencies{
+			Store: postgres.New(pool),
+			Jobs:  postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true}),
+		}
 		instance := buildLifecycleService(test, dependencies, func() {
 			close(processing)
 			<-release.Done()
@@ -374,8 +380,9 @@ func TestServiceLifecycle(test *testing.T) {
 			Operations: postgres.Operations{},
 			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
 			Jobs: lifecycleJobs{
-				TrackedJobs: jobs,
-				start:       jobs.Start,
+				TrackedJobs:    jobs,
+				start:          jobs.Start,
+				attemptCleanup: jobs.RegisterPushAttemptCleanup,
 				stop: func() error {
 					stops.Add(1)
 					<-release.Done()

@@ -12,9 +12,11 @@ import (
 
 func TestPushAttemptCleanup(test *testing.T) {
 	const topic = "parking.forecasts"
-	pool := storetest.New(test, `INSERT INTO public.push_attempts (topic, message_id, failures, updated_at)
-		VALUES ('parking.forecasts', 'old', 1, statement_timestamp() - interval '8 days'),
-		       ('parking.forecasts', 'active', 1, statement_timestamp())`)
+	pool := storetest.New(test, `INSERT INTO public.push_attempts (tenant, topic, message_id, failures, updated_at)
+		SELECT tenant, 'parking.forecasts', id, 1, updated_at
+		FROM (VALUES (''), ('lisbon'), ('porto')) AS scopes(tenant)
+		CROSS JOIN (VALUES ('old', statement_timestamp() - interval '8 days'),
+		                   ('active', statement_timestamp())) AS attempts(id, updated_at)`)
 	ctx, cancel := context.WithTimeout(test.Context(), 20*time.Second)
 	defer cancel()
 
@@ -53,10 +55,12 @@ func TestPushAttemptCleanup(test *testing.T) {
 	}
 
 	store := postgres.New(pool)
-	for id, want := range map[string]int{"old": 1, "active": 2} {
-		got, err := store.RecordPushFailure(ctx, topic, id)
-		if err != nil || got != want {
-			test.Errorf("failure count for %s = %d, %v, want %d", id, got, err, want)
+	for _, tenant := range []string{"", "lisbon", "porto"} {
+		for id, want := range map[string]int{"old": 1, "active": 2} {
+			got, err := store.RecordPushFailure(ctx, tenant, topic, id)
+			if err != nil || got != want {
+				test.Errorf("failure count for %q/%s = %d, %v, want %d", tenant, id, got, err, want)
+			}
 		}
 	}
 }

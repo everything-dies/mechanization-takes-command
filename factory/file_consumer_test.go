@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	occupancyCSV           = "facility,hour,occupied\ncentral,2026-06-10T08:00:00Z,14\n"
 	importTopic            = "occupancy.files"
 	importName             = "import-occupancy-file"
 	importRegion           = "eu-central"
@@ -53,7 +54,7 @@ func (files importStorage) Open(ctx context.Context, bucket, name string) (io.Re
 func occupancyService(database platform.Store, region string, files platform.Files, queue *fake.Queue, handled *atomic.Int32) (Service, error) {
 	deps := platform.Dependencies{
 		Deployment: platform.Deployment{Region: region}, Store: database, Files: files,
-		Queue: queue, Clock: fake.NewClock(), Logger: &fake.Logger{},
+		Queue: queue, Clock: fake.NewClock(), Logger: &fake.Logger{}, Jobs: pushStubJobs{},
 	}
 	return Build(deps, func(runtime *Runtime, service *Service) error {
 		return Subscribe(runtime, service, Subscriber[occupancyEvent]{
@@ -94,7 +95,7 @@ func occupancyGzip(test *testing.T) []byte {
 	test.Helper()
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
-	if _, err := io.WriteString(writer, "facility,hour,occupied\ncentral,2026-06-10T08:00:00Z,14\n"); err != nil {
+	if _, err := io.WriteString(writer, occupancyCSV); err != nil {
 		test.Fatal(err)
 	}
 	if err := writer.Close(); err != nil {
@@ -185,7 +186,7 @@ func TestFileConsumerClosesReaderAndRetriesAfterSessionLoss(test *testing.T) {
 	ctx, cancel := context.WithTimeout(test.Context(), importTestTimeout)
 	defer cancel()
 	queue := &fake.Queue{Topics: map[string]bool{importTopic: true}}
-	body := occupancyGzip(test)
+	body := []byte(occupancyCSV)
 	reader, blockedFiles := pauseOccupancy(body, nil)
 	var handled atomic.Int32
 	first := startOccupancy(test, database, blockedFiles, queue, &handled)
@@ -240,7 +241,7 @@ func TestFileConsumerReleasesLockOnReadError(test *testing.T) {
 	defer cancel()
 	queue := &fake.Queue{Topics: map[string]bool{importTopic: true}}
 	readError := errors.New("interrupted object read")
-	reader, storage := pauseOccupancy(occupancyGzip(test), readError)
+	reader, storage := pauseOccupancy([]byte(occupancyCSV), readError)
 	close(reader.release)
 	var handled atomic.Int32
 	handler := startOccupancy(test, database, storage, queue, &handled)
@@ -272,7 +273,7 @@ func TestFileConsumerSerializesReplicas(test *testing.T) {
 	ctx, cancel := context.WithTimeout(test.Context(), importTestTimeout)
 	defer cancel()
 	queue := &fake.Queue{Topics: map[string]bool{importTopic: true}}
-	body := occupancyGzip(test)
+	body := []byte(occupancyCSV)
 	reader, blockedFiles := pauseOccupancy(body, nil)
 	var handled, opens atomic.Int32
 	first := startOccupancy(test, database, blockedFiles, queue, &handled)

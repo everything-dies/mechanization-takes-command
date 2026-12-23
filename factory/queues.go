@@ -90,6 +90,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 			if _, field := errors.AsType[*platform.FieldError](err); field {
 				return runtime.deadLetter(ctx, *message, ErrMalformed)
 			}
+			message.Tenant = ""
 			return runtime.consumerFailure(ctx, consumer, message, err)
 		}
 		message.Tenant = tenant
@@ -193,14 +194,12 @@ func (runtime *Runtime) consumeLatest(ctx context.Context, consumer Consumer, me
 }
 
 func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, message *platform.Message, err error) (string, error) {
-	if consumer.Stamp != nil && errors.Is(err, platform.ErrConflict) {
-		return "retry", err
-	}
-	if consumer.Poison != nil && consumer.Poison(err) {
+	conflict := consumer.Stamp != nil && errors.Is(err, platform.ErrConflict)
+	if !conflict && consumer.Poison != nil && consumer.Poison(err) {
 		return runtime.deadLetter(ctx, *message, err)
 	}
 	if store, ok := runtime.Deps.Store.(pushAttemptStore); ok && message.Attempt == 0 {
-		attempt, countError := store.RecordPushFailure(ctx, consumer.Topic, message.ID)
+		attempt, countError := store.RecordPushFailure(ctx, message.Tenant, consumer.Topic, message.ID)
 		if countError != nil {
 			return "retry", countError
 		}

@@ -5,7 +5,7 @@
   "skipMissingQueue": true,
   "attempts": 5,
   "files": {"imports": {"mode": "read", "limit": 52428800}},
-  "file": {"bucket": "imports", "name": "object", "format": "csv", "maxBytes": 209715200, "maxRows": 500000},
+  "file": {"bucket": "imports", "name": "object", "format": "csv", "maxBytes": 52428800, "maxRows": 500000},
   "exclusive": "region",
   "audit": false
 }

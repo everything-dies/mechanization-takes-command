@@ -17,10 +17,11 @@ import (
 )
 
 const pushRoute = "/push/zone-search-time"
+const forecastAttempts = 3
 
 type pushStubStore struct{ platform.Store }
 
-func (pushStubStore) RecordPushFailure(context.Context, string, string) (int, error) {
+func (pushStubStore) RecordPushFailure(context.Context, string, string, string) (int, error) {
 	panic("no delivery should reach the store")
 }
 
@@ -39,7 +40,7 @@ func buildPushService(test *testing.T, deps platform.Dependencies, protocol stri
 	deps.Logger = &fake.Logger{}
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
 		return Subscribe(runtime, service, Subscriber[forecast]{
-			Name: "zone-search-time", Topic: "parking.forecasts", Attempts: 3,
+			Name: "zone-search-time", Topic: "parking.forecasts", Attempts: forecastAttempts,
 			Push:     PushIngress{Route: "POST " + pushRoute, Protocol: protocol},
 			Identify: func(event forecast) string { return event.Zone },
 			Handle:   handle,
@@ -56,7 +57,11 @@ func forbiddenPushHandle(_ context.Context, _ Env, _ forecast) error {
 }
 
 func cloudPushRequest(ctx context.Context, source string, id string, token string) *http.Request {
-	body := fmt.Sprintf(`{"specversion":"1.0","id":%q,"source":%q,"type":"parking.forecast","tenant":"berlin","data":{"zone":"zentrum"}}`, id, source)
+	return cityCloudPushRequest(ctx, "berlin", source, id, token)
+}
+
+func cityCloudPushRequest(ctx context.Context, city string, source string, id string, token string) *http.Request {
+	body := fmt.Sprintf(`{"specversion":"1.0","id":%q,"source":%q,"type":"parking.forecast","tenant":%q,"data":{"zone":"zentrum"}}`, id, source, city)
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, pushRoute, strings.NewReader(body))
 	request.Header.Set("Content-Type", "application/cloudevents+json")
 	if token != "" {

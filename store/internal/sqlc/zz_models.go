@@ -126,6 +126,7 @@ type PushAttempt struct {
 	MessageID string             `db:"message_id"`
 	Failures  int64              `db:"failures"`
 	UpdatedAt pgtype.Timestamptz `db:"updated_at"`
+	Tenant    string             `db:"tenant"`
 }
 
 type RateBand struct {

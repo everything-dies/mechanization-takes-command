@@ -341,7 +341,7 @@ func TestProjectionPayloadTenantOverridesEnvelope(test *testing.T) {
 	type event struct{ City string }
 	database := newPostgresStore(test)
 	dependencies := platform.Dependencies{
-		Store: database, Queue: &fake.Queue{Topics: map[string]bool{"events": true}}, Logger: &fake.Logger{}, Clock: fake.NewClock(),
+		Store: database, Queue: &fake.Queue{Topics: map[string]bool{"events": true}}, Logger: &fake.Logger{}, Clock: fake.NewClock(), Jobs: pushStubJobs{},
 	}
 	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
 		return Follow(runtime, service, Projection[event, string]{

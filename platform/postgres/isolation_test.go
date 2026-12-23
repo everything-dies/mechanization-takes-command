@@ -96,6 +96,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
 		{"tracked_operations", "id, feature, region, principal, trace_id, input, job_id, job_queue, state", "$2, 'tracked-test', 'eu-central', 'ana', 'trace', '{}'::jsonb, 1, 'default', 'queued'", "id", "version"},
 		{"consumer_stamps", "consumer, key, stamped_at", "'sync-parking-facilities', $2, now()", "consumer, key", "stamped_at"},
+		{"push_attempts", "topic, message_id, failures, updated_at", "'parking.forecasts', $2, 1, now()", "topic, message_id", "failures"},
 	}
 	noDelete := []string{"consumer_stamps"}
 	rows, err := pool.Query(ctx, `SELECT DISTINCT relation.relname

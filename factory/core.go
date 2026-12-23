@@ -276,7 +276,6 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 		return nil, platform.FieldError{Field: "file", Message: "has invalid limits"}
 	}
 	buffered := bufio.NewReader(reader)
-	var source io.Reader = buffered
 	magic, err := buffered.Peek(2)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
@@ -290,7 +289,14 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 			return nil, err
 		}
 		defer func() { _ = compressed.Close() }()
-		source = compressed
+		return decodeCSV(compressed, maxBytes, maxRows)
+	}
+	return decodeCSV(buffered, maxBytes, maxRows)
+}
+
+func decodeCSV(source io.Reader, maxBytes int64, maxRows int) ([][]string, error) {
+	if maxBytes <= 0 || maxRows <= 0 {
+		return nil, platform.FieldError{Field: "file", Message: "has invalid limits"}
 	}
 	readLimit := maxBytes
 	if readLimit < math.MaxInt64 {
@@ -312,8 +318,10 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 			if limited.count > maxBytes {
 				return nil, Status{http.StatusRequestEntityTooLarge, "the file exceeds its decompressed size limit"}
 			}
-			if _, malformed := errors.AsType[*csv.ParseError](err); malformed ||
-				errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, io.ErrUnexpectedEOF) {
+			if limited.failure != nil {
+				return nil, limited.failure
+			}
+			if _, malformed := errors.AsType[*csv.ParseError](err); malformed {
 				err = platform.FieldError{Field: "file", Message: "is not valid CSV"}
 			}
 			return nil, err
@@ -326,13 +334,17 @@ func DecodeTable(reader io.Reader, maxBytes int64, maxRows int) ([][]string, err
 }
 
 type limitCounter struct {
-	reader io.Reader
-	count  int64
+	reader  io.Reader
+	count   int64
+	failure error
 }
 
 func (reader *limitCounter) Read(buffer []byte) (int, error) {
 	count, err := reader.reader.Read(buffer)
 	reader.count += int64(count)
+	if err != nil && err != io.EOF {
+		reader.failure = err
+	}
 	return count, err
 }
 

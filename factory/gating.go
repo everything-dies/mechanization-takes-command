@@ -67,6 +67,7 @@ func activateFeatures(ctx context.Context, deps platform.Dependencies, features 
 		active.hasFlags = active.hasFlags || feature.hasFlags
 		active.partnerAuth = active.partnerAuth || feature.partnerAuth
 		active.pushIngress = active.pushIngress || feature.pushIngress
+		active.consumer = active.consumer || feature.topic != ""
 		if feature.mount != nil {
 			if err := feature.mount(&active); err != nil {
 				return Service{}, nil, err

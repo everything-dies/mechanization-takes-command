@@ -65,6 +65,7 @@ func TestFileDeclarationRefusals(test *testing.T) {
 		{"negative rows", strings.Replace(settings, `"maxRows":10`, `"maxRows":-1`, 1), grant, exclusive, object, "file.maxRows must be positive"},
 		{"missing grant", settings, "", exclusive, object, "file.bucket requires a files.imports grant"},
 		{"wrong grant", settings, strings.Replace(grant, "read", "write", 1), exclusive, object, "files.imports must grant read"},
+		{"above grant limit", settings, strings.Replace(grant, "1024", "512", 1), exclusive, object, "file.maxBytes must not exceed files.imports.limit"},
 		{"no matching field", settings, grant, exclusive, "object string", `file.name "object" must name a string JSON field of Event`},
 		{"non-string field", settings, grant, exclusive, "Object int", `file.name "object" must name a string JSON field of Event`},
 		{"latest mode", settings, grant, exclusive + `,"mode":"latest"`, object, `file consumer cannot use mode "latest"`},

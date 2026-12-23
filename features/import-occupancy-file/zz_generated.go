@@ -17,7 +17,7 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		File: &factory.FileImport[Event]{
 			Bucket:   "imports",
 			Name:     func(event Event) string { return event.Object },
-			MaxBytes: 209715200,
+			MaxBytes: 52428800,
 			MaxRows:  500000,
 			Policies: map[string]factory.FilePolicy{
 				"imports": {Mode: "read", Limit: 52428800},

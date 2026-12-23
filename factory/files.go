@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -30,8 +31,15 @@ func (file *FileImport[E]) read(ctx context.Context, files Files, name string) (
 	if err != nil {
 		return nil, err
 	}
-	rows, decodeError := DecodeTable(reader, file.MaxBytes, file.MaxRows)
-	return rows, errors.Join(decodeError, reader.Close())
+	closeReader := sync.OnceValue(reader.Close)
+	stop := context.AfterFunc(ctx, func() { _ = closeReader() })
+	defer stop()
+	rows, decodeError := decodeCSV(reader, file.MaxBytes, file.MaxRows)
+	closeError := closeReader()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return rows, errors.Join(decodeError, closeError)
 }
 
 // Files is a feature-scoped file handle for use before a write transaction.

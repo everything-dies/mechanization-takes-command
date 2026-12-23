@@ -17,6 +17,7 @@ import (
 
 const assetTopic = "asset-registry.facilities"
 const assetConsumer = "sync-parking-facilities"
+const latestAttempts = 3
 
 type facilitySnapshot struct {
 	Key      string
@@ -35,9 +36,10 @@ func facilityMessage(test *testing.T, id, tenant string, snapshot facilitySnapsh
 
 func latestSubscription(test *testing.T, deps platform.Dependencies, handle func(context.Context, Env, facilitySnapshot) error) platform.Handler {
 	test.Helper()
+	deps.Jobs = pushStubJobs{}
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
 		return Subscribe(runtime, service, Subscriber[facilitySnapshot]{
-			Name: assetConsumer, Topic: assetTopic, Attempts: 3,
+			Name: assetConsumer, Topic: assetTopic, Attempts: latestAttempts,
 			Stamp:  func(event facilitySnapshot) (string, time.Time) { return event.Key, event.At },
 			Poison: func(error) bool { return true },
 			Handle: handle,
@@ -172,7 +174,7 @@ func TestLatestConflictingDeliveryRetriesThenBecomesStale(test *testing.T) {
 	at := time.Date(2026, 6, 10, 8, 0, 0, 0, time.UTC)
 	first := facilityMessage(test, "first", "berlin", facilitySnapshot{"garage", at, 40})
 	second := facilityMessage(test, "second", "berlin", facilitySnapshot{"garage", at, 20})
-	second.Attempt = 3
+	second.Attempt = latestAttempts
 	ctx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
 	defer cancel()
 	result := make(chan error, 1)
@@ -191,8 +193,8 @@ func TestLatestConflictingDeliveryRetriesThenBecomesStale(test *testing.T) {
 	if winnerErr := <-result; winnerErr != nil {
 		test.Fatal(winnerErr)
 	}
-	if !errors.Is(err, platform.ErrConflict) || len(queue.DeadLetters()) != 0 {
-		test.Fatalf("concurrent delivery should retry, got %v and dead letters %v", err, queue.DeadLetters())
+	if err != nil || len(queue.DeadLetters()) != 1 || queue.DeadLetters()[0].Message.ID != second.ID {
+		test.Fatalf("concurrent delivery at the limit should dead-letter, got %v and dead letters %v", err, queue.DeadLetters())
 	}
 	second.Attempt++
 	if err := handler(ctx, second); err != nil || calls.Load() != 1 {
@@ -203,4 +205,45 @@ func TestLatestConflictingDeliveryRetriesThenBecomesStale(test *testing.T) {
 		test.Fatalf("stored capacity %d, want 40", capacity)
 	}
 	assertFacilityStamp(test, storetest.Admin(test, pool), "berlin", at)
+}
+
+func TestLatestConflictsUseAttemptBudget(test *testing.T) {
+	queue := &fake.Queue{Topics: map[string]bool{assetTopic: true}}
+	database := newPostgresStore(test)
+	conflict := true
+	handled := 0
+	handler := latestSubscription(test, platform.Dependencies{Store: database, Queue: queue, Logger: &fake.Logger{}},
+		func(_ context.Context, _ Env, _ facilitySnapshot) error {
+			if conflict {
+				return platform.ErrRetryTransaction
+			}
+			handled++
+			return nil
+		})
+	ctx := test.Context()
+	event := facilitySnapshot{Key: "garage", At: time.Now()}
+	recovering := facilityMessage(test, "recovering", "lisbon", event)
+	recovering.Attempt = 0
+	if err := handler(ctx, recovering); !errors.Is(err, platform.ErrConflict) || len(queue.DeadLetters()) != 0 {
+		test.Fatalf("first conflict: %v, dead letters: %v", err, queue.DeadLetters())
+	}
+	conflict = false
+	if err := handler(ctx, recovering); err != nil || handled != 1 || len(queue.DeadLetters()) != 0 {
+		test.Fatalf("recovered redelivery: %v, handled: %d, dead letters: %v", err, handled, queue.DeadLetters())
+	}
+	conflict = true
+	event.Key = "riverside"
+	persistent := facilityMessage(test, "persistent", "lisbon", event)
+	persistent.Attempt = 0
+	for range latestAttempts - 1 {
+		if err := handler(ctx, persistent); !errors.Is(err, platform.ErrConflict) || len(queue.DeadLetters()) != 0 {
+			test.Fatalf("conflict below limit: %v, dead letters: %v", err, queue.DeadLetters())
+		}
+	}
+	if err := handler(ctx, persistent); err != nil {
+		test.Fatalf("conflict at limit: %v", err)
+	}
+	if dead := queue.DeadLetters(); len(dead) != 1 || dead[0].Message.ID != persistent.ID || dead[0].Message.Attempt != latestAttempts {
+		test.Fatalf("dead letters at the limit: %v", dead)
+	}
 }

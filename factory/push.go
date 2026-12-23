@@ -18,7 +18,7 @@ type PushIngress struct {
 }
 
 type pushAttemptStore interface {
-	RecordPushFailure(ctx context.Context, topic string, id string) (int, error)
+	RecordPushFailure(ctx context.Context, tenant string, topic string, id string) (int, error)
 }
 
 func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push PushIngress, feature featureMount) error {

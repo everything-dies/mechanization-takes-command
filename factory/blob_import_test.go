@@ -1,0 +1,174 @@
+package factory
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/iotest"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
+	"gocloud.dev/blob"
+	"gocloud.dev/blob/driver"
+	"gocloud.dev/gcerrors"
+)
+
+type importBlobBucket struct {
+	driver.Bucket
+	source io.ReadCloser
+	size   int64
+}
+
+func (bucket importBlobBucket) NewRangeReader(context.Context, string, int64, int64, *driver.ReaderOptions) (driver.Reader, error) {
+	return importBlobReader{ReadCloser: bucket.source, size: bucket.size}, nil
+}
+
+func (bucket importBlobBucket) Attributes(context.Context, string) (*driver.Attributes, error) {
+	return &driver.Attributes{Size: bucket.size}, nil
+}
+
+func (importBlobBucket) ErrorCode(error) gcerrors.ErrorCode { return gcerrors.Unknown }
+func (importBlobBucket) Close() error                       { return nil }
+
+type importBlobReader struct {
+	io.ReadCloser
+	size int64
+}
+
+func (reader importBlobReader) Attributes() *driver.ReaderAttributes {
+	return &driver.ReaderAttributes{Size: reader.size}
+}
+
+func (reader importBlobReader) As(target any) bool {
+	raw, ok := target.(*io.Reader)
+	if ok {
+		*raw = reader.ReadCloser
+	}
+	return ok
+}
+
+func importBlobFiles(test *testing.T, source io.ReadCloser, size int) *blobfiles.Files {
+	test.Helper()
+	bucket := blob.NewBucket(importBlobBucket{source: source, size: int64(size)})
+	files := blobfiles.New(map[string]*blob.Bucket{"imports": bucket}, map[string]string{"imports": "tenant"})
+	test.Cleanup(func() {
+		if err := files.Close(); err != nil {
+			test.Error(err)
+		}
+	})
+	return files
+}
+
+type importPreparationStore struct {
+	concurrencyStore
+	preparation context.Context
+}
+
+func (store importPreparationStore) WithRegionalLock(ctx context.Context, _, _ string, prepare, commit func(context.Context) error) (bool, error) {
+	if err := prepare(store.preparation); err != nil {
+		return true, err
+	}
+	return true, commit(ctx)
+}
+
+type blockedBlobSource struct {
+	prefix  *bytes.Reader
+	blocked chan struct{}
+	closed  chan struct{}
+	stop    sync.Once
+}
+
+func (source *blockedBlobSource) Read(buffer []byte) (int, error) {
+	if source.prefix.Len() > 0 {
+		return source.prefix.Read(buffer)
+	}
+	close(source.blocked)
+	<-source.closed
+	return 0, io.ErrClosedPipe
+}
+
+func (source *blockedBlobSource) Close() error {
+	source.stop.Do(func() { close(source.closed) })
+	return nil
+}
+
+func TestBlobFileConsumerClosesSourceOnPreparationCancellation(test *testing.T) {
+	ctx, cancel := context.WithTimeout(test.Context(), importTestTimeout)
+	defer cancel()
+	preparation, endPreparation := context.WithCancel(ctx)
+	defer endPreparation()
+	body := occupancyGzip(test)
+	const gzipFooterBytes = 8
+	source := &blockedBlobSource{
+		prefix:  bytes.NewReader(body[:len(body)-gzipFooterBytes]),
+		blocked: make(chan struct{}), closed: make(chan struct{}),
+	}
+	defer func() { _ = source.Close() }()
+	queue := &fake.Queue{Topics: map[string]bool{importTopic: true}}
+	var handled atomic.Int32
+	handler := startOccupancy(test, importPreparationStore{preparation: preparation}, importBlobFiles(test, source, len(body)), queue, &handled)
+	message := importMessage("central.csv.gz")
+	message.Attempt = 1
+	outcome := make(chan error, 1)
+	go func() { outcome <- handler(ctx, message) }()
+	awaitImport(test, ctx, source.blocked)
+	endPreparation()
+	awaitImport(test, ctx, source.closed)
+	if err := importResult(test, ctx, outcome); !errors.Is(err, context.Canceled) || handled.Load() != 0 || len(queue.DeadLetters()) != 0 {
+		test.Fatalf("cancelled preparation: error %v, Handle calls %d, dead letters %v", err, handled.Load(), queue.DeadLetters())
+	}
+}
+
+func TestBlobFileConsumerDistinguishesReadErrorsFromBadGzip(test *testing.T) {
+	body := occupancyGzip(test)
+	badHeader := bytes.Clone(body)
+	badHeader[0] = 0
+	badChecksum := bytes.Clone(body)
+	const gzipFooterBytes = 8
+	badChecksum[len(body)-gzipFooterBytes] ^= 0xff
+	for _, fixture := range []struct {
+		name      string
+		prefix    []byte
+		sourceErr error
+	}{
+		{name: "header read interrupted", sourceErr: io.ErrUnexpectedEOF},
+		{name: "body read interrupted", prefix: body[:len(body)/2], sourceErr: io.ErrUnexpectedEOF},
+		{name: "early EOF", prefix: body[:len(body)/2], sourceErr: io.EOF},
+		{name: "complete truncated object", prefix: body[:len(body)-1]},
+		{name: "bad header", prefix: badHeader},
+		{name: "bad checksum", prefix: badChecksum},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			var source io.Reader = bytes.NewReader(fixture.prefix)
+			size := len(fixture.prefix)
+			if fixture.sourceErr != nil {
+				source = io.MultiReader(source, iotest.ErrReader(fixture.sourceErr))
+				size = len(body)
+			}
+			queue := &fake.Queue{Topics: map[string]bool{importTopic: true}}
+			var handled atomic.Int32
+			ctx := test.Context()
+			handler := startOccupancy(test, importPreparationStore{preparation: ctx}, importBlobFiles(test, io.NopCloser(source), size), queue, &handled)
+			message := importMessage("central.csv.gz")
+			message.Attempt = 1
+			err := handler(ctx, message)
+			if handled.Load() != 0 {
+				test.Fatalf("invalid input reached Handle %d times", handled.Load())
+			}
+			dead := queue.DeadLetters()
+			if fixture.sourceErr == nil {
+				want := safeReason(platform.FieldError{Field: "file", Message: "is not valid gzip"})
+				if err != nil || len(dead) != 1 || dead[0].Reason != want {
+					test.Fatalf("bad gzip: error %v, dead letters %v, want %q", err, dead, want)
+				}
+			} else if !errors.Is(err, io.ErrUnexpectedEOF) || len(dead) != 0 {
+				test.Fatalf("source read: error %v, dead letters %v", err, dead)
+			}
+		})
+	}
+}

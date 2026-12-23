@@ -18,7 +18,7 @@ import (
 func TestMain(tests *testing.M) { storetest.Run(tests) }
 
 func TestPilotHistoryAppliesEventsOnceAndInSequence(test *testing.T) {
-	deps := check.Dependencies(storetest.New(test))
+	deps := check.ConsumerDependencies(storetest.New(test))
 	const topic = "pilot.promotion-history"
 	deps.Queue = &fake.Queue{Topics: map[string]bool{topic: true}}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {

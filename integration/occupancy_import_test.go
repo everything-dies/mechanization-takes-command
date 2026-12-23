@@ -1,49 +1,21 @@
 package integration
 
 import (
-	"bytes"
-	"compress/gzip"
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"testing"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	importoccupancyfile "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-occupancy-file"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"gocloud.dev/blob"
+	"gocloud.dev/blob/memblob"
 )
-
-type cityOccupancyFiles struct {
-	platform.Files
-	objects map[string][]byte
-}
-
-func (files cityOccupancyFiles) Open(ctx context.Context, bucket, name string) (io.ReadCloser, platform.FileInfo, error) {
-	city, _ := platform.TenantFromContext(ctx)
-	body, found := files.objects[city+"/"+name]
-	if bucket != "imports" || !found {
-		return nil, platform.FileInfo{}, platform.ErrNotFound
-	}
-	return io.NopCloser(bytes.NewReader(body)), platform.FileInfo{Size: int64(len(body))}, nil
-}
-
-func gzipOccupancy(test *testing.T, data string) []byte {
-	test.Helper()
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := io.Copy(writer, strings.NewReader(data)); err != nil {
-		test.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		test.Fatal(err)
-	}
-	return compressed.Bytes()
-}
 
 func TestImportOccupancyFileWritesRowsOnceAndIsolatesCities(test *testing.T) {
 	const (
@@ -52,15 +24,26 @@ func TestImportOccupancyFileWritesRowsOnceAndIsolatesCities(test *testing.T) {
 		hour   = "2026-06-10T08:00:00Z"
 		header = "facility,hour,occupied\n"
 	)
-	deps := check.Dependencies(storetest.New(test))
+	deps := check.ConsumerDependencies(storetest.New(test))
 	deps.Region = "eu-central"
 	deps.Queue = &fake.Queue{Topics: map[string]bool{topic: true}}
-	deps.Files = cityOccupancyFiles{objects: map[string][]byte{
-		"lisbon/" + object: gzipOccupancy(test, header+"central,"+hour+",14\nriverside,"+hour+",27\n"),
-		"porto/" + object:  gzipOccupancy(test, header+"uptown,"+hour+",21\n"),
-	}}
-	service := check.Start(test, deps, importoccupancyfile.NewService)
 	ctx := test.Context()
+	files := blobfiles.New(map[string]*blob.Bucket{"imports": memblob.OpenBucket(nil)}, map[string]string{"imports": "tenant"})
+	test.Cleanup(func() {
+		if err := files.Close(); err != nil {
+			test.Error(err)
+		}
+	})
+	for city, csv := range map[string]string{
+		"lisbon": header + "central," + hour + ",14\nriverside," + hour + ",27\n",
+		"porto":  header + "uptown," + hour + ",21\n",
+	} {
+		if _, err := files.Save(platform.WithFileTenant(ctx, city), "imports", object, strings.NewReader(csv), platform.FileInfo{}, platform.SaveOptions{}); err != nil {
+			test.Fatal(err)
+		}
+	}
+	deps.Files = files
+	service := check.Start(test, deps, importoccupancyfile.NewService)
 	for _, city := range []string{"porto", "lisbon", "lisbon"} {
 		message := platform.Message{
 			ID: "occupancy/" + city, Topic: topic, Attempt: 1,

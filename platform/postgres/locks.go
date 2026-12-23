@@ -21,6 +21,8 @@ const (
 			AND classid = hashtext($1)::oid AND objid = hashtext($2)::oid
 			AND objsubid = 2 AND granted AND mode = 'ExclusiveLock'
 	)`
+	acquireRegionalLock = "SELECT pg_backend_pid(), CASE WHEN " + regionalLockHeld +
+		" THEN false ELSE pg_try_advisory_lock(hashtext($1), hashtext($2)) END"
 )
 
 type lockedConnection struct{ store *Store }
@@ -99,8 +101,7 @@ func (store *Store) WithRegionalLock(ctx context.Context, region, name string, p
 	// Refuse reentrant acquisition if a transaction pooler reuses a lock holder's backend.
 	lock := regionalLock{region: region, name: name}
 	var acquired bool
-	err = connection.QueryRow(ctx, "SELECT pg_backend_pid(), CASE WHEN "+regionalLockHeld+
-		" THEN false ELSE pg_try_advisory_lock(hashtext($1), hashtext($2)) END", region, name).Scan(&lock.pid, &acquired)
+	err = connection.QueryRow(ctx, acquireRegionalLock, region, name).Scan(&lock.pid, &acquired)
 	if err != nil || !acquired {
 		return false, mapError(err)
 	}

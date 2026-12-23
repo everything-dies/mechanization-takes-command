@@ -18,7 +18,7 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Roles:      nil,
 		Permission: "read",
 		Policies: map[string]factory.Policy{
-			"optimizer": {Attempts: 1, Base: 0, Max: 0, Timeout: 1 * time.Second, Failures: 5, Cooldown: 60 * time.Second},
+			"optimizer": {Attempts: 2, Base: 0, Max: 0, Timeout: 1 * time.Second, Failures: 5, Cooldown: 60 * time.Second},
 		},
 		Bind: func(input *Input, request *http.Request) error {
 			input.TariffID = factory.Text(request, "id", "")

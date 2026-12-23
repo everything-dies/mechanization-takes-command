@@ -64,8 +64,7 @@ func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushPro
 		writer.Header().Set(platform.TraceHeader, traceID)
 		request = request.WithContext(ctx)
 		if request.Method == http.MethodOptions {
-			status := runtime.confirmPush(writer, request, protocol, nil)
-			runtime.recordRequest(ctx, started, status)
+			runtime.recordHandshake(ctx, started, runtime.confirmPush(writer, request, protocol, nil))
 			return
 		}
 		if request.Body != nil {
@@ -79,7 +78,8 @@ func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushPro
 			writer.WriteHeader(status)
 			runtime.Log(ctx, "push.decode", "", status, nil)
 		case envelope.Handshake != nil:
-			status = runtime.confirmPush(writer, request, protocol, envelope.Handshake)
+			runtime.recordHandshake(ctx, started, runtime.confirmPush(writer, request, protocol, envelope.Handshake))
+			return
 		case envelope.Message.ID == "" || envelope.Message.Attempt < 0:
 			status = http.StatusBadRequest
 			writer.WriteHeader(status)

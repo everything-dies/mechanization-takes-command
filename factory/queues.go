@@ -59,8 +59,10 @@ func (runtime *Runtime) Handler(consumer Consumer) platform.Handler {
 		outcome, err := runtime.consume(ctx, consumer, &message)
 		metricOutcome := outcome
 		switch outcome {
-		case "stale", "already handled":
-			metricOutcome = "duplicate"
+		case "stale":
+			metricOutcome = outcomeSkipped
+		case "already handled":
+			metricOutcome = outcomeDuplicate
 		case "dead letter":
 			metricOutcome = "dead"
 		}

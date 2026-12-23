@@ -15,6 +15,16 @@ import (
 
 type metricRuntimeKey struct{}
 
+const (
+	// unitKindHandshake counts the handshake of a push ingress. It is not a request that carries a delivery.
+	unitKindHandshake = "handshake"
+	// outcomeSkipped counts a message that a newer one of its key had already replaced (newest wins). It is not a
+	// repeated message.
+	outcomeSkipped = "skipped"
+	// outcomeDuplicate counts a message that the consumer had already handled.
+	outcomeDuplicate = "duplicate"
+)
+
 func (runtime *Runtime) metricContext(ctx context.Context, scope featureScope) context.Context {
 	if runtime.Deps.Meter != nil {
 		ctx = context.WithValue(ctx, metricRuntimeKey{}, runtime)
@@ -72,6 +82,10 @@ func (runtime *Runtime) recordUnit(ctx context.Context, start time.Time, kind, o
 
 func (runtime *Runtime) recordRequest(ctx context.Context, start time.Time, status int) {
 	runtime.recordUnit(ctx, start, "request", strconv.Itoa(status/100)+"xx")
+}
+
+func (runtime *Runtime) recordHandshake(ctx context.Context, start time.Time, status int) {
+	runtime.recordUnit(ctx, start, unitKindHandshake, strconv.Itoa(status/100)+"xx")
 }
 
 func (runtime *Runtime) recordAbsorbed(ctx context.Context, reason string) {

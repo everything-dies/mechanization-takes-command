@@ -1145,6 +1145,10 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 				problems = append(problems, fmt.Sprintf("%s: cache cannot be used when Filter uses its caller parameter",
 					found.positions.Position(function.Pos())))
 			}
+			if each.name == "Steps" && feature.Cache != nil && envUsesCaller(function, stepsEnvParameter) {
+				problems = append(problems, fmt.Sprintf("%s: cache cannot be used when Steps reads env.Caller or passes env on",
+					found.positions.Position(function.Pos())))
+			}
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(found.functions)) {
@@ -1162,6 +1166,9 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 		var more []string
 		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart", feature.Tracked != nil)
 		problems = append(problems, more...)
+		if feature.Cache != nil && feature.Work == "steps" && len(bounds) > 0 {
+			problems = append(problems, "cache cannot be used with Bind: a cached steps route cannot bind path, query or form fields into Input")
+		}
 	}
 	if len(problems) > 0 {
 		return "", fmt.Errorf("%s (feature %s):\n  - %s", dir, feature.name, strings.Join(problems, "\n  - "))

@@ -26,6 +26,95 @@ func TestAnswerCacheDeclaration(test *testing.T) {
 	}
 }
 
+func TestAnswerCacheRefusesAudit(test *testing.T) {
+	const cache = `"cache":{"ttl":"30s","entries":20}`
+	for _, route := range []struct {
+		name, spec string
+		refused    bool
+	}{
+		{"audit", `{"route":"GET /zones",` + cache + `,"audit":{"action":"read-zones"}}`, true},
+		{"audit false", `{"route":"GET /zones",` + cache + `,"audit":false}`, false},
+		{"no audit", `{"route":"GET /zones",` + cache + `}`, false},
+	} {
+		test.Run(route.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "list-zones", route.spec, "")
+			_, err := read(filepath.Join(root, "features", "list-zones", "feature.json"), nil)
+			if route.refused {
+				expect(test, err, "cache cannot be used with audit")
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}
+
+func cachedSteps(tag, steps string) string {
+	return head + "type Input struct {\n\tZone string " + tag + "\n}\ntype Output struct{}\n\n" +
+		"func Validate(input Input) error { return nil }\n" +
+		"func Authorize(caller platform.Identity, input Input) error { return nil }\n" +
+		"func helper(env factory.Env) (Output, error) { return Output{}, nil }\n" + steps + "\n"
+}
+
+func TestAnswerCacheStepsEnvironment(test *testing.T) {
+	const spec = `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`
+	const signature = "func Steps(ctx context.Context, env factory.Env, input Input) (Output, error) "
+	for _, steps := range []struct {
+		name, body string
+		refused    bool
+	}{
+		{"unused", "func Steps(ctx context.Context, _ factory.Env, input Input) (Output, error) { return Output{}, nil }", false},
+		{"transaction", signature + "{ _ = env.Tx; return Output{}, nil }", false},
+		{"identifier", signature + "{ _ = env.NewID(); return Output{}, nil }", false},
+		{"shadowed", signature + "{ { env := input; _ = env }; return Output{}, nil }", false},
+		{"caller", signature + "{ _ = env.Caller.UserID; return Output{}, nil }", true},
+		{"city of the caller", signature + "{ _ = env.Caller.Tenant; return Output{}, nil }", true},
+		{"helper", signature + "{ return helper(env) }", true},
+		{"copy", signature + "{ copied := env; _ = copied; return Output{}, nil }", true},
+	} {
+		test.Run(steps.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "list-zones", spec, cachedSteps("`json:\"zone\"`", steps.body))
+			err := run(test, root)
+			if steps.refused {
+				expect(test, err, "cache cannot be used when Steps reads env.Caller or passes env on")
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAnswerCacheRefusesBind(test *testing.T) {
+	const steps = "func Steps(ctx context.Context, _ factory.Env, input Input) (Output, error) { return Output{}, nil }"
+	for _, route := range []struct {
+		name, spec, tag string
+		refused         bool
+	}{
+		{"query", `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" query:\"zone\"`", true},
+		{"path", `{"route":"GET /zones/{zone}","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" path:\"zone\"`", true},
+		{"body only", `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`, "`json:\"zone\"`", false},
+		{"no cache", `{"route":"GET /zones/{zone}"}`, "`json:\"-\" path:\"zone\"`", false},
+	} {
+		test.Run(route.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, "list-zones", route.spec, cachedSteps(route.tag, steps))
+			err := run(test, root)
+			if route.refused {
+				expect(test, err, "cache cannot be used with Bind")
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestAnswerCacheFilter(test *testing.T) {
 	root := test.TempDir()
 	const name = "list-facilities"

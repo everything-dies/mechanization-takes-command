@@ -202,6 +202,10 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	case endpoint.Cache != nil && (!endpoint.ReadOnly && endpoint.Permission != "read" || endpoint.Resource != nil ||
 		endpoint.Row != nil || endpoint.Idempotent || (endpoint.Steps == nil && endpoint.list == nil)):
 		return errors.New("cache requires a read-only steps or list endpoint without a resource")
+	case endpoint.Cache != nil && (endpoint.AuditSettings.Action != "" || endpoint.Audit != nil):
+		return errors.New("a cached endpoint cannot record an audit, because a cache hit skips Steps and so skips the write")
+	case endpoint.Cache != nil && endpoint.Bind != nil && endpoint.list == nil:
+		return errors.New("a cached steps endpoint cannot use Bind, which can fill a field that the cache key does not hold")
 	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || endpoint.Process != nil || endpoint.Idempotent):
 		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
@@ -359,7 +363,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: raw, Caller: identity, Services: services, Flags: flagValues}
+		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Services: services, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {
 			key := request.PathValue(source.Param)
 			resource, current, loadError := endpoint.loadResource(ctx, raw, key)
@@ -611,6 +615,15 @@ func upload(writer http.ResponseWriter, request *http.Request, settings Request)
 		name = "upload"
 	}
 	return File{Name: name, ContentType: mediaType, Size: int64(len(data)), Data: data}, nil
+}
+
+// stepsCaller is the caller that Steps sees. The first request of a city loads an answer that the cache gives to every
+// later caller of that city, so a cached route's Steps get the city and nothing else of the caller.
+func (endpoint Endpoint[I, R, O]) stepsCaller(identity platform.Identity) platform.Identity {
+	if endpoint.cache == nil {
+		return identity
+	}
+	return platform.Identity{Tenant: identity.Tenant}
 }
 
 // stale maps a conflict at commit to 412 for a versioned change: another request changed the resource first.

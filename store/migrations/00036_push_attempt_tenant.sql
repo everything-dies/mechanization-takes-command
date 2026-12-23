@@ -42,6 +42,21 @@ RESET ROLE;
 
 -- +goose Down
 SET LOCAL ROLE service_contracts_owner;
+-- +goose StatementBegin
+DO $$
+DECLARE
+    collisions bigint;
+BEGIN
+    SELECT count(*) INTO collisions FROM (
+        SELECT 1 FROM public.push_attempts GROUP BY topic, message_id HAVING count(*) > 1
+    ) AS shared;
+    IF collisions > 0 THEN
+        RAISE EXCEPTION 'cannot roll back 00036: % topic and delivery id pairs in push_attempts have attempt counts in more than one city; the old key holds one count for each pair', collisions
+            USING ERRCODE = 'unique_violation';
+    END IF;
+END
+$$;
+-- +goose StatementEnd
 DROP FUNCTION public.prune_push_attempts();
 DROP POLICY tenant_delete ON public.push_attempts;
 DROP POLICY tenant_update ON public.push_attempts;
@@ -51,9 +66,6 @@ DROP FUNCTION public.push_attempt_tenant();
 ALTER TABLE public.push_attempts NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.push_attempts DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.push_attempts DROP CONSTRAINT push_attempts_pkey;
-DELETE FROM public.push_attempts AS lesser USING public.push_attempts AS greater
-WHERE lesser.topic = greater.topic AND lesser.message_id = greater.message_id
-  AND (lesser.failures, lesser.updated_at, lesser.tenant) < (greater.failures, greater.updated_at, greater.tenant);
 ALTER TABLE public.push_attempts DROP COLUMN tenant;
 ALTER TABLE public.push_attempts ADD PRIMARY KEY (topic, message_id);
 RESET ROLE;

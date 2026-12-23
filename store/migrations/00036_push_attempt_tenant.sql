@@ -41,7 +41,10 @@ GRANT EXECUTE ON FUNCTION public.prune_push_attempts() TO service_contracts_app;
 RESET ROLE;
 
 -- +goose Down
+-- Operator note: a rollback followed by a new Up gives each attempt count the tenant '' (the regional
+-- scope). A city does not see its earlier count then, and its attempt limit starts again from zero.
 SET LOCAL ROLE service_contracts_owner;
+LOCK TABLE public.push_attempts IN ACCESS EXCLUSIVE MODE;
 -- +goose StatementBegin
 DO $$
 DECLARE

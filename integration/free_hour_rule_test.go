@@ -65,6 +65,7 @@ func TestFreeHourRulePublication(test *testing.T) {
 		}
 	})
 	deps.Flags = freeHourFlagClient{api.NewClient()}
+	deps.Partners = fake.Partners{}
 	deps.Logger = sent
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{TestOnly: true})
 	deps.Operations = postgres.Operations{}

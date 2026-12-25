@@ -400,7 +400,7 @@ For each request, the build does these steps in this order:
 17. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
 18. It writes one log line.
 
-For enabled HMAC routes, configure `Dependencies.Partners`, `postgres.New(pool)` for the store and `postgres.NewWorkerJobs(pool, river.Config{})` for jobs. The service registers the River worker that removes expired replay claims. An idempotent retry uses a fresh signature and the original idempotency key.
+For enabled HMAC routes, configure `Dependencies.Partners`, `postgres.New(pool)` for the store and `postgres.NewWorkerJobs(pool, river.Config{})` for jobs; `Start` fails before recovery, start-up tasks and job workers if the partner provider, signature replay store or signature cleanup job adapter is missing. The service registers the River worker that removes expired replay claims. An idempotent retry uses a fresh signature and the original idempotency key.
 
 ### Audit
 

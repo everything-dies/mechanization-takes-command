@@ -27,6 +27,9 @@ import (
 func TestPartnerPromotionRejectsBearer(test *testing.T) {
 	service, err := joinparkingpromotion.NewService(platform.Dependencies{
 		Clock: fake.NewClock(), Logger: &fake.Logger{},
+		Partners: garagePartners(),
+		Store:    garageClaims{claimed: map[string]bool{}},
+		Jobs:     garageJobs{},
 		Tokens: fake.Tokens{"garage": {
 			Partner: "garage", UserID: "partner:garage", Tenant: "lisbon", Roles: []string{"partner"},
 			Grants: map[string][]string{"lisbon": {"write"}},

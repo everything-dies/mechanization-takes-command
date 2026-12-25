@@ -12,6 +12,8 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestMain(tests *testing.M) { Run(tests) }
@@ -107,5 +109,233 @@ func TestFiftyParallelDatabases(test *testing.T) {
 	test.Logf("mean database creation time across %d clones: %s", databases, mean)
 	if mean > 500*time.Millisecond {
 		test.Fatalf("mean database creation took %s, limit 500 ms", mean)
+	}
+}
+
+func TestStartHoldsRunLock(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !runLockHeld(test, test.Context(), server.admin, server.run) {
+		test.Fatal("a started run does not hold its lock, so another run can remove its databases")
+	}
+}
+
+func TestSweepDeadRun(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	db, login := createLeftoverRun(test, server, randomSuffix())
+	sweepUntilRemoved(test, server, db, login)
+}
+
+func TestSweepLiveRun(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	ctx := test.Context()
+	run := randomSuffix()
+	holder := connectSession(test, server.admin.Config().ConnConfig)
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_lock("+runLock+")", run); err != nil {
+		test.Fatal(err)
+	}
+	db, login := createLeftoverRun(test, server, run)
+	if err := server.sweep(ctx); err != nil {
+		test.Fatal(err)
+	}
+	if !databaseExists(test, server.admin, db) || !roleExists(test, server.admin, login) {
+		test.Fatalf("live run removed by sweep: dbExists=%t, roleExists=%t",
+			databaseExists(test, server.admin, db), roleExists(test, server.admin, login))
+	}
+
+	if err := holder.Close(ctx); err != nil {
+		test.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for runLockHeld(test, waitCtx, server.admin, run) {
+		if waitCtx.Err() != nil {
+			test.Fatal("timed out waiting for advisory lock release")
+		}
+	}
+
+	sweepUntilRemoved(test, server, db, login)
+}
+
+func TestSweepLiveRunDifferentDatabase(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	ctx := test.Context()
+	run := randomSuffix()
+	config := server.admin.Config().ConnConfig.Copy()
+	config.Database = server.template
+	holder := connectSession(test, config)
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_lock("+runLock+")", run); err != nil {
+		test.Fatal(err)
+	}
+	db, login := createLeftoverRun(test, server, run)
+	if err := server.sweep(ctx); err != nil {
+		test.Fatal(err)
+	}
+	if !databaseExists(test, server.admin, db) || !roleExists(test, server.admin, login) {
+		test.Fatalf("live run in different database removed by sweep: dbExists=%t, roleExists=%t",
+			databaseExists(test, server.admin, db), roleExists(test, server.admin, login))
+	}
+}
+
+func TestSweepUnknownName(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	ctx := test.Context()
+	legacyDB := databasePrefix + randomSuffix()
+	legacyLogin := "storetest_login_" + randomSuffix()
+	test.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if dropErr := server.drop(cleanupCtx, legacyDB); dropErr != nil {
+			test.Error(dropErr)
+		}
+		if _, roleErr := server.admin.Exec(cleanupCtx, "DROP ROLE IF EXISTS "+identifier(legacyLogin)); roleErr != nil {
+			test.Error(roleErr)
+		}
+	})
+	if _, err := server.admin.Exec(ctx, "CREATE DATABASE "+identifier(legacyDB)+" TEMPLATE template0"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := server.admin.Exec(ctx, "CREATE ROLE "+identifier(legacyLogin)+" LOGIN"); err != nil {
+		test.Fatal(err)
+	}
+	if err := server.sweep(ctx); err != nil {
+		test.Fatal(err)
+	}
+	if !databaseExists(test, server.admin, legacyDB) || !roleExists(test, server.admin, legacyLogin) {
+		test.Fatalf("unknown name removed by sweep: dbExists=%t, roleExists=%t",
+			databaseExists(test, server.admin, legacyDB), roleExists(test, server.admin, legacyLogin))
+	}
+}
+
+func TestSweepBusy(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	ctx := test.Context()
+	holder := connectSession(test, server.admin.Config().ConnConfig)
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_lock("+sweepLock+")"); err != nil {
+		test.Fatal(err)
+	}
+	db, login := createLeftoverRun(test, server, randomSuffix())
+	if err := server.sweep(ctx); err != nil {
+		test.Fatal(err)
+	}
+	if !databaseExists(test, server.admin, db) || !roleExists(test, server.admin, login) {
+		test.Fatalf("busy sweep removed leftover: dbExists=%t, roleExists=%t",
+			databaseExists(test, server.admin, db), roleExists(test, server.admin, login))
+	}
+}
+
+func connectSession(test *testing.T, config *pgx.ConnConfig) *pgx.Conn {
+	test.Helper()
+	conn, err := pgx.ConnectConfig(test.Context(), config)
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() {
+		if conn.IsClosed() {
+			return
+		}
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if closeErr := conn.Close(cleanupCtx); closeErr != nil {
+			test.Error(closeErr)
+		}
+	})
+	return conn
+}
+
+func createLeftoverRun(test *testing.T, server *server, run string) (string, string) {
+	test.Helper()
+	ctx := test.Context()
+	db := databasePrefix + run + "_" + randomSuffix()
+	login := loginPrefix + run
+	test.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if dropErr := server.drop(cleanupCtx, db); dropErr != nil {
+			test.Error(dropErr)
+		}
+		if _, roleErr := server.admin.Exec(cleanupCtx, "DROP ROLE IF EXISTS "+identifier(login)); roleErr != nil {
+			test.Error(roleErr)
+		}
+	})
+	if _, err := server.admin.Exec(ctx, "CREATE DATABASE "+identifier(db)+" TEMPLATE template0"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := server.admin.Exec(ctx, "CREATE ROLE "+identifier(login)+" LOGIN"); err != nil {
+		test.Fatal(err)
+	}
+	return db, login
+}
+
+func databaseExists(test *testing.T, pool *pgxpool.Pool, name string) bool {
+	test.Helper()
+	var exists bool
+	if err := pool.QueryRow(test.Context(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&exists); err != nil {
+		test.Fatal(err)
+	}
+	return exists
+}
+
+func roleExists(test *testing.T, pool *pgxpool.Pool, name string) bool {
+	test.Helper()
+	var exists bool
+	if err := pool.QueryRow(test.Context(), "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", name).Scan(&exists); err != nil {
+		test.Fatal(err)
+	}
+	return exists
+}
+
+func runLockHeld(test *testing.T, ctx context.Context, pool *pgxpool.Pool, run string) bool {
+	test.Helper()
+	var held bool
+	err := pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM pg_locks
+			WHERE locktype = 'advisory'
+				AND granted
+				AND objsubid = 1
+				AND classid = ((`+runLock+` >> 32) & 4294967295)::oid
+				AND objid = (`+runLock+` & 4294967295)::oid
+		)
+	`, run).Scan(&held)
+	if err != nil {
+		test.Fatal(err)
+	}
+	return held
+}
+
+func sweepUntilRemoved(test *testing.T, server *server, db, login string) {
+	test.Helper()
+	waitCtx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
+	defer cancel()
+	for {
+		if err := server.sweep(waitCtx); err != nil {
+			test.Fatal(err)
+		}
+		if !databaseExists(test, server.admin, db) && !roleExists(test, server.admin, login) {
+			return
+		}
+		if waitCtx.Err() != nil {
+			test.Fatalf("dead run remained after sweep: dbExists=%t, roleExists=%t",
+				databaseExists(test, server.admin, db), roleExists(test, server.admin, login))
+		}
 	}
 }

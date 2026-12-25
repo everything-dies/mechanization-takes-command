@@ -137,6 +137,17 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		if err != nil {
 			return err
 		}
+		if active.partnerAuth {
+			if deps.Partners == nil {
+				return errors.New("partner authentication requires a partner provider")
+			}
+			if _, ok := deps.Store.(partnerSignatureStore); !ok {
+				return errors.New("partner authentication requires a signature replay store")
+			}
+			if _, ok := deps.Jobs.(interface{ RegisterPartnerSignatureCleanup() error }); !ok {
+				return errors.New("partner authentication requires a signature cleanup job adapter")
+			}
+		}
 		enabledSchedules, err := resolveSchedules(deps, service.schedules)
 		if err != nil {
 			return err
@@ -194,10 +205,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		if err := startContext.Err(); err != nil {
 			return err
 		}
-		if active.partnerAuth && deps.Partners != nil {
-			if _, ok := deps.Store.(partnerSignatureStore); !ok {
-				return errors.New("partner authentication requires a signature replay store")
-			}
+		if active.partnerAuth {
 			jobs, ok := deps.Jobs.(interface{ RegisterPartnerSignatureCleanup() error })
 			if !ok {
 				return errors.New("partner authentication requires a signature cleanup job adapter")

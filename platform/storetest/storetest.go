@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,13 +24,26 @@ type server struct {
 	admin     *pgxpool.Pool
 	guard     *pgx.Conn
 	container *postgrescontainer.PostgresContainer
+	run       string
 	template  string
 	login     string
 	password  string
 	cloneTime atomic.Int64
 }
 
-const fixtureLock = "hashtextextended('service-contracts.storetest.clone-timing', 0)"
+const (
+	databasePrefix = "storetest_db_"
+	loginPrefix    = "storetest_run_"
+	fixtureLock    = "hashtextextended('service-contracts.storetest.clone-timing', 0)"
+	sweepLock      = "hashtextextended('service-contracts.storetest.sweep', 0)"
+	runLockPrefix  = "'service-contracts.storetest.run.'"
+	runLock        = "hashtextextended(" + runLockPrefix + " || $1::text, 0)"
+)
+
+var (
+	databaseNamePattern = regexp.MustCompile("^" + regexp.QuoteMeta(databasePrefix) + `([0-9a-f]{24})_[0-9a-f]{24}$`)
+	loginNamePattern    = regexp.MustCompile("^" + regexp.QuoteMeta(loginPrefix) + `([0-9a-f]{24})$`)
+)
 
 var sharedServer *server
 
@@ -123,6 +137,7 @@ func (server *server) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	server.run = randomSuffix()
 	server.guard, err = pgx.ConnectConfig(ctx, config.ConnConfig)
 	if err != nil {
 		return err
@@ -131,7 +146,13 @@ func (server *server) start(ctx context.Context) error {
 	if _, err = server.guard.Exec(ctx, "SELECT pg_advisory_lock_shared("+fixtureLock+")"); err != nil {
 		return err
 	}
-	server.template = databaseName()
+	if _, err = server.guard.Exec(ctx, "SELECT pg_advisory_lock("+runLock+")", server.run); err != nil {
+		return err
+	}
+	if err = server.sweep(ctx); err != nil {
+		return err
+	}
+	server.template = server.databaseName()
 	if _, err = server.admin.Exec(ctx, "CREATE DATABASE "+identifier(server.template)+" TEMPLATE template0"); err != nil {
 		return err
 	}
@@ -145,11 +166,121 @@ func (server *server) start(ctx context.Context) error {
 	if err = postgres.Migrate(ctx, templatePool); err != nil {
 		return err
 	}
-	server.login = "storetest_login_" + randomSuffix()
+	server.login = loginPrefix + server.run
 	server.password = randomSuffix() + randomSuffix()
 	_, err = server.admin.Exec(ctx, "CREATE ROLE "+identifier(server.login)+
 		" LOGIN NOSUPERUSER NOBYPASSRLS IN ROLE service_contracts_app PASSWORD '"+server.password+"'")
 	return err
+}
+
+func (server *server) sweep(ctx context.Context) (sweepErr error) {
+	conn, err := server.admin.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+
+	var locked bool
+	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock("+sweepLock+")").Scan(&locked); err != nil {
+		return err
+	}
+	if !locked {
+		return nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, unlockErr := conn.Exec(unlockCtx, "SELECT pg_advisory_unlock("+sweepLock+")")
+		sweepErr = errors.Join(sweepErr, unlockErr)
+	}()
+
+	type leftover struct {
+		databases []string
+		hasLogin  bool
+	}
+	runs := map[string]*leftover{}
+	entryFor := func(run string) *leftover {
+		entry := runs[run]
+		if entry == nil {
+			entry = &leftover{}
+			runs[run] = entry
+		}
+		return entry
+	}
+
+	dbRows, err := conn.Query(ctx, "SELECT datname FROM pg_database WHERE starts_with(datname, $1)", databasePrefix)
+	if err != nil {
+		return err
+	}
+	dbNames, err := pgx.CollectRows(dbRows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, name := range dbNames {
+		if match := databaseNamePattern.FindStringSubmatch(name); match != nil {
+			entry := entryFor(match[1])
+			entry.databases = append(entry.databases, name)
+		}
+	}
+
+	roleRows, err := conn.Query(ctx, "SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)", loginPrefix)
+	if err != nil {
+		return err
+	}
+	roleNames, err := pgx.CollectRows(roleRows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, name := range roleNames {
+		if match := loginNamePattern.FindStringSubmatch(name); match != nil {
+			entryFor(match[1]).hasLogin = true
+		}
+	}
+
+	if len(runs) == 0 {
+		return nil
+	}
+
+	candidateIDs := make([]string, 0, len(runs))
+	for run := range runs {
+		candidateIDs = append(candidateIDs, run)
+	}
+	liveRows, err := conn.Query(ctx, `
+		SELECT run_id
+		FROM unnest($1::text[]) AS run_id
+		CROSS JOIN LATERAL (
+			SELECT hashtextextended(`+runLockPrefix+` || run_id, 0) AS key
+		) AS lock
+		JOIN pg_locks ON pg_locks.locktype = 'advisory'
+			AND pg_locks.granted
+			AND pg_locks.objsubid = 1
+			AND pg_locks.classid = ((lock.key >> 32) & 4294967295)::oid
+			AND pg_locks.objid = (lock.key & 4294967295)::oid
+	`, candidateIDs)
+	if err != nil {
+		return err
+	}
+	liveIDs, err := pgx.CollectRows(liveRows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, run := range liveIDs {
+		delete(runs, run)
+	}
+
+	for run, entry := range runs {
+		for _, db := range entry.databases {
+			if _, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+identifier(db)+" WITH (FORCE)"); err != nil {
+				return err
+			}
+		}
+		if entry.hasLogin {
+			if _, err = conn.Exec(ctx, "DROP ROLE IF EXISTS "+identifier(loginPrefix+run)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (server *server) stop(ctx context.Context) error {
@@ -175,7 +306,7 @@ func (server *server) stop(ctx context.Context) error {
 
 func (server *server) clone(test *testing.T, template string) *pgxpool.Config {
 	test.Helper()
-	name := databaseName()
+	name := server.databaseName()
 	test.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -223,8 +354,8 @@ func identifier(name string) string {
 	return pgx.Identifier{name}.Sanitize()
 }
 
-func databaseName() string {
-	return "storetest_db_" + randomSuffix()
+func (server *server) databaseName() string {
+	return databasePrefix + server.run + "_" + randomSuffix()
 }
 
 func randomSuffix() string {

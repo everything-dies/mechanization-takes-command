@@ -186,7 +186,7 @@ func TestScheduleDispatch(test *testing.T) {
 	})
 	test.Run("deadline rolls back timed out work", func(test *testing.T) {
 		synctest.Test(test, func(test *testing.T) {
-			deps, _, leases := scheduleTestDependencies()
+			deps, clock, leases := scheduleTestDependencies()
 			finished := make(chan error, 1)
 			task := scheduleTestTask("regional-summary", "region", func(ctx context.Context, _ Env, _ Tick) error {
 				<-ctx.Done()
@@ -194,12 +194,124 @@ func TestScheduleDispatch(test *testing.T) {
 				return nil
 			})
 			startScheduleTestService(test, deps, task)
+			synctest.Wait()
+			clock.Advance(task.Deadline)
 			if err := <-finished; !errors.Is(err, context.DeadlineExceeded) {
 				test.Fatalf("invocation ended with %v", err)
 			}
 			synctest.Wait()
 			if len(leases.checked) != 0 || !slices.Equal(leases.outcomes, []string{"failed"}) {
 				test.Fatalf("checked=%v outcomes=%v", leases.checked, leases.outcomes)
+			}
+		})
+	})
+}
+
+func TestScheduleDeadlineUsesServiceClock(test *testing.T) {
+	test.Run("controlled clock advance ends run with deadline exceeded", func(test *testing.T) {
+		synctest.Test(test, func(test *testing.T) {
+			clock := fake.NewControlledClock()
+			leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+			deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Cron: map[string]string{"regional-summary": "* * * * *"}},
+				Clock: clock, Store: scheduleTestStore{}, Tenants: scheduleTestTenants{}, Schedules: leases}
+			finished := make(chan [2]error, 1)
+			task := ScheduleTask{Name: "regional-summary", Trigger: "cron", Cron: "regional-summary", Scope: "region", Task: "run",
+				Deadline: 10 * time.Second, MaxHold: time.Minute, Run: func(ctx context.Context, _ Env, _ Tick) error {
+					child, cancel := context.WithCancel(ctx)
+					defer cancel()
+					<-ctx.Done()
+					<-child.Done()
+					finished <- [2]error{ctx.Err(), child.Err()}
+					return nil
+				}}
+			service := startScheduleTestService(test, deps, task)
+			synctest.Wait()
+			select {
+			case <-finished:
+				test.Fatal("run ended before controlled clock advanced")
+			default:
+			}
+			clock.Advance(task.Deadline)
+			synctest.Wait()
+			var errs [2]error
+			select {
+			case errs = <-finished:
+			default:
+				test.Fatal("run did not time out on controlled clock")
+			}
+			if !errors.Is(errs[0], context.DeadlineExceeded) || !errors.Is(errs[1], context.DeadlineExceeded) {
+				test.Fatalf("run err=%v, child err=%v, want DeadlineExceeded", errs[0], errs[1])
+			}
+			if err := service.Stop(test.Context()); err != nil {
+				test.Fatal(err)
+			}
+			if !slices.Equal(leases.outcomes, []string{"failed"}) {
+				test.Fatalf("outcomes = %v, want [failed]", leases.outcomes)
+			}
+		})
+	})
+
+	test.Run("unchanged clock lets run finish without context error", func(test *testing.T) {
+		synctest.Test(test, func(test *testing.T) {
+			clock := fake.NewControlledClock()
+			leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+			deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Cron: map[string]string{"regional-summary": "* * * * *"}},
+				Clock: clock, Store: scheduleTestStore{}, Tenants: scheduleTestTenants{}, Schedules: leases}
+			done := make(chan error, 1)
+			task := ScheduleTask{Name: "regional-summary", Trigger: "cron", Cron: "regional-summary", Scope: "region", Task: "run",
+				Deadline: time.Millisecond, MaxHold: time.Minute, Run: func(ctx context.Context, _ Env, _ Tick) error {
+					done <- ctx.Err()
+					return nil
+				}}
+			service := startScheduleTestService(test, deps, task)
+			synctest.Wait()
+			select {
+			case err := <-done:
+				if err != nil {
+					test.Fatalf("run context err = %v, want nil", err)
+				}
+			default:
+				test.Fatal("run did not finish")
+			}
+			if err := service.Stop(test.Context()); err != nil {
+				test.Fatal(err)
+			}
+			if !slices.Equal(leases.outcomes, []string{"success"}) {
+				test.Fatalf("outcomes = %v, want [success]", leases.outcomes)
+			}
+		})
+	})
+
+	test.Run("service stop cancels run with context canceled", func(test *testing.T) {
+		synctest.Test(test, func(test *testing.T) {
+			clock := fake.NewControlledClock()
+			leases := &scheduleTestLeases{clock: clock, watermarks: make(map[platform.ScheduleKey]time.Time)}
+			deps := platform.Dependencies{Deployment: platform.Deployment{Region: "DE", Cron: map[string]string{"regional-summary": "* * * * *"}},
+				Clock: clock, Store: scheduleTestStore{}, Tenants: scheduleTestTenants{}, Schedules: leases}
+			finished := make(chan [2]error, 1)
+			task := ScheduleTask{Name: "regional-summary", Trigger: "cron", Cron: "regional-summary", Scope: "region", Task: "run",
+				Deadline: 10 * time.Second, MaxHold: time.Minute, Run: func(ctx context.Context, _ Env, _ Tick) error {
+					child, cancel := context.WithCancel(ctx)
+					defer cancel()
+					<-ctx.Done()
+					<-child.Done()
+					finished <- [2]error{ctx.Err(), child.Err()}
+					return nil
+				}}
+			service := startScheduleTestService(test, deps, task)
+			synctest.Wait()
+			if err := service.Stop(test.Context()); err != nil {
+				test.Fatal(err)
+			}
+			var errs [2]error
+			select {
+			case errs = <-finished:
+			default:
+				test.Fatal("run did not cancel on stop")
+			}
+			if !errors.Is(errs[0], context.Canceled) || !errors.Is(errs[1], context.Canceled) ||
+				errors.Is(errs[0], context.DeadlineExceeded) || errors.Is(errs[1], context.DeadlineExceeded) {
+				test.Fatalf("run err=%v, child err=%v, want Canceled", errs[0], errs[1])
 			}
 		})
 	})

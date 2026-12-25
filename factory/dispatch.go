@@ -123,7 +123,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 		tick.Cutoff = tick.StartedAt.Add(-task.age)
 	}
 	trace := platform.WithTrace(ctx, NewID())
-	invocation, cancel := context.WithTimeout(trace, task.Deadline)
+	invocation, cancel := withClockTimeout(trace, worker.runtime.Deps.Clock, task.Deadline)
 	defer cancel()
 	invocation = worker.runtime.metricContext(invocation, featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared})
 	started := time.Now()
@@ -164,5 +164,42 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 func (worker *scheduleWorker) logFailure(ctx context.Context, tenant, reason string) {
 	if logger := worker.runtime.Deps.Logger; logger != nil {
 		logger.Log(ctx, "schedule.failed", map[string]any{"job": worker.task.Name, "tenant": tenant, "reason": reason})
+	}
+}
+
+// clockDeadlineContext has its own done channel, so a child context takes its error from Err and not from the
+// cancelled context inside.
+type clockDeadlineContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (ctx clockDeadlineContext) Done() <-chan struct{} {
+	return ctx.done
+}
+
+func (ctx clockDeadlineContext) Err() error {
+	if errors.Is(context.Cause(ctx.Context), context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	return ctx.Context.Err()
+}
+
+// withClockTimeout is context.WithTimeout on the clock of the service.
+func withClockTimeout(parent context.Context, clock platform.Clock, duration time.Duration) (context.Context, context.CancelFunc) {
+	base, cancel := context.WithCancelCause(parent)
+	done := make(chan struct{})
+	context.AfterFunc(base, func() { close(done) })
+	sleepDone := make(chan struct{})
+	go func() {
+		defer close(sleepDone)
+		if clock.Sleep(base, duration) == nil {
+			cancel(context.DeadlineExceeded)
+		}
+	}()
+	return clockDeadlineContext{Context: base, done: done}, func() {
+		cancel(nil)
+		<-sleepDone
+		<-done
 	}
 }

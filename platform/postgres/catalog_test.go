@@ -66,6 +66,7 @@ var expectedSecurityDefinerFunctions = []string{
 }
 
 var expectedTriggers = []string{
+	"public.price_pilots guard_columns public.enforce_guarded_columns() O",
 	"public.zones zones_city_limit public.enforce_zone_limit() O",
 }
 

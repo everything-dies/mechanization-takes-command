@@ -133,6 +133,7 @@ type Feature struct {
 	Dispatch         FlowDispatch        `json:"dispatch"`
 	Retain           string              `json:"retain"`
 	StateVersion     int                 `json:"stateVersion"`
+	Guard            *Guard              `json:"guard"`
 
 	Files     map[string]FileGrant `json:"files"`
 	File      *FileImport          `json:"file"`
@@ -251,10 +252,8 @@ func read(path string, sharedTables []string) (*Feature, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	for _, field := range []string{"guard", "review"} {
-		if slices.Contains(fields, field) {
-			return nil, fmt.Errorf("%s: flow field %q is not supported yet", path, field)
-		}
+	if slices.Contains(fields, "review") {
+		return nil, fmt.Errorf("%s: flow field %q is not supported yet", path, "review")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -329,6 +328,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("auth must be an object")
 		case field == "tenant" && feature.Tenant == nil:
 			add("tenant must be an object with a from field")
+		case field == "guard" && (feature.Guard == nil || feature.Guard.Row == ""):
+			add("guard.row is required")
 		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
@@ -949,6 +950,55 @@ func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked
 
 // ---- Generating --------------------------------------------------------------------------------------------------
 
+func (feature *Feature) checkGuard(root string, shared []string) error {
+	guard := feature.Guard
+	if guard == nil {
+		return nil
+	}
+	table := guard.name()
+	if slices.Contains(shared, table) {
+		return fmt.Errorf("guard.row %q must be a city table", table)
+	}
+	if err := checkTableHandle(root, "guard.row", table); err != nil {
+		return err
+	}
+	if guard.Param == "" || !slices.Contains(strings.Split(feature.Routes.Submit, "/"), "{"+guard.Param+"}") {
+		return fmt.Errorf("guard.param %q must appear in routes.submit", guard.Param)
+	}
+	if len(guard.Columns) == 0 {
+		return errors.New("guard.columns must list at least one column")
+	}
+	columns, err := tableColumns(root, "guard.row", table)
+	if err != nil {
+		return err
+	}
+	for index, name := range guard.Columns {
+		if slices.Contains(guard.Columns[:index], name) {
+			return fmt.Errorf("guard.columns lists %q twice", name)
+		}
+		if !slices.ContainsFunc(columns, func(column catalogColumn) bool { return column.Name == name }) {
+			return fmt.Errorf("guard.columns names unknown column %q on %q", name, table)
+		}
+	}
+	filename := filepath.Join(root, "store", "tables", "zz_guards.json")
+	raw, err := os.ReadFile(filepath.Clean(filename))
+	if err != nil {
+		return err
+	}
+	var catalogue map[string][]string
+	if err := json.Unmarshal(raw, &catalogue); err != nil {
+		return fmt.Errorf("store/tables/zz_guards.json: %w", err)
+	}
+	// A new registration replaces the old one, so the message also names the columns that are registered now.
+	registered := catalogue[table]
+	missing := slices.DeleteFunc(slices.Clone(guard.Columns), func(column string) bool { return slices.Contains(registered, column) })
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("guard.columns: %s of %q missing from the guard catalogue. Register the columns in a migration with SELECT public.guard_columns('public.%s', ARRAY['%s']);",
+		strings.Join(missing, ", "), table, table, strings.Join(slices.Concat(registered, missing), "', '"))
+}
+
 func generate(featuresDir string, serviceDir string) error {
 	modulePath, root, err := module(serviceDir)
 	if err != nil {
@@ -1032,6 +1082,10 @@ func generate(featuresDir string, serviceDir string) error {
 		}
 		if sweepError := feature.checkSweepSource(root); sweepError != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, sweepError))
+			continue
+		}
+		if guardError := feature.checkGuard(root, sharedTables); guardError != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", path, guardError))
 			continue
 		}
 		for _, flag := range feature.Flags {
@@ -1362,6 +1416,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "flow":
+		if feature.Guard != nil {
+			settings += fmt.Sprintf("GuardRow: %q, GuardParam: %q,\n", feature.Guard.name(), feature.Guard.Param)
+		}
 		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\nPoll: Poll,\n%s})\n",
 			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,
 			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, feature.Dispatch.Attempts,

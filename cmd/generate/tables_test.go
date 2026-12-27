@@ -45,6 +45,9 @@ func TestTableGuardCatalogue(test *testing.T) {
 	for _, name := range []string{"shared.json", "migrations", "tables/zz_catalog.json", "internal/sqlc/zz_models.go"} {
 		copyFixture(test, filepath.Join(source, name), filepath.Join(directory, name))
 	}
+	if err := os.Remove(filepath.Join(directory, "migrations", "00040_price_pilot_guard.sql")); err != nil {
+		test.Fatal(err)
+	}
 	for _, fixture := range []struct{ name, call, diagnostic string }{
 		{"registered columns", "'public.price_pilots'::regclass, ARRAY['starts_at', 'ends_at']::text[]", ""},
 		{"unknown column", "'price_pilots', ARRAY['sample_size']", `table price_pilots has no column "sample_size"`},

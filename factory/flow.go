@@ -26,6 +26,7 @@ type FlowEndpoint[I, S, R any] struct {
 	AuditSettings                   AuditSettings
 	MaxAge, Retain, Timeout         time.Duration
 	StateVersion, Attempts, Workers int
+	GuardRow, GuardParam            string
 
 	Bind      func(*I, *http.Request) error
 	Validate  func(I) error
@@ -140,6 +141,13 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		return Fail(writer, err)
 	}
 	work := func(tx platform.Tx) (int, any, error) {
+		flows := runtime.Deps.Flows
+		rowID := request.PathValue(endpoint.GuardParam)
+		if endpoint.GuardRow != "" {
+			if err := flows.LockGuardRow(ctx, tx, endpoint.GuardRow, rowID); err != nil {
+				return 0, nil, err
+			}
+		}
 		id := NewID()
 		// Begin runs in the transaction, so it gets no outside service. Dispatch calls them after the commit.
 		env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
@@ -164,8 +172,17 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 			Job: job, State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}
-		if err := runtime.Deps.Flows.Insert(ctx, tx, run); err != nil {
+		if err := flows.Insert(ctx, tx, run); err != nil {
 			return 0, nil, err
+		}
+		if endpoint.GuardRow != "" {
+			err := flows.InsertGuard(ctx, tx, platform.FlowGuard{Tenant: run.Tenant, RowTable: endpoint.GuardRow, RowID: rowID, RunID: id})
+			if errors.Is(err, platform.ErrConflict) {
+				err = platform.ErrGuarded // an open run holds the row
+			}
+			if err != nil {
+				return 0, nil, err
+			}
 		}
 		return http.StatusAccepted, flowStatus(run), nil
 	}

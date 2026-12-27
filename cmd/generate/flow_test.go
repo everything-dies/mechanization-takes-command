@@ -18,7 +18,7 @@ func TestFlowDeclarationValidation(test *testing.T) {
 	for _, fixture := range []struct{ name, from, to, want string }{
 		{"callback", `"poll"`, `"callback"`, `completion.mode "callback"`},
 		{"event", `"poll"`, `"event"`, `completion.mode "event"`},
-		{"guard", `"audit":false`, `"audit":false,"guard":{}`, `flow field "guard" is not supported`},
+		{"guard", `"audit":false`, `"audit":false,"guard":{}`, "guard.row is required"},
 		{"review", `"audit":false`, `"audit":false,"review":{}`, `flow field "review" is not supported`},
 		{"read submit", `POST /cities`, `GET /cities`, `routes.submit must be a write route`},
 		{"missing run ID", `/{runId}`, `/{id}`, `routes.status must be a GET route containing {runId}`},

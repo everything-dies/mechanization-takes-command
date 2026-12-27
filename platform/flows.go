@@ -48,6 +48,8 @@ type Flows interface {
 	LockByDelivery(ctx context.Context, tx Tx, feature, deliveryID string) (FlowRun, error)
 	Save(ctx context.Context, tx Tx, run FlowRun) error
 	FindTenant(ctx context.Context, tx Tx, feature, region, id string) (string, error)
+	// LockGuardRow locks and versions the protected row without changing its values.
+	LockGuardRow(ctx context.Context, tx Tx, rowTable, rowID string) error
 	InsertGuard(ctx context.Context, tx Tx, guard FlowGuard) error
 	GuardRun(ctx context.Context, tx Tx, rowTable, rowID string) (string, error)
 	// RemoveGuard removes the guard of a run. A run without a guard gives zero and no error.

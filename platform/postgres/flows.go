@@ -114,6 +114,19 @@ func (Flows) FindTenant(ctx context.Context, tx platform.Tx, feature, region, id
 	return tenant, mapError(err)
 }
 
+func (Flows) LockGuardRow(ctx context.Context, tx platform.Tx, rowTable, rowID string) error {
+	backend, err := flowTransaction(tx)
+	if err != nil {
+		return err
+	}
+	table := pgx.Identifier{"public", rowTable}.Sanitize()
+	tag, err := backend.native.Exec(ctx, "UPDATE "+table+" SET id = id WHERE tenant = $1 AND id = $2", backend.tenant, rowID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return platform.ErrNotFound
+	}
+	return mapError(err)
+}
+
 func (Flows) InsertGuard(ctx context.Context, tx platform.Tx, guard platform.FlowGuard) error {
 	backend, err := flowTransaction(tx)
 	if err != nil {

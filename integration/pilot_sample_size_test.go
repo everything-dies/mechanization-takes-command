@@ -23,7 +23,7 @@ import (
 const sampleSizeSubmit = "/cities/lisbon/price-pilots/central/sample-size"
 
 func TestPilotSampleSizeSubmissionAndStatus(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, false)
 	service := check.Start(test, deps, pilot.NewService)
 	const body = `{"minimumEffect":0.05}`
@@ -117,7 +117,7 @@ func TestPilotSampleSizeSubmissionAndStatus(test *testing.T) {
 }
 
 func TestFlowBeginRollback(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, false)
 	endpoint := sampleSizeFlow()
 	endpoint.Begin = func(_ context.Context, env factory.Env, _ string, input pilot.Input) (pilot.State, error) {
@@ -132,19 +132,20 @@ func TestFlowBeginRollback(test *testing.T) {
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "pilot is closed") {
 		test.Fatalf("Begin failure = %d: %s, want 409 pilot is closed", response.Code, response.Body)
 	}
-	var runs, tenants, requests, drafts int
+	var runs, tenants, requests, drafts, guards int
 	err := storetest.Admin(test, pool).QueryRow(test.Context(), `SELECT
 		(SELECT count(*) FROM public.flow_runs),
 		(SELECT count(*) FROM public.flow_run_tenants),
 		(SELECT count(*) FROM public.documents WHERE name = $1),
-		(SELECT count(*) FROM public.documents WHERE name = 'pilot-drafts')`, documents.Idempotency).Scan(&runs, &tenants, &requests, &drafts)
-	if err != nil || runs != 0 || tenants != 0 || requests != 0 || drafts != 0 {
-		test.Fatalf("after failed Begin, runs = %d, city links = %d, idempotency records = %d, drafts = %d, error = %v; want all zero", runs, tenants, requests, drafts, err)
+		(SELECT count(*) FROM public.documents WHERE name = 'pilot-drafts'),
+		(SELECT count(*) FROM public.flow_guards)`, documents.Idempotency).Scan(&runs, &tenants, &requests, &drafts, &guards)
+	if err != nil || runs != 0 || tenants != 0 || requests != 0 || drafts != 0 || guards != 0 {
+		test.Fatalf("after failed Begin, runs = %d, city links = %d, idempotency records = %d, drafts = %d, guards = %d, error = %v, want all zero", runs, tenants, requests, drafts, guards, err)
 	}
 }
 
 func TestFlowSubmissionSettings(test *testing.T) {
-	deps := sampleSizeDependencies(storetest.New(test), false)
+	deps := sampleSizeDependencies(sampleSizePool(test), false)
 	deps.Credentials = platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"})
 	deps.Services = map[string]string{"experimentation": "https://experimentation.parking.example"}
 	endpoint := sampleSizeFlow()
@@ -158,16 +159,16 @@ func TestFlowSubmissionSettings(test *testing.T) {
 	}
 	service := startSampleSizeFlow(test, deps, endpoint)
 	for _, request := range []struct {
-		token, key string
-		want       int
+		token, key, path string
+		want             int
 	}{
-		{"observer", "central-observer", http.StatusForbidden},
-		{"other-city", "central-other", http.StatusForbidden},
-		{"officer", "central-first", http.StatusAccepted},
-		{"officer", "central-second", http.StatusTooManyRequests},
-		{"colleague", "central-third", http.StatusAccepted},
+		{"observer", "central-observer", sampleSizeSubmit, http.StatusForbidden},
+		{"other-city", "central-other", sampleSizeSubmit, http.StatusForbidden},
+		{"officer", "central-first", sampleSizeSubmit, http.StatusAccepted},
+		{"officer", "central-second", sampleSizeSubmit, http.StatusTooManyRequests},
+		{"colleague", "central-third", "/cities/lisbon/price-pilots/riverside/sample-size", http.StatusAccepted},
 	} {
-		answer := check.Request(test.Context(), service, http.MethodPost, sampleSizeSubmit, request.token, `{"minimumEffect":0.05}`,
+		answer := check.Request(test.Context(), service, http.MethodPost, request.path, request.token, `{"minimumEffect":0.05}`,
 			[2]string{"Idempotency-Key", request.key})
 		if answer.Code != request.want {
 			test.Errorf("submission %s of %s = %d, want %d: %s", request.key, request.token, answer.Code, request.want, answer.Body)
@@ -180,6 +181,7 @@ func sampleSizeFlow() factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Resul
 		Name: "pilot-sample-size", Route: "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
 		StatusRoute: "GET /cities/{city}/pilot-sample-size-runs/{runId}", Mode: "poll",
 		Tenant: factory.TenantSource{From: "path", Param: "city"}, Permission: "write",
+		GuardRow: "price_pilots", GuardParam: "pilotId",
 		MaxAge: time.Hour, Retain: time.Hour, StateVersion: 1, Attempts: 1, Timeout: time.Minute, Workers: 1,
 		Validate: pilot.Validate, Authorize: pilot.Authorize, Same: pilot.Same, Dispatch: pilot.Dispatch, Poll: pilot.Poll,
 		Bind: func(input *pilot.Input, request *http.Request) error {

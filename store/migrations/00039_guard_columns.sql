@@ -48,7 +48,8 @@ BEGIN
             RAISE EXCEPTION 'guard_columns: unknown column % on %', column_name, target;
         END IF;
     END LOOP;
-    EXECUTE format('CREATE TRIGGER guard_columns BEFORE UPDATE OR DELETE ON %s
+    -- A later call for the same table replaces its list of columns.
+    EXECUTE format('CREATE OR REPLACE TRIGGER guard_columns BEFORE UPDATE OR DELETE ON %s
                     FOR EACH ROW EXECUTE FUNCTION public.enforce_guarded_columns(%s)',
                    target, (SELECT string_agg(quote_literal(name), ', ') FROM unnest(columns) AS name));
 END;

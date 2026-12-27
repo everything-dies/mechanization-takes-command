@@ -28,8 +28,6 @@ func guardedPilots(test *testing.T) (*pgxpool.Pool, platform.Dependencies) {
 			('lisbon', 'riverside', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled'),
 			('lisbon', 'central', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled'),
 			('porto', 'central', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled')`,
-		`SET LOCAL ROLE service_contracts_owner`,
-		`SELECT public.guard_columns('public.price_pilots', ARRAY['starts_at', 'ends_at'])`,
 	)
 	deps := check.Dependencies(pool)
 	flows := postgres.Flows{}
@@ -76,6 +74,25 @@ func TestGuardColumnsRejectsInvalidColumns(test *testing.T) {
 	_, err := admin.Exec(test.Context(), "SELECT public.guard_columns('public.tenants', ARRAY['name'])")
 	if err == nil || !strings.Contains(err.Error(), "unknown column tenant on tenants") {
 		test.Errorf("guard_columns on a table without a tenant = %v, want unknown column tenant", err)
+	}
+}
+
+func TestGuardColumnsReplacesItsList(test *testing.T) {
+	pool, deps := guardedPilots(test)
+	ctx := test.Context()
+	if _, err := storetest.Admin(test, pool).Exec(ctx, "SELECT public.guard_columns('public.price_pilots', ARRAY['status'])"); err != nil {
+		test.Fatal(err)
+	}
+	for statement, want := range map[string]error{
+		`UPDATE public.price_pilots SET ends_at = ends_at + interval '1 hour' WHERE id = 'central'`: nil,
+		`UPDATE public.price_pilots SET status = 'active' WHERE id = 'central'`:                     platform.ErrGuarded,
+	} {
+		err := deps.Store.Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
+			return relational.Open(tx, relational.Key()).Exec(ctx, statement)
+		})
+		if !errors.Is(err, want) {
+			test.Errorf("%s = %v, want %v", statement, err, want)
+		}
 	}
 }
 

@@ -99,6 +99,51 @@ func expect(test *testing.T, err error, wants ...string) {
 	}
 }
 
+func TestFlowGuardDeclaration(test *testing.T) {
+	const declaration = `"guard":{"row":"price-pilots","param":"pilotId","columns":["starts_at","ends_at"]}`
+	const registered = `{"price_pilots":["starts_at","ends_at"]}`
+	for _, kind := range []string{"http", "saga", "consumer", "projection", "schedule"} {
+		test.Run(kind, func(test *testing.T) {
+			root := test.TempDir()
+			writeFeature(test, root, "sample-size", `{"kind":"`+kind+`",`+declaration+`}`, "")
+			expect(test, run(test, root), `field "guard" does not apply to kind "`+kind+`"`)
+		})
+	}
+	for _, fixture := range []struct{ name, from, to, guards, want string }{
+		{"empty row", "price-pilots", "", registered, "guard.row is required"},
+		{"unknown table", "price-pilots", "pilot-reviews", registered, `guard.row "pilot_reviews" does not name a table`},
+		{"document table", "price-pilots", "documents", registered, `guard.row "documents" does not name a table`},
+		{"shared table", "price-pilots", "service-settings", registered, `guard.row "service_settings" must be a city table`},
+		{"missing path parameter", `"param":"pilotId"`, `"param":"runId"`, registered, `guard.param "runId" must appear in routes.submit`},
+		{"empty columns", `["starts_at","ends_at"]`, "[]", registered, "guard.columns must list at least one column"},
+		{"duplicate column", "ends_at", "starts_at", registered, `guard.columns lists "starts_at" twice`},
+		{"unknown column", "ends_at", "sample_size", registered, `guard.columns names unknown column "sample_size" on "price_pilots"`},
+		{"unguarded table", "", "", "{}", `SELECT public.guard_columns('public.price_pilots', ARRAY['starts_at', 'ends_at']);`},
+		{"partially guarded", `["starts_at","ends_at"]`, `["ends_at"]`, `{"price_pilots":["starts_at"]}`, `ends_at of "price_pilots" missing from the guard catalogue. Register the columns in a migration with SELECT public.guard_columns('public.price_pilots', ARRAY['starts_at', 'ends_at']);`},
+		{"registered guard", "", "", registered, ""},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			for _, name := range []string{"zz_tables.go", "zz_catalog.json"} {
+				copyFixture(test, filepath.Join("..", "..", "store", "tables", name), filepath.Join(root, "store", "tables", name))
+			}
+			if err := os.WriteFile(filepath.Join(root, "store", "tables", "zz_guards.json"), []byte(fixture.guards), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			spec := strings.Replace(flowDeclaration, `"audit":false`, `"audit":false,`+strings.Replace(declaration, fixture.from, fixture.to, 1), 1)
+			writeFeature(test, root, "sample-size", spec, "")
+			err := run(test, root)
+			if fixture.want != "" {
+				expect(test, err, fixture.want)
+			} else if err != nil {
+				test.Fatalf("registered guard returned %v, want successful generation", err)
+			} else if code := string(readFixture(test, filepath.Join(root, "features", "sample-size", "zz_generated.go"))); !strings.Contains(strings.Join(strings.Fields(code), " "), `GuardRow: "price_pilots", GuardParam: "pilotId",`) {
+				test.Errorf("generated flow = %s, want the guard of the pilot", code)
+			}
+		})
+	}
+}
+
 const head = "package pay\n\nimport (\n\t\"context\"\n\n\t\"github.com/fernandocamargo/contracts-experiment/service-contracts/factory\"\n\t\"github.com/fernandocamargo/contracts-experiment/service-contracts/platform\"\n)\n\n"
 
 const good = head + `type Input struct {

@@ -7,6 +7,7 @@
   "completion": {"mode": "poll"},
   "tenant": {"from": "path", "param": "city"},
   "permission": "write",
+  "guard": {"row": "price-pilots", "param": "pilotId", "columns": ["starts_at", "ends_at"]},
   "maxAge": "24h",
   "dispatch": {"attempts": 3, "timeout": "30s", "workers": 2},
   "retain": "720h",

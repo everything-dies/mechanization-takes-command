@@ -41,6 +41,15 @@ type SweepSource struct {
 	Row string `json:"row"`
 }
 
+// Guard names the city row and columns protected while a flow is open.
+type Guard struct {
+	Row     string   `json:"row"`
+	Param   string   `json:"param"`
+	Columns []string `json:"columns"`
+}
+
+func (guard Guard) name() string { return strings.ReplaceAll(guard.Row, "-", "_") }
+
 // Replay selects the destination and batch limit for a resend.
 type Replay struct {
 	Sink     string `json:"sink"`
@@ -159,7 +168,7 @@ var flowStateContracts = []string{
 	"<flow>.poll", "<flow>.sweep", "Jobs.RetainDiscarded",
 }
 
-var flowGuardContracts = []string{"platform.ErrGuarded", "public.guard_columns", "public.enforce_guarded_columns", "store/tables/zz_guards.json"}
+var flowGuardContracts = []string{"platform.ErrGuarded", "Flows.LockGuardRow", "public.guard_columns", "public.enforce_guarded_columns", "store/tables/zz_guards.json"}
 
 var scheduleOutcomeContracts = []string{
 	"schedule_ticks_total", "ScheduleTicks.Ran", "ScheduleTicks.Idle", "ScheduleTicks.Skipped", "ScheduleTicks.Failed",
@@ -421,5 +430,5 @@ var fieldsByKind = map[string][]string{
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
-	"flow":       {"kind", "routes", "completion", "maxAge", "dispatch", "retain", "stateVersion", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
+	"flow":       {"kind", "routes", "completion", "maxAge", "dispatch", "retain", "stateVersion", "guard", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
 }

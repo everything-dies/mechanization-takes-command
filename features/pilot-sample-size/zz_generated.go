@@ -13,11 +13,12 @@ import (
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{
-		Name:         "pilot-sample-size",
-		Route:        "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
-		Roles:        nil,
-		Tenant:       factory.TenantSource{From: "path", Param: "city"},
-		Permission:   "write",
+		Name:       "pilot-sample-size",
+		Route:      "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
+		Roles:      nil,
+		Tenant:     factory.TenantSource{From: "path", Param: "city"},
+		Permission: "write",
+		GuardRow:   "price_pilots", GuardParam: "pilotId",
 		StatusRoute:  "GET /cities/{city}/pilot-sample-size-runs/{runId}",
 		Mode:         "poll",
 		MaxAge:       86400 * time.Second,

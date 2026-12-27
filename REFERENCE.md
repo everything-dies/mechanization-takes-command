@@ -1136,6 +1136,10 @@ value gets 422 and a missing key gets 400.
 | `dispatch.workers` | The worker count, at least 1. |
 | `retain` | Positive duration measured from the end of the run. |
 | `stateVersion` | The saved state version, at least 1. |
+| `guard` | Optional protection for one row while the run is open. |
+| `guard.row` | A city table in `store/tables`. Use hyphens in the declaration, as in `price-pilots`. |
+| `guard.param` | The path parameter in `routes.submit` containing the row ID. |
+| `guard.columns` | A nonempty list of distinct columns registered for the table in `store/tables/zz_guards.json`. |
 
 Flows also accept `roles`, `allowance`, `calls`, `auth`, `tenant`, `permission`, `shared`,
 `environments`, `regionSwitch`, `flags`, `publish` and `audit`. The `permission` must be
@@ -1161,6 +1165,13 @@ catalogue. Submission commits the run and its tracked job together. The queue is
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
 outside work. Starting an active flow requires `Dependencies.Flows` and `platform.TrackedJobs`.
 
+A flow with a `guard` protects one row while its run is open. The submission first updates the
+row without a change of its values, so `Begin` reads the current row. A missing row gives 404.
+A second run for the same row gets 409. PostgreSQL refuses to delete the row and to change its
+key or its guarded columns, on each write path. One open run also refuses the full bulk
+replacement of the table for its city, and all old rows stay. Each terminal state removes the
+protection.
+
 | Runtime contract | Behavior |
 |---|---|
 | `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
@@ -1173,13 +1184,14 @@ outside work. Starting an active flow requires `Dependencies.Flows` and `platfor
 | `Flows.LockByDelivery` | Loads and locks a feature's run by its nonempty delivery ID in the current city. |
 | `Flows.Save` | Saves mutable run data and increments its row version. |
 | `Flows.FindTenant` | Resolves a run's city by feature, region and run ID. A regional read can resolve any city. |
+| `Flows.LockGuardRow` | Locks the protected row in the current city by writing a new PostgreSQL row version with the same values. |
 | `Flows.InsertGuard` | Claims a row for a run. A second claim returns `platform.ErrConflict`. |
 | `Flows.GuardRun` | Finds the run holding a row in the current city. |
 | `Flows.RemoveGuard` | Removes the guard of a run by run ID and returns the number of rows removed. A run without a guard gives zero. |
 | `Flows.ListOpen` | Pages through `pending`, `running` and `ready` runs in state, expiry and ID order. |
 | `Flows.ListExpired` | Pages through open runs whose expiry is at or before the cutoff, in the same order. |
 | `Flows.PruneEnded` | Deletes the runs that ended at or before the cutoff in one city transaction, with their city mappings and stored 202 answers. It keeps the runs of a higher state version. |
-| `public.guard_columns` | A table migration calls `SELECT public.guard_columns('public.<table>', ARRAY['<column>']);` to attach the `guard_columns` trigger. |
+| `public.guard_columns` | A table migration calls `SELECT public.guard_columns('public.<table>', ARRAY['<column>']);` to attach the `guard_columns` trigger. A later call for the same table replaces its list of columns. |
 | `public.enforce_guarded_columns` | Runs with the writer's privileges. Raises SQLSTATE `SC409` when a guarded row is deleted or its tenant, ID or a named column changes. |
 | `store/tables/zz_guards.json` | Maps SQL table names to the column names named in their migrations. |
 

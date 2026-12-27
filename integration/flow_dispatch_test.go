@@ -29,6 +29,13 @@ import (
 
 const sampleSizeQueue = "pilot-sample-size"
 
+func sampleSizePool(test *testing.T, setup ...string) *pgxpool.Pool {
+	test.Helper()
+	return storetest.New(test, append(setup, `INSERT INTO public.price_pilots (tenant, id, starts_at, ends_at, status) VALUES
+		('lisbon', 'central', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled'),
+		('lisbon', 'riverside', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled')`)...)
+}
+
 type quickDispatchRetry struct{}
 
 func (quickDispatchRetry) NextRetry(*rivertype.JobRow) time.Time {
@@ -149,7 +156,7 @@ func TestPilotSampleSizeRiverDispatch(test *testing.T) {
 		{"refused", "cancelled", "refused", http.StatusBadRequest, 1, 1},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
-			pool := storetest.New(test)
+			pool := sampleSizePool(test)
 			deps := sampleSizeDependencies(pool, true)
 			var calls atomic.Int32
 			keys := make(chan string, 3)
@@ -186,6 +193,7 @@ func TestPilotSampleSizeRiverDispatch(test *testing.T) {
 				status.Error.Code != fixture.code || strings.Contains(response.Body.String(), "private experiment diagnostic") {
 				test.Fatalf("status = %d %s, want failed with safe code %q", response.Code, response.Body, fixture.code)
 			}
+			assertSampleSizeGuardReleased(test, deps)
 		})
 	}
 }
@@ -214,18 +222,17 @@ func TestFlowDispatchGates(test *testing.T) {
 		{"completed", "completed", ""}, {"expired", "timed_out", ""}, {"unreadable", "failed", "invalid_state_data"},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
-			pool := storetest.New(test)
+			pool := sampleSizePool(test)
 			deps := sampleSizeDependencies(pool, false)
 			endpoint := sampleSizeFlow()
 			id, _ := submitSampleSize(test, startSampleSizeFlow(test, deps, endpoint))
 			ctx := test.Context()
-			changeSampleSizeRun(test, deps, id, func(tx platform.Tx, run *platform.FlowRun) error {
+			changeSampleSizeRun(test, deps, id, func(_ platform.Tx, run *platform.FlowRun) error {
 				switch fixture.name {
 				case "completed":
 					completeSampleSizeRun(deps, run)
 				case "expired":
 					run.ExpiresAt = deps.Clock.Now()
-					return deps.Flows.InsertGuard(ctx, tx, platform.FlowGuard{Tenant: "lisbon", RowTable: "price_pilots", RowID: "central", RunID: id})
 				case "unreadable":
 					run.StateData = json.RawMessage(`{"minimumEffect":"wrong"}`)
 				}
@@ -257,7 +264,7 @@ func TestFlowDispatchGates(test *testing.T) {
 }
 
 func TestFlowDispatchKeepsConcurrentCompletion(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, true)
 	endpoint := sampleSizeFlow()
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -314,7 +321,7 @@ func requeueDispatch(test *testing.T, pool *pgxpool.Pool, job platform.JobRef, s
 
 // The outside service can accept the request after the attempt ran out of time. The run keeps that answer.
 func TestFlowDispatchSavesAfterItsTimeout(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, true)
 	endpoint := sampleSizeFlow()
 	endpoint.Timeout = 250 * time.Millisecond
@@ -336,7 +343,7 @@ func TestFlowDispatchSavesAfterItsTimeout(test *testing.T) {
 }
 
 func TestFlowDispatchReplacedRefusal(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, true)
 	endpoint := sampleSizeFlow()
 	endpoint.Workers, endpoint.Attempts = 3, 3
@@ -388,7 +395,7 @@ func (trace *replaceBeforeClose) TraceQueryStart(ctx context.Context, _ *pgx.Con
 func (*replaceBeforeClose) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 func TestFlowDispatchReplacedWhileItSaves(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	config := pool.Config()
 	config.ConnConfig.Tracer = &replaceBeforeClose{replace: func() {
 		if _, err := pool.Exec(test.Context(), "UPDATE public.river_job SET attempt = attempt + 1 WHERE state = 'running'"); err != nil {
@@ -418,7 +425,7 @@ func TestFlowDispatchReplacedWhileItSaves(test *testing.T) {
 }
 
 func TestFlowDispatchDefersNewerState(test *testing.T) {
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, false)
 	endpoint := sampleSizeFlow()
 	endpoint.StateVersion = 2
@@ -471,7 +478,7 @@ func TestFlowDispatchSurvivesCrash(test *testing.T) {
 		<-test.Context().Done()
 		return
 	}
-	pool := storetest.New(test)
+	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, false)
 	id, _ := submitSampleSize(test, check.Start(test, deps, pilot.NewService))
 	job := sampleSizeRun(test, deps, id).Job

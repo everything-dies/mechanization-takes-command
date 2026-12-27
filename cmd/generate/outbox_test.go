@@ -8,8 +8,8 @@ import (
 )
 
 func TestOutboxDeclarations(test *testing.T) {
-	const push = `"tariffs":{"type":"push","handle":"tariffChanges","attempts":3,"workers":1,"timeout":"5s","failures":5,"cooldown":"30s"}`
-	const broker = `"rebalance":{"type":"broker","handle":"rebalance","attempts":4,"workers":2,"timeout":"5s","failures":5,"cooldown":"30s"}`
+	const push = `"tariffs":{"type":"push","handle":"tariffChanges","attempts":3,"workers":1,"timeout":"250ms","failures":2,"cooldown":"12s"}`
+	const broker = `"rebalance":{"type":"broker","handle":"rebalance","attempts":4,"workers":2,"timeout":"3s","failures":4,"cooldown":"75s"}`
 	const catalog = "{" + push + "," + broker + "}"
 	const valid = `"tariff.changed":["tariffs","rebalance"]`
 	for _, entry := range []struct {
@@ -61,6 +61,15 @@ func TestOutboxDeclarations(test *testing.T) {
 			}
 			if !strings.Contains(string(source), `service.OutboxRoutes["tariff.changed"] = []string{"tariffs", "rebalance"}`) {
 				test.Errorf("generated service lacks the tariff destinations:\n%s", source)
+			}
+			for _, want := range []string{
+				`func OutboxPolicies() map[string]factory.SinkPolicy`,
+				`"tariffs": {Type: "push", Handle: "tariffChanges", Timeout: 250000000, Failures: 2, Cooldown: 12000000000}`,
+				`"rebalance": {Type: "broker", Handle: "rebalance", Timeout: 3000000000, Failures: 4, Cooldown: 75000000000}`,
+			} {
+				if !strings.Contains(strings.Join(strings.Fields(string(source)), " "), want) {
+					test.Errorf("generated service policy lacks %s:\n%s", want, source)
+				}
 			}
 		})
 	}

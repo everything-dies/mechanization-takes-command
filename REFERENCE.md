@@ -206,6 +206,58 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 ---
 
+### 1.6 Running the host
+
+The host uses an already migrated PostgreSQL database and an application login that obeys row-level security. Run `go run ./cmd/host` with the deployment settings below. Readiness is available while the service starts. A listener configured with port `0` prints `listening <address:port>` to standard output. SIGTERM and SIGINT withdraw readiness and stop the service with the configured deadline.
+
+| Contract | Behavior |
+|---|---|
+| `SinkPolicy` | Carries the sink's type, handle, timeout, failure threshold and cooldown. HTTP sinks use the policy from their service folder. |
+| `OutboxPolicies` | Returns a fresh map of declared sink policies, keyed by sink name, before the service is built. |
+| `ConfiguredServices` | Builds the typed HTTP handles for configured service URLs. A configured authenticated service requires client credentials. |
+| `host.Main` | Accepts the service constructor, sink policy function and handle constructor. Loads the environment and handles process signals. |
+| `host.Run` | Runs the service with explicit settings until cancellation or a component error. |
+| `host.Settings` | Holds the deployment settings and adapter configuration for one instance. |
+| `host.FromEnv` | Loads settings from the environment and checks required values. |
+| `host.JWTSettings` | Holds the JWKS endpoint, expected issuer and audience. |
+| `SlogLogger` | Writes platform events with `log/slog` and their trace ID. |
+| `WallClock` | Provides wall time and cancellable waits. |
+| `FeatureSwitches` | Enables the feature names mapped to `true`. |
+| `PartnerDirectory` | Resolves inbound partner credentials and sends webhooks to configured active partners. |
+| `ParsePartners` | Loads a partner directory from a JSON object keyed by partner ID. |
+| `GET /readyz` | Returns 503 until the service starts and during shutdown. Returns 200 while serving. |
+
+| Environment variable | Value |
+|---|---|
+| `SC_HOST_NAME` | Required. Unique process name used as River's client ID. |
+| `SC_LISTEN_ADDR` | Required. HTTP listen address, for example `127.0.0.1:8080` or `:0`. |
+| `SC_DATABASE_URL` | Required. PostgreSQL application DSN using a direct or session-mode connection. |
+| `SC_REGION` | Required. Deployment region. |
+| `SC_ENVIRONMENT` | Required. One of `local`, `test`, `staging` or `prod`. |
+| `SC_FEATURES` | JSON object mapping feature names to booleans. Missing entries are disabled for region-switched features. |
+| `SC_SERVICES` | JSON object mapping service folder names to URLs. Each declared HTTP sink needs its handle configured. |
+| `SC_CLIENT_ID` | OAuth client ID, required with the client secret and token URL for authenticated service handles. |
+| `SC_CLIENT_SECRET` | OAuth client secret. |
+| `SC_TOKEN_URL` | OAuth client credentials token endpoint. |
+| `SC_CLIENT_SCOPES` | Optional comma-separated OAuth scopes. |
+| `SC_JWKS_URL` | Required. JWKS URL for bearer authentication. |
+| `SC_JWT_ISSUER` | Required. Bearer JWT issuer. |
+| `SC_JWT_AUDIENCE` | Required. Bearer JWT audience. |
+| `SC_PUSH_JWKS_URL` | JWKS URL for CloudEvents push. Set all four push settings together. |
+| `SC_PUSH_ISSUER` | CloudEvents push JWT issuer. |
+| `SC_PUSH_AUDIENCE` | CloudEvents push JWT audience. |
+| `SC_PUSH_ORIGINS` | Comma-separated CloudEvents webhook origins. |
+| `SC_BUCKETS` | JSON object mapping bucket names to `{"url":"file:///path","scope":"region"}` or tenant-scoped buckets. Enabled flags require the regional `flags` bucket with `dataset.json`. |
+| `SC_PUBSUB_PROJECT` | Pub/Sub project, required with the dead-letter topic when using Pub/Sub. The SDK also uses `PUBSUB_EMULATOR_HOST` when set. |
+| `SC_DEAD_LETTER_TOPIC` | Pub/Sub topic for rejected messages. |
+| `SC_KAFKA_BROKERS` | Comma-separated Kafka broker addresses, required for broker sinks. |
+| `SC_TOPICS` | Optional JSON object mapping logical sink handles to physical topics. An unlisted handle is the topic name. |
+| `SC_PARTNERS` | JSON object keyed by partner ID, with each entry containing `tenant`, `active`, `grants`, `secrets` and optional `webhookURL`. Required for enabled partner authentication. |
+| `SC_CRON` | JSON object mapping schedule names to cron expressions or `-` to disable a schedule. |
+| `SC_INTERVALS` | JSON object mapping interval names to positive Go durations. Outbox upkeep requires `retainSent`, `alertAfter` and `alertEvery`. |
+| `SC_JOB_TIMEOUT` | Required positive Go duration for the River job timeout. |
+| `SC_SHUTDOWN_TIMEOUT` | Required positive Go duration allowed for shutdown. |
+
 ## Part 2. HTTP features
 
 ### 2.1 `feature.json`

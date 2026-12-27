@@ -22,6 +22,9 @@ type sinkDefinition struct {
 	Timeout  json.RawMessage `json:"timeout"`
 	Failures json.RawMessage `json:"failures"`
 	Cooldown json.RawMessage `json:"cooldown"`
+	timeout  time.Duration
+	failures int
+	cooldown time.Duration
 }
 
 type sinkCatalog map[string]sinkDefinition
@@ -95,23 +98,40 @@ func readSinkCatalog(root string) (sinkCatalog, error) {
 				return nil, fmt.Errorf("%s: http sink %q cannot set timeout, failures or cooldown", path, name)
 			}
 		} else {
-			var failures int
-			if !positiveSinkDuration(sink.Timeout) || !positiveSinkDuration(sink.Cooldown) ||
-				json.Unmarshal(sink.Failures, &failures) != nil || failures <= 0 {
+			sink.timeout, sink.cooldown = sinkDuration(sink.Timeout), sinkDuration(sink.Cooldown)
+			if sink.timeout <= 0 || sink.cooldown <= 0 ||
+				json.Unmarshal(sink.Failures, &sink.failures) != nil || sink.failures <= 0 {
 				return nil, fmt.Errorf("%s: sink %q requires positive timeout, failures and cooldown", path, name)
 			}
+			catalog[name] = sink
 		}
 	}
 	return catalog, nil
 }
 
-func positiveSinkDuration(raw json.RawMessage) bool {
+func sinkDuration(raw json.RawMessage) time.Duration {
 	var value string
 	if json.Unmarshal(raw, &value) != nil {
-		return false
+		return 0
 	}
 	duration, err := time.ParseDuration(value)
-	return err == nil && duration > 0
+	if err != nil {
+		return 0
+	}
+	return duration
+}
+
+func (catalog sinkCatalog) policyWiring() string {
+	code := []byte("\n// OutboxPolicies returns the transport policies for the declared sinks.\nfunc OutboxPolicies() map[string]factory.SinkPolicy {\nreturn map[string]factory.SinkPolicy{\n")
+	for _, name := range slices.Sorted(maps.Keys(catalog)) {
+		sink := catalog[name]
+		code = fmt.Appendf(code, "%q: {Type: %q, Handle: %q", name, sink.Type, sink.Handle)
+		if sink.Type != "http" {
+			code = fmt.Appendf(code, ", Timeout: %d, Failures: %d, Cooldown: %d", sink.timeout, sink.failures, sink.cooldown)
+		}
+		code = append(code, "},\n"...)
+	}
+	return string(code) + "}\n}\n"
 }
 
 func (sink sinkDefinition) checkHandle(root string, serviceHandles []string) error {

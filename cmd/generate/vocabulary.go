@@ -129,6 +129,16 @@ const outboxWorkersField = "OutboxWorkers"
 
 var sinkPolicyFields = []string{"sinks.timeout", "sinks.failures", "sinks.cooldown"}
 
+var hostContracts = []string{
+	"SinkPolicy", "OutboxPolicies", "ConfiguredServices", "host.Main", "host.Run", "host.Settings", "host.FromEnv",
+	"SlogLogger", "WallClock", "FeatureSwitches", "PartnerDirectory", "ParsePartners", "host.JWTSettings", "GET /readyz",
+	"SC_HOST_NAME", "SC_LISTEN_ADDR", "SC_DATABASE_URL", "SC_REGION", "SC_ENVIRONMENT", "SC_FEATURES", "SC_SERVICES",
+	"SC_CLIENT_ID", "SC_CLIENT_SECRET", "SC_TOKEN_URL", "SC_CLIENT_SCOPES", "SC_JWKS_URL", "SC_JWT_ISSUER", "SC_JWT_AUDIENCE",
+	"SC_PUSH_JWKS_URL", "SC_PUSH_ISSUER", "SC_PUSH_AUDIENCE", "SC_PUSH_ORIGINS", "SC_BUCKETS", "SC_PUBSUB_PROJECT",
+	"SC_DEAD_LETTER_TOPIC", "SC_KAFKA_BROKERS", "SC_TOPICS", "SC_PARTNERS", "SC_CRON", "SC_INTERVALS",
+	"SC_JOB_TIMEOUT", "SC_SHUTDOWN_TIMEOUT",
+}
+
 var relayContracts = []string{
 	"RelayJobs", "RelayTx", "outbox_deliveries.error_code", "outbox_deliveries.attempts", "outbox_deliveries.updated_at", "Deliveries.Status",
 }

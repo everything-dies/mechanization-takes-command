@@ -92,3 +92,13 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		},
 	)
 }
+
+// OutboxPolicies returns the transport policies for the declared sinks.
+func OutboxPolicies() map[string]factory.SinkPolicy {
+	return map[string]factory.SinkPolicy{
+		"audit":          {Type: "http", Handle: "parking-audit"},
+		"loyalty-rules":  {Type: "http", Handle: "loyalty-rules"},
+		"tariff-changes": {Type: "push", Handle: "tariffChanges", Timeout: 5000000000, Failures: 5, Cooldown: 30000000000},
+		"zone-rebalance": {Type: "broker", Handle: "rebalance", Timeout: 5000000000, Failures: 5, Cooldown: 30000000000},
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
 	loyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/services/loyalty-rules/client"
@@ -98,27 +99,35 @@ func (services Services) HTTPSink(name string) (platform.Sink, bool) {
 	return nil, false
 }
 
-func configuredServices(deps platform.Dependencies) (Services, error) {
+// ConfiguredServices builds the outside-service handles from deployment endpoints.
+func ConfiguredServices(deps platform.Dependencies) (Services, error) {
 	var services Services
 	if endpoint := deps.Deployment.Services["driver-schema"]; endpoint != "" {
 		var err error
 		services.DriverSchema, err = NewDriverSchema(endpoint)
 		if err != nil {
-			return Services{}, err
+			return Services{}, fmt.Errorf("configure driver-schema: %w", err)
 		}
 	}
 	if endpoint := deps.Deployment.Services["loyalty-rules"]; endpoint != "" {
 		var err error
 		services.LoyaltyRules, err = NewLoyaltyRules(endpoint, deps.Credentials)
 		if err != nil {
-			return Services{}, err
+			return Services{}, fmt.Errorf("configure loyalty-rules: %w", err)
+		}
+	}
+	if endpoint := deps.Deployment.Services["optimizer"]; endpoint != "" {
+		var err error
+		services.Optimizer, err = NewOptimizer(endpoint, deps.Credentials)
+		if err != nil {
+			return Services{}, fmt.Errorf("configure optimizer: %w", err)
 		}
 	}
 	if endpoint := deps.Deployment.Services["parking-audit"]; endpoint != "" {
 		var err error
 		services.ParkingAudit, err = NewParkingAudit(endpoint, deps.Credentials)
 		if err != nil {
-			return Services{}, err
+			return Services{}, fmt.Errorf("configure parking-audit: %w", err)
 		}
 	}
 	return services, nil

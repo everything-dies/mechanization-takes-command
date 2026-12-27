@@ -9,12 +9,22 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/flagsgoff"
 	"github.com/open-feature/go-sdk/openfeature"
 	"go.opentelemetry.io/otel/metric"
 )
+
+// SinkPolicy describes a declared outbox transport.
+type SinkPolicy struct {
+	Type     string
+	Handle   string
+	Timeout  time.Duration
+	Failures int
+	Cooldown time.Duration
+}
 
 // Service exposes the HTTP handler and pull subscriptions for a host to serve after Start.
 type Service struct {
@@ -55,7 +65,7 @@ type Mount func(runtime *Runtime, service *Service) error
 
 // Build validates feature declarations without doing I/O or publishing routes.
 func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
-	services, err := configuredServices(deps)
+	services, err := ConfiguredServices(deps)
 	if err != nil {
 		return Service{}, err
 	}

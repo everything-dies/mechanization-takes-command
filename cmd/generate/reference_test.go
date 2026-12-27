@@ -223,6 +223,8 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `outbox_deliveries.updated_at` |", "relay contract outbox_deliveries.updated_at"},
 		{"| `Deliveries.Status` |", "relay contract Deliveries.Status"},
 		{"| `Flows.ListExpired` |", "flow store contract Flows.ListExpired"},
+		{"| `OutboxPolicies` |", "host contract OutboxPolicies"},
+		{"| `SC_SHUTDOWN_TIMEOUT` |", "host contract SC_SHUTDOWN_TIMEOUT"},
 		{"| `flow_runs.state_version` |", "flow store contract flow_runs.state_version"},
 		{"| `ErrNewerStateVersion` |", "flow state contract ErrNewerStateVersion"},
 		{"| `Item` |", "type Item"},
@@ -296,6 +298,11 @@ func missingReferenceEntries(reference string) []string {
 	for _, field := range sinkPolicyFields {
 		if !rows[field] {
 			missing = append(missing, "field "+field)
+		}
+	}
+	for _, contract := range hostContracts {
+		if !rows[contract] {
+			missing = append(missing, "host contract "+contract)
 		}
 	}
 	for _, field := range cacheFields {

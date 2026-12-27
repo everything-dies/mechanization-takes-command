@@ -250,6 +250,9 @@ import (
 	if hasOutbox {
 		source.WriteString("\t\"bytes\"\n")
 	}
+	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.protocol == "http" }) {
+		source.WriteString("\t\"fmt\"\n")
+	}
 	for index := range services {
 		service := &services[index]
 		fmt.Fprintf(&source, "\t%s %q\n", service.clientPkg.Name, "github.com/fernandocamargo/contracts-experiment/service-contracts/"+service.clientPath)
@@ -279,17 +282,17 @@ import (
 		}
 	}
 	source.WriteString("}; return nil, false }\n")
-	source.WriteString("\nfunc configuredServices(deps platform.Dependencies) (Services, error) {\n\tvar services Services\n")
+	source.WriteString("\n// ConfiguredServices builds the outside-service handles from deployment endpoints.\nfunc ConfiguredServices(deps platform.Dependencies) (Services, error) {\n\tvar services Services\n")
 	for index := range services {
 		service := &services[index]
-		if service.protocol != "http" || (service.config.Auth.Audience != "" && !service.hasOutboxOperation()) {
+		if service.protocol != "http" {
 			continue
 		}
 		arguments := "endpoint"
 		if service.config.Auth.Audience != "" {
 			arguments += ", deps.Credentials"
 		}
-		fmt.Fprintf(&source, "\tif endpoint := deps.Deployment.Services[%q]; endpoint != \"\" { var err error; services.%s, err = New%s(%s); if err != nil { return Services{}, err } }\n", service.key, service.field, service.name, arguments)
+		fmt.Fprintf(&source, "\tif endpoint := deps.Deployment.Services[%q]; endpoint != \"\" { var err error; services.%s, err = New%s(%s); if err != nil { return Services{}, fmt.Errorf(%q, err) } }\n", service.key, service.field, service.name, arguments, "configure "+service.key+": %w")
 	}
 	source.WriteString("\treturn services, nil\n}\n")
 	source.WriteString("\n// WithTransient returns service handles that use the feature's retry rule.\nfunc (services Services) WithTransient(transient Transient) Services {\n\tservices.transient = transient\n")

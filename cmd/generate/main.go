@@ -1582,5 +1582,5 @@ func writeService(serviceDir string, modulePath string, root string, mounted []m
 	}
 	code := header + "// Package service mounts every feature on one runtime.\npackage service\n\n" + string(imported) + ")\n\n" +
 		"// NewService returns the service with every feature.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\n\treturn factory.Build(deps,\n" + string(list) + "\t)\n}\n"
-	return write(filepath.Join(serviceDir, "zz_generated.go"), code)
+	return write(filepath.Join(serviceDir, "zz_generated.go"), code+catalog.policyWiring())
 }

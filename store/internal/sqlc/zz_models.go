@@ -72,6 +72,46 @@ type FacilityOccupancy struct {
 	Occupied int64     `db:"occupied"`
 }
 
+type FlowGuard struct {
+	Tenant    string             `db:"tenant"`
+	RowTable  string             `db:"row_table"`
+	RowID     string             `db:"row_id"`
+	RunID     string             `db:"run_id"`
+	CreatedAt pgtype.Timestamptz `db:"created_at"`
+}
+
+type FlowRun struct {
+	Tenant         string             `db:"tenant"`
+	ID             string             `db:"id"`
+	Version        int64              `db:"version"`
+	Feature        string             `db:"feature"`
+	Region         string             `db:"region"`
+	RequestKey     string             `db:"request_key"`
+	Principal      string             `db:"principal"`
+	TraceID        string             `db:"trace_id"`
+	JobID          int64              `db:"job_id"`
+	JobQueue       string             `db:"job_queue"`
+	State          string             `db:"state"`
+	StateVersion   int32              `db:"state_version"`
+	StateData      []byte             `db:"state_data"`
+	Result         []byte             `db:"result"`
+	FailureCode    pgtype.Text        `db:"failure_code"`
+	CompletionHash []byte             `db:"completion_hash"`
+	DeliveryID     string             `db:"delivery_id"`
+	AcceptedAt     pgtype.Timestamptz `db:"accepted_at"`
+	StartedAt      pgtype.Timestamptz `db:"started_at"`
+	FinishedAt     pgtype.Timestamptz `db:"finished_at"`
+	ExpiresAt      pgtype.Timestamptz `db:"expires_at"`
+	UpdatedAt      pgtype.Timestamptz `db:"updated_at"`
+}
+
+type FlowRunTenant struct {
+	RunID   string `db:"run_id"`
+	City    string `db:"city"`
+	Feature string `db:"feature"`
+	Region  string `db:"region"`
+}
+
 type FreeHourRule struct {
 	Tenant  string `db:"tenant"`
 	ID      string `db:"id"`

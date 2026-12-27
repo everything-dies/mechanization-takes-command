@@ -25,6 +25,7 @@ type Dependencies struct {
 	Publications  Publications
 	Jobs          Jobs
 	Operations    Operations
+	Flows         Flows
 	Sinks         Sinks
 	Deliveries    Deliveries
 }

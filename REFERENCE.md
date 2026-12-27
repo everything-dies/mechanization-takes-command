@@ -1059,6 +1059,27 @@ When the task needs something that no contract in this reference covers, do thes
 
 A human reads the request, adds the contract to the build and to this reference, and gives the task back to you.
 
+### Flow storage
+
+| Runtime contract | Behavior |
+|---|---|
+| `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
+| `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
+| `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |
+| `flow_runs.state_version` | Records the version of the saved state. Poll and timeout scans skip rows written by a higher version. |
+| `Flows.Insert` | Inserts a run and its city mapping together. |
+| `Flows.Lookup` | Loads a run for a feature in the current city. |
+| `Flows.Lock` | Loads and locks the run by ID in the current city. |
+| `Flows.LockByDelivery` | Loads and locks a feature's run by its nonempty delivery ID in the current city. |
+| `Flows.Save` | Saves mutable run data and increments its row version. |
+| `Flows.FindTenant` | Resolves a run's city by feature, region and run ID. A regional read can resolve any city. |
+| `Flows.InsertGuard` | Claims a row for a run. A second claim returns `platform.ErrConflict`. |
+| `Flows.GuardRun` | Finds the run holding a row in the current city. |
+| `Flows.RemoveGuard` | Removes the guard of a run by run ID and returns the number of rows removed. A run without a guard gives zero. |
+| `Flows.ListOpen` | Pages through `pending`, `running` and `ready` runs in state, expiry and ID order. |
+| `Flows.ListExpired` | Pages through open runs whose expiry is at or before the cutoff, in the same order. |
+| `Flows.PruneEnded` | Deletes finished terminal runs through the cutoff and their city mappings in one city transaction. |
+
 ## Part 7. Schedules (`"kind": "schedule"`)
 
 Schedules declare a recurring city or regional task, or a startup task. A cron and interval value names an entry in deployment configuration. Cron expressions have five fields and use UTC; `-` disables a configured cron. Fixed intervals use one shared UTC bucket across replicas.

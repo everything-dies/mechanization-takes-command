@@ -13,6 +13,7 @@ import (
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
 	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -105,7 +106,7 @@ func TestDeclinedPromotionCompensatesFundingAndCapacity(test *testing.T) {
 			Done   []string `json:"done"`
 			Undone []string `json:"undone"`
 		}
-		_, err := tx.Get("sagas", "activate-promotion/declined", &run)
+		_, err := tx.Get(documents.Sagas, "activate-promotion/declined", &run)
 		if run.Status != "compensated" || !slices.Equal(run.Done, []string{"plan-capacity", "plan-funding"}) ||
 			!slices.Equal(run.Undone, []string{"plan-funding", "plan-capacity"}) {
 			test.Errorf("compensated saga: %+v", run)

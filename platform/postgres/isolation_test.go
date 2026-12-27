@@ -95,6 +95,8 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"price_pilots", "id, starts_at, ends_at, status", "$2, now(), now() + interval '1 hour', 'scheduled'", "id", "version"},
 		{"schedule_state", "id, region, tenant_scope, job_name", "$2, 'west', $1, $2", "id", "version"},
 		{"tracked_operations", "id, feature, region, principal, trace_id, input, job_id, job_queue, state", "$2, 'tracked-test', 'eu-central', 'ana', 'trace', '{}'::jsonb, 1, 'default', 'queued'", "id", "version"},
+		{"flow_runs", "id, feature, region, request_key, principal, trace_id, state, state_version, state_data, expires_at", "$2, 'tariff-review', 'west', $2, 'ana', 'trace', 'pending', 1, '{}', now()", "id", "version"},
+		{"flow_guards", "row_table, row_id, run_id", "'tariffs', $2, $2", "row_table, row_id", "created_at"},
 		{"consumer_stamps", "consumer, key, stamped_at", "'sync-parking-facilities', $2, now()", "consumer, key", "stamped_at"},
 		{"push_attempts", "topic, message_id, failures, updated_at", "'parking.forecasts', $2, 1, now()", "topic, message_id", "failures"},
 	}
@@ -192,7 +194,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 				}
 			}
 			increment := "1"
-			if fixture.counter == "stamped_at" {
+			if fixture.counter == "stamped_at" || fixture.counter == "created_at" {
 				increment = "interval '1 second'"
 			}
 			for _, attempt := range []struct {

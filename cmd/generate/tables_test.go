@@ -55,6 +55,38 @@ func TestGeneratedTablesHideTrackedRuntimeHandles(test *testing.T) {
 	}
 }
 
+func TestTableGeneratorRejectsRuntimeQueries(test *testing.T) {
+	directory := test.TempDir()
+	queries := filepath.Join(directory, "queries")
+	if err := os.Mkdir(queries, 0o700); err != nil {
+		test.Fatal(err)
+	}
+	file := filepath.Join(queries, "parking.sql")
+	for _, fixture := range []struct{ query, table string }{
+		{`WITH runs AS (SELECT id FROM public."flow_runs") SELECT id FROM runs`, "flow_runs"},
+		{`SELECT 1 FROM tariffs JOIN documents ON true`, "documents"},
+		{`DELETE FROM flow_guards`, "flow_guards"},
+		{`INSERT INTO flow_run_tenants VALUES ('run', 'lisbon', 'tariff-review', 'west')`, "flow_run_tenants"},
+		{`UPDATE river_job SET state = 'running'`, "river_job"},
+	} {
+		if err := os.WriteFile(file, []byte(fixture.query), 0o600); err != nil {
+			test.Fatal(err)
+		}
+		expect(test, generateTables(directory), "parking.sql", `table "`+fixture.table+`" is reserved for the runtime`)
+	}
+	if err := os.WriteFile(file, []byte(`SELECT 'flow_runs' AS documents FROM public.tariffs -- flow_guards`), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := checkAuthorQueries(root); err != nil {
+		test.Errorf("parking query with a runtime name in a string, alias and comment: %v", err)
+	}
+}
+
 func TestPartnerSignaturesHaveNoFeatureHandle(test *testing.T) {
 	err := checkTableHandle(filepath.Join("..", ".."), "resource.row", "partner_signatures")
 	expect(test, err, "partner_signatures")
@@ -231,6 +263,14 @@ func TestTableGeneratorRejectsSharedReferencesToTenantTables(test *testing.T) {
 	}
 }
 
+func TestTableGeneratorRejectsFlowTenantForeignKey(test *testing.T) {
+	const migrations = `CREATE TABLE public.flow_runs (tenant text, id text, PRIMARY KEY (tenant, id));
+		CREATE TABLE public.flow_run_tenants (city text, run_id text,
+			FOREIGN KEY (city, run_id) REFERENCES public.flow_runs (tenant, id));`
+	_, err := renderTables([]byte(`{"catalog":{"schemas":[]}}`), []byte("package tables"), migrations, []string{"flow_run_tenants"})
+	expect(test, err, `table flow_run_tenants: shared table cannot reference tenant table "flow_runs"`)
+}
+
 func runSQLC(test *testing.T, configuration string) {
 	test.Helper()
 	command := exec.CommandContext(test.Context(), "go", "tool", "sqlc", "generate")
@@ -276,7 +316,8 @@ func TestTablePackageHidesQuerySurface(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	for _, name := range []string{"DBTX", "New", "Queries", "ZoneBoundaryParams"} {
+	for _, name := range []string{"DBTX", "New", "Queries", "ZoneBoundaryParams",
+		"FlowRuns", "FlowRun", "FlowGuards", "FlowGuard", "FlowRunTenants", "FlowRunTenant"} {
 		if tables.Scope().Lookup(name) != nil {
 			test.Errorf("store/tables exposes %s", name)
 		}

@@ -1,10 +1,32 @@
 package documents
 
-import "testing"
+import (
+	"go/ast"
+	"go/constant"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"strings"
+	"testing"
+)
 
 func TestRuntimeDocumentNamesUseReservedPrefix(test *testing.T) {
-	if len(Schedule) < len(Prefix) || Schedule[:len(Prefix)] != Prefix {
-		test.Errorf("schedule document name %q lacks prefix %q", Schedule, Prefix)
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, "names.go", nil, parser.SkipObjectResolution)
+	if err != nil {
+		test.Fatal(err)
+	}
+	configuration := types.Config{Importer: importer.Default()}
+	packageInfo, err := configuration.Check("documents", files, []*ast.File{file}, nil)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, name := range packageInfo.Scope().Names() {
+		value, ok := packageInfo.Scope().Lookup(name).(*types.Const)
+		if ok && (value.Val().Kind() != constant.String || !strings.HasPrefix(constant.StringVal(value.Val()), Prefix)) {
+			test.Errorf("runtime document constant %s = %s lacks prefix %q", name, value.Val(), Prefix)
+		}
 	}
 	for _, name := range []string{Idempotency, Handled, Sagas, Schedule} {
 		if !Reserved(name) {

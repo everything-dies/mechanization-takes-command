@@ -422,9 +422,9 @@ func TestLibraryFilesUseTheRuntimeClock(test *testing.T) {
 
 func TestReservedDocumentsCannotBeDeclaredAsResourcesOrProjections(test *testing.T) {
 	for _, declaration := range []string{
-		`{"route":"GET /tariffs/{id}","resource":{"table":"idempotency","param":"id"}}`,
-		`{"route":"GET /pilots/{id}","resource":{"view":"handled","param":"id"}}`,
-		`{"kind":"projection","topic":"pilot.history","view":"sagas"}`,
+		`{"route":"GET /tariffs/{id}","resource":{"table":"runtime/idempotency","param":"id"}}`,
+		`{"route":"GET /pilots/{id}","resource":{"view":"runtime/handled","param":"id"}}`,
+		`{"kind":"projection","topic":"pilot.history","view":"runtime/sagas"}`,
 	} {
 		root := test.TempDir()
 		feature(test, root, "pilot-history", declaration, "")

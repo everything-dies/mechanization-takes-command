@@ -5,11 +5,11 @@ import "strings"
 
 const (
 	// Idempotency stores completed HTTP answers.
-	Idempotency = "idempotency"
+	Idempotency = Prefix + "idempotency"
 	// Handled stores processed message identities.
-	Handled = "handled"
+	Handled = Prefix + "handled"
 	// Sagas stores saga progress.
-	Sagas = "sagas"
+	Sagas = Prefix + "sagas"
 	// Schedule stores schedule state.
 	Schedule = Prefix + "schedule"
 	// Prefix reserves document names owned by the runtime.
@@ -18,10 +18,5 @@ const (
 
 // Reserved reports whether a name belongs to the runtime.
 func Reserved(name string) bool {
-	switch name {
-	case Idempotency, Handled, Sagas:
-		return true
-	default:
-		return strings.HasPrefix(name, Prefix)
-	}
+	return strings.HasPrefix(name, Prefix)
 }

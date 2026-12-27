@@ -22,6 +22,8 @@ import (
 	"text/template"
 
 	"github.com/jinzhu/inflection"
+	pgquery "github.com/pganalyze/pg_query_go/v6"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type catalogColumn struct {
@@ -57,12 +59,22 @@ type tableHandle struct {
 
 var tableNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
+var flowTables = []string{"flow_runs", "flow_guards", "flow_run_tenants"}
+
+var runtimeTables = []string{
+	"documents", "outbox_messages", "outbox_deliveries", "replace_guards", "tracked_operations",
+	"tracked_capacity_slots", "consumer_stamps",
+}
+
 func generateTables(directory string) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	if queryError := checkAuthorQueries(root); queryError != nil {
+		return queryError
+	}
 	catalog, err := root.ReadFile("tables/zz_catalog.json")
 	if err != nil {
 		return err
@@ -102,6 +114,53 @@ func generateTables(directory string) error {
 		return err
 	}
 	return root.WriteFile("tables/zz_tables.go", result, 0o600)
+}
+
+func checkAuthorQueries(root *os.Root) error {
+	files, err := fs.Glob(root.FS(), "queries/*.sql")
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		source, err := root.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		tree, err := pgquery.Parse(string(source))
+		if err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		if name := runtimeQueryRelation(tree.ProtoReflect()); name != "" {
+			return fmt.Errorf("%s: table %q is reserved for the runtime", file, name)
+		}
+	}
+	return nil
+}
+
+func runtimeQueryRelation(message protoreflect.Message) string {
+	if relation, ok := message.Interface().(*pgquery.RangeVar); ok {
+		name := relation.Relname
+		if slices.Contains(runtimeTables, name) || slices.Contains(flowTables, name) || strings.HasPrefix(name, "river_") ||
+			slices.Contains([]string{"schedule_state", "partner_signatures", "push_attempts", "goose_db_version"}, name) {
+			return name
+		}
+	}
+	var name string
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		if field.Kind() != protoreflect.MessageKind {
+			return true
+		}
+		if field.IsList() {
+			list := value.List()
+			for index := 0; index < list.Len() && name == ""; index++ {
+				name = runtimeQueryRelation(list.Get(index).Message())
+			}
+		} else {
+			name = runtimeQueryRelation(value.Message())
+		}
+		return name == ""
+	})
+	return name
 }
 
 func readSharedTables(directory string) ([]string, error) {
@@ -153,11 +212,17 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 		"relational": strconv.Quote(serviceContractsModule + "/internal/relational"),
 		"store":      strconv.Quote(serviceContractsModule + "/store"),
 	}
+	var flowModels []string
+	for _, name := range flowTables {
+		_, model := tableNames(name)
+		flowModels = append(flowModels, model)
+	}
 	for _, declaration := range modelFile.Decls {
 		if general, ok := declaration.(*ast.GenDecl); ok && general.Tok == token.TYPE {
 			for _, specification := range general.Specs {
 				model := specification.(*ast.TypeSpec)
-				if model.Name.IsExported() && model.Name.Name != "PushAttempt" && model.Name.Name != "ConsumerStamp" {
+				if model.Name.IsExported() && model.Name.Name != "PushAttempt" && model.Name.Name != "ConsumerStamp" &&
+					!slices.Contains(flowModels, model.Name.Name) {
 					data.Models = append(data.Models, model.Name.Name)
 				}
 			}
@@ -196,7 +261,7 @@ func renderTables(catalog, models []byte, migrations string, shared []string) ([
 				}
 			}
 			// Framework tables are available only through their adapters.
-			if slices.Contains([]string{"documents", "outbox_messages", "outbox_deliveries", "replace_guards", "tracked_operations", "tracked_capacity_slots", "consumer_stamps"}, name) {
+			if slices.Contains(runtimeTables, name) || slices.Contains(flowTables, name) {
 				continue
 			}
 			if err := checkTable(table, schema[name], tenant); err != nil {

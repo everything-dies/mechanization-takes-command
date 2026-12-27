@@ -128,7 +128,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 				if err := handler(test.Context(), platform.Message{ID: "event", Tenant: "acme", Attempt: 1, Body: json.RawMessage("{}")}); !errors.Is(err, firstFailure) {
 					test.Errorf("consumer returned %v, want %v", err, firstFailure)
 				}
-				if count := documentCount(test, store, "acme", "handled"); count != 0 {
+				if count := documentCount(test, store, "acme", handledTable); count != 0 {
 					test.Errorf("consumer stored %d deduplication records", count)
 				}
 			default:
@@ -142,7 +142,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 				}
 			}
 			if scenario.path == "once" {
-				if count := documentCount(test, store, "acme", "idempotency"); count != 0 {
+				if count := documentCount(test, store, "acme", idempotencyTable); count != 0 {
 					test.Errorf("idempotent HTTP stored %d answers", count)
 				}
 			}

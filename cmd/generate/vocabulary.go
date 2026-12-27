@@ -138,6 +138,12 @@ var outboxUpkeepContracts = []string{
 	"outbox_deliveries.created_at", "outbox_deliveries.alerted_at", "outbox.stalled", "outbox_stalled_deliveries_total",
 }
 
+var flowStoreContracts = []string{
+	"FlowRun", "FlowGuard", "Dependencies.Flows", "flow_runs.state_version",
+	"Flows.Insert", "Flows.Lookup", "Flows.Lock", "Flows.LockByDelivery", "Flows.Save", "Flows.FindTenant",
+	"Flows.InsertGuard", "Flows.GuardRun", "Flows.RemoveGuard", "Flows.ListOpen", "Flows.ListExpired", "Flows.PruneEnded",
+}
+
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},
 		doc:  "Transient decides which failures of another service may be retried. Without it, only platform.ErrUnavailable and platform.ErrTimeout are.",

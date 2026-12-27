@@ -102,7 +102,7 @@ func TestAuditCommitsOnceAndRollsBack(test *testing.T) {
 					trace = reply.Header().Get(platform.TraceHeader)
 				}
 			}
-			for _, table := range []string{"draft-tariffs", "idempotency"} {
+			for _, table := range []string{"draft-tariffs", idempotencyTable} {
 				if count := documentCount(test, database, "lisbon", table); count != scenario.wantCommitted {
 					test.Errorf("%s count = %d, want %d", table, count, scenario.wantCommitted)
 				}

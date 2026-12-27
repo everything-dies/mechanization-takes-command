@@ -28,6 +28,7 @@ type ScheduleTask struct {
 	refresh                                    func(context.Context, context.Context, Services, Tick, platform.Lease) (bool, error)
 	age                                        time.Duration
 	latest, next                               func(time.Time) (time.Time, error)
+	flow                                       string
 }
 
 // RegisterSchedule connects one declared schedule to the service lifecycle.
@@ -89,6 +90,10 @@ func resolveSchedules(deps platform.Dependencies, tasks []ScheduleTask) ([]Sched
 			}
 			if task.MinHold >= interval {
 				return nil, fmt.Errorf("schedule %q: lock.min %s must be shorter than interval %s", task.Name, task.MinHold, interval)
+			}
+			if task.flow != "" {
+				task.Deadline = min(task.Deadline, interval)
+				task.MaxHold = 2 * task.Deadline
 			}
 			task.latest = func(at time.Time) (time.Time, error) { return IntervalOccurrence(at, interval) }
 			task.next = func(at time.Time) (time.Time, error) { return at.UTC().Truncate(interval).Add(interval), nil }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/jackc/pgx/v5"
@@ -172,17 +173,22 @@ func listFlows(ctx context.Context, tx platform.Tx, feature string, stateVersion
 	return runs, mapError(err)
 }
 
-func (Flows) PruneEnded(ctx context.Context, tx platform.Tx, feature string, cutoff time.Time) error {
+func (Flows) PruneEnded(ctx context.Context, tx platform.Tx, feature string, cutoff time.Time, stateVersion int) error {
 	backend, err := flowTransaction(tx)
 	if err != nil {
 		return err
 	}
 	_, err = backend.native.Exec(ctx, `WITH ended AS (
 		DELETE FROM public.flow_runs WHERE tenant = $1 AND feature = $2 AND finished_at <= $3
-			AND state IN ('completed', 'applied', 'discarded', 'failed', 'timed_out') RETURNING id, region
+			AND state_version <= $4
+			AND state IN ('completed', 'applied', 'discarded', 'failed', 'timed_out') RETURNING id, region, request_key
+	), unmapped AS (
+		DELETE FROM public.flow_run_tenants AS mapping USING ended
+		WHERE mapping.run_id = ended.id AND mapping.city = $1 AND mapping.feature = $2 AND mapping.region = ended.region
 	)
-	DELETE FROM public.flow_run_tenants AS mapping USING ended
-	WHERE mapping.run_id = ended.id AND mapping.city = $1 AND mapping.feature = $2 AND mapping.region = ended.region`,
-		backend.tenant, feature, cutoff)
+	DELETE FROM public.documents AS acceptance USING ended
+	WHERE acceptance.tenant = $1 AND acceptance.name = $5 AND acceptance.key = $2 || '/' || ended.request_key
+		AND (acceptance.doc->>'bodyJSON')::jsonb->>'id' = ended.id`,
+		backend.tenant, feature, cutoff, stateVersion, documents.Idempotency)
 	return mapError(err)
 }

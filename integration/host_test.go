@@ -85,7 +85,7 @@ func TestHostBinaryLifecycle(test *testing.T) {
 		"SC_PUBSUB_PROJECT=parking", "SC_DEAD_LETTER_TOPIC=parking-dead", "PUBSUB_EMULATOR_HOST=" + pubsub.Addr,
 		"SC_KAFKA_BROKERS=" + broker.Addr(), `SC_TOPICS={"tariffChanges":"tariff-changes"}`,
 		`SC_PARTNERS={}`, `SC_FEATURES={}`, `SC_CRON={}`,
-		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s"}`,
+		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h"}`,
 		"SC_JOB_TIMEOUT=20s", "SC_SHUTDOWN_TIMEOUT=10s",
 	}
 	first := startHost(test, ctx, binary, env, "parking-first")

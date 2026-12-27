@@ -17,6 +17,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/jackc/pgx/v5"
@@ -36,7 +37,11 @@ func (quickDispatchRetry) NextRetry(*rivertype.JobRow) time.Time {
 
 func sampleSizeDependencies(pool *pgxpool.Pool, work bool) platform.Dependencies {
 	deps := check.Dependencies(pool)
+	deps.Clock = fake.NewControlledClock()
 	deps.Region = "eu-central"
+	deps.Intervals = map[string]time.Duration{sampleSizeQueue + ".sweep": time.Hour, sampleSizeQueue + ".poll": time.Hour}
+	deps.Tenants = postgres.NewTenants(pool, deps.Deployment)
+	deps.Schedules = postgres.NewScheduleStore(pool)
 	deps.Flows = postgres.Flows{}
 	jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true, RetryPolicy: quickDispatchRetry{}})
 	deps.Jobs = jobs

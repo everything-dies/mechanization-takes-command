@@ -55,5 +55,6 @@ type Flows interface {
 	// Pages are ordered by state, expiry and ID. Pass the last run as after, or nil for the first page.
 	ListOpen(ctx context.Context, tx Tx, feature string, stateVersion, limit int, after *FlowRun) ([]FlowRun, error)
 	ListExpired(ctx context.Context, tx Tx, feature string, cutoff time.Time, stateVersion, limit int, after *FlowRun) ([]FlowRun, error)
-	PruneEnded(ctx context.Context, tx Tx, feature string, cutoff time.Time) error
+	// PruneEnded removes the runs that ended at or before the cutoff, with their city mappings and stored answers.
+	PruneEnded(ctx context.Context, tx Tx, feature string, cutoff time.Time, stateVersion int) error
 }

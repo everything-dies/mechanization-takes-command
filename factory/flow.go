@@ -58,6 +58,9 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 	}
 	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	if err := endpoint.registerSchedules(runtime, service); err != nil {
+		return err
+	}
 	observe := func(handler func(http.ResponseWriter, *http.Request, *platform.Identity) int) http.HandlerFunc {
 		return func(writer http.ResponseWriter, request *http.Request) {
 			started := time.Now()
@@ -86,6 +89,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 				}, nil); err != nil {
 				return err
 			}
+			active.flows[endpoint.Name] = endpoint.MaxAge
 			if err := active.route(endpoint.Route, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 				return endpoint.submit(runtime, limiter, writer, request, caller)
 			})); err != nil {

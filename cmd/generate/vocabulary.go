@@ -154,7 +154,10 @@ var flowStoreContracts = []string{
 	"Flows.InsertGuard", "Flows.GuardRun", "Flows.RemoveGuard", "Flows.ListOpen", "Flows.ListExpired", "Flows.PruneEnded",
 }
 
-var flowStateContracts = []string{"ErrNewerStateVersion", "ErrDeferJob", "invalid_state_data", "flow_transitions_total"}
+var flowStateContracts = []string{
+	"ErrNewerStateVersion", "ErrDeferJob", "invalid_state_data", "flow_transitions_total",
+	"<flow>.poll", "<flow>.sweep", "Jobs.RetainDiscarded",
+}
 
 var flowGuardContracts = []string{"platform.ErrGuarded", "public.guard_columns", "public.enforce_guarded_columns", "store/tables/zz_guards.json"}
 

@@ -256,7 +256,7 @@ The host uses an already migrated PostgreSQL database and an application login t
 | `SC_TOPICS` | Optional JSON object mapping logical sink handles to physical topics. An unlisted handle is the topic name. |
 | `SC_PARTNERS` | JSON object keyed by partner ID, with each entry containing `tenant`, `active`, `grants`, `secrets` and optional `webhookURL`. Required for enabled partner authentication. |
 | `SC_CRON` | JSON object mapping schedule names to cron expressions or `-` to disable a schedule. |
-| `SC_INTERVALS` | JSON object mapping interval names to positive Go durations. Outbox upkeep requires `retainSent`, `alertAfter` and `alertEvery`. |
+| `SC_INTERVALS` | JSON object mapping interval names to positive Go durations. Outbox upkeep requires `retainSent`, `alertAfter` and `alertEvery`. An active flow requires `<flow>.sweep`, and `<flow>.poll` in poll mode. |
 | `SC_JOB_TIMEOUT` | Required positive Go duration for the River job timeout. |
 | `SC_SHUTDOWN_TIMEOUT` | Required positive Go duration allowed for shutdown. |
 
@@ -1178,7 +1178,7 @@ outside work. Starting an active flow requires `Dependencies.Flows` and `platfor
 | `Flows.RemoveGuard` | Removes the guard of a run by run ID and returns the number of rows removed. A run without a guard gives zero. |
 | `Flows.ListOpen` | Pages through `pending`, `running` and `ready` runs in state, expiry and ID order. |
 | `Flows.ListExpired` | Pages through open runs whose expiry is at or before the cutoff, in the same order. |
-| `Flows.PruneEnded` | Deletes finished terminal runs through the cutoff and their city mappings in one city transaction. |
+| `Flows.PruneEnded` | Deletes the runs that ended at or before the cutoff in one city transaction, with their city mappings and stored 202 answers. It keeps the runs of a higher state version. |
 | `public.guard_columns` | A table migration calls `SELECT public.guard_columns('public.<table>', ARRAY['<column>']);` to attach the `guard_columns` trigger. |
 | `public.enforce_guarded_columns` | Runs with the writer's privileges. Raises SQLSTATE `SC409` when a guarded row is deleted or its tenant, ID or a named column changes. |
 | `store/tables/zz_guards.json` | Maps SQL table names to the column names named in their migrations. |
@@ -1206,6 +1206,23 @@ The runtime checks expiry under the run lock. Completions and outside failures a
 | `ErrDeferJob` | The worker returns a job for newer flow state to the queue for 10 seconds without consuming an attempt. |
 | `invalid_state_data` | When a transition cannot decode saved state, the run moves to `failed` with this safe code. |
 | `flow_transitions_total` | A committed state decode failure counts as a `failed` transition with reason `invalid_state_data`. |
+
+### Flow schedules
+
+An active flow runs these tasks once for each city. `Deployment.Intervals` must give each interval, or the service does not start. A flow that its environments or its regional switch turns off needs no interval.
+
+| Interval | Work |
+| --- | --- |
+| `<flow>.poll` | Only for `completion.mode` `poll`. Calls `Poll` for each `running` run, outside a transaction and with the trace of the submission. `PollPending` changes nothing. `PollDone` saves the result. An error from `Poll` leaves the run for the next tick. |
+| `<flow>.sweep` | Ends each open run at or after its expiry as `timed_out`. Ends a `pending` run whose dispatch job was discarded, cancelled or removed as `failed`. Deletes the runs that ended before the `retain` period. |
+
+A tick has a deadline of one minute, or of one interval when the interval is shorter. The next tick continues where the last one stopped. An answer from `Poll` is ignored when the run changed during the call.
+
+`PollFailed` saves its `Reason` as the public failure code when it has at most 64 characters, starts with a lowercase letter, and holds only lowercase letters, digits and underscores. Any other reason becomes `failed`.
+
+| Runtime contract | Meaning |
+| --- | --- |
+| `Jobs.RetainDiscarded` | Required from the job adapter of an active flow. River keeps discarded and cancelled jobs for the longest active `maxAge` plus one day, and for at least seven days. |
 
 ## Part 7. Schedules (`"kind": "schedule"`)
 

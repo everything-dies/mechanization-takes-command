@@ -133,12 +133,16 @@ type lifecycleJobs struct {
 	stop             func() error
 	attemptCleanup   func() error
 	signatureCleanup func() error
+	retainDiscarded  func(time.Duration) error
 }
 
 func (jobs lifecycleJobs) Start(ctx context.Context) error        { return jobs.start(ctx) }
 func (jobs lifecycleJobs) Stop(context.Context) error             { return jobs.stop() }
 func (jobs lifecycleJobs) RegisterPushAttemptCleanup() error      { return jobs.attemptCleanup() }
 func (jobs lifecycleJobs) RegisterPartnerSignatureCleanup() error { return jobs.signatureCleanup() }
+func (jobs lifecycleJobs) RetainDiscarded(retention time.Duration) error {
+	return jobs.retainDiscarded(retention)
+}
 
 func buildLifecycleService(test *testing.T, dependencies platform.Dependencies, process func(), consume func()) factory.Service {
 	test.Helper()
@@ -377,8 +381,12 @@ func TestServiceLifecycle(test *testing.T) {
 		pool := storetest.New(test)
 		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
 		instance, err := service.NewService(platform.Dependencies{
-			Deployment: platform.Deployment{Region: "eu-central"},
-			Clock:      fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
+			Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
+				"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
+			}},
+			Clock: fake.NewControlledClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
+			Tenants:    postgres.NewTenants(pool, platform.Deployment{Region: "eu-central"}),
+			Schedules:  postgres.NewScheduleStore(pool),
 			Partners:   fake.Partners{},
 			Operations: postgres.Operations{},
 			Flows:      postgres.Flows{},
@@ -388,6 +396,7 @@ func TestServiceLifecycle(test *testing.T) {
 				start:            jobs.Start,
 				attemptCleanup:   jobs.RegisterPushAttemptCleanup,
 				signatureCleanup: jobs.RegisterPartnerSignatureCleanup,
+				retainDiscarded:  jobs.RetainDiscarded,
 				stop: func() error {
 					stops.Add(1)
 					<-release.Done()

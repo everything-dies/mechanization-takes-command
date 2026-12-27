@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
@@ -62,7 +63,7 @@ func activateFeatures(ctx context.Context, deps platform.Dependencies, features 
 			skippedTopics = append(skippedTopics, feature.topic)
 		}
 	}
-	active := Service{mux: http.NewServeMux()}
+	active := Service{mux: http.NewServeMux(), flows: make(map[string]time.Duration)}
 	for _, feature := range enabled {
 		active.hasFlags = active.hasFlags || feature.hasFlags
 		active.partnerAuth = active.partnerAuth || feature.partnerAuth

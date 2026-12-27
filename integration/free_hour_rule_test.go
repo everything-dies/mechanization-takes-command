@@ -51,9 +51,13 @@ func TestFreeHourRulePublication(test *testing.T) {
 	sent := freeHourRelayLog{loyaltySink: make(chan struct{}, 1), relaySinkName: make(chan struct{}, 1)}
 	discard := relaySink(func(context.Context, platform.Outbound, platform.Delivery) error { return nil })
 	deps := check.Dependencies(pool)
+	deps.Clock = fake.NewControlledClock()
 	deps.Deployment = platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 		"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
+		"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
 	}}
+	deps.Tenants = postgres.NewTenants(pool, deps.Deployment)
+	deps.Schedules = postgres.NewScheduleStore(pool)
 	deps.Queue = &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}}
 	api := isolated.NewAPI()
 	if err := api.SetProviderAndWait(ctx, memprovider.NewInMemoryProvider(nil)); err != nil {

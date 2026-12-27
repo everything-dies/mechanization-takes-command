@@ -29,3 +29,14 @@ func TestTrackedQueueWithoutRetention(test *testing.T) {
 		test.Errorf("queues with retention = %v, want only rollback-tariffs", queues)
 	}
 }
+
+func TestRiverDiscardedAndCancelledRetention(test *testing.T) {
+	jobs := NewWorkerJobs(nil, river.Config{})
+	const retention = 11 * 24 * time.Hour
+	if err := jobs.RetainDiscarded(retention); err != nil {
+		test.Fatal(err)
+	}
+	if discarded, cancelled := jobs.config.DiscardedJobRetentionPeriod, jobs.config.CancelledJobRetentionPeriod; discarded != retention || cancelled != retention {
+		test.Fatalf("River retention: discarded = %s, cancelled = %s, want both %s", discarded, cancelled, retention)
+	}
+}

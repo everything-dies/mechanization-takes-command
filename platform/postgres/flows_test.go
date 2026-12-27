@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
@@ -267,17 +268,33 @@ func TestFlowPruneEnded(test *testing.T) {
 	ready.FinishedAt = cutoff
 	recent := parkingFlow("riverfront", "applied", 1, cutoff)
 	recent.FinishedAt = cutoff.Add(time.Hour)
+	newer := parkingFlow("airport", "completed", 2, cutoff)
+	newer.FinishedAt = cutoff
+	replaced := parkingFlow("harbor", "failed", 1, cutoff)
+	replaced.FinishedAt = cutoff
 	guard := platform.FlowGuard{Tenant: ended.Tenant, RowTable: "tariffs", RowID: "day-rate", RunID: ended.ID}
 	run(test, database, "lisbon", func(tx platform.Tx) error {
-		for _, flow := range []platform.FlowRun{ended, ready, recent} {
+		for _, flow := range []platform.FlowRun{ended, ready, recent, newer, replaced} {
 			if err := flows.Insert(ctx, tx, flow); err != nil {
+				return err
+			}
+		}
+		for key, record := range map[string]any{
+			flowFeature + "/central":    map[string]string{"bodyJSON": `{"id":"central"}`},
+			flowFeature + "/outer":      map[string]string{"bodyJSON": `{"id":"outer"}`},
+			flowFeature + "/riverfront": map[string]string{"bodyJSON": `{"id":"riverfront"}`},
+			flowFeature + "/airport":    map[string]string{"bodyJSON": `{"id":"airport"}`},
+			flowFeature + "/harbor":     map[string]string{"bodyJSON": `{"id":"a-later-run"}`},
+			"parking-review/central":    map[string]string{"bodyJSON": `{"id":"central"}`},
+		} {
+			if _, err := tx.Put(documents.Idempotency, key, record, platform.Absent); err != nil {
 				return err
 			}
 		}
 		if err := flows.InsertGuard(ctx, tx, guard); err != nil {
 			return err
 		}
-		return flows.PruneEnded(ctx, tx, flowFeature, cutoff)
+		return flows.PruneEnded(ctx, tx, flowFeature, cutoff, 1)
 	})
 	run(test, database, "lisbon", func(tx platform.Tx) error {
 		if got, err := flows.Lookup(ctx, tx, flowFeature, ended.ID); !errors.Is(err, platform.ErrNotFound) {
@@ -286,13 +303,23 @@ func TestFlowPruneEnded(test *testing.T) {
 		if holder, err := flows.GuardRun(ctx, tx, guard.RowTable, guard.RowID); !errors.Is(err, platform.ErrNotFound) {
 			return fmt.Errorf("pruned guard holder = %q, %w, want not found", holder, err)
 		}
+		for key, wantMissing := range map[string]bool{
+			flowFeature + "/central": true, flowFeature + "/outer": false,
+			flowFeature + "/riverfront": false, flowFeature + "/airport": false, flowFeature + "/harbor": false, "parking-review/central": false,
+		} {
+			var acceptance map[string]any
+			_, err := tx.Get(documents.Idempotency, key, &acceptance)
+			if wantMissing && !errors.Is(err, platform.ErrNotFound) || !wantMissing && err != nil {
+				return fmt.Errorf("acceptance %q = %v, %w, want missing = %t", key, acceptance, err, wantMissing)
+			}
+		}
 		return nil
 	})
 	run(test, database, platform.EveryTenant, func(tx platform.Tx) error {
 		if city, err := flows.FindTenant(ctx, tx, flowFeature, ended.Region, ended.ID); !errors.Is(err, platform.ErrNotFound) {
 			return fmt.Errorf("pruned run city = %q, %w, want not found", city, err)
 		}
-		for _, flow := range []platform.FlowRun{ready, recent} {
+		for _, flow := range []platform.FlowRun{ready, recent, newer} {
 			if city, err := flows.FindTenant(ctx, tx, flowFeature, flow.Region, flow.ID); err != nil || city != flow.Tenant {
 				return fmt.Errorf("retained %s run %q city = %q, %w, want %q", flow.State, flow.ID, city, err, flow.Tenant)
 			}

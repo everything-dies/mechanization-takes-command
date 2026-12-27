@@ -43,6 +43,16 @@ func NewWorkerJobs(pool *pgxpool.Pool, config river.Config) *Jobs {
 		prune: make(map[string]func(context.Context) error)}
 }
 
+// RetainDiscarded sets retention for terminal dispatch failures before workers start.
+func (jobs *Jobs) RetainDiscarded(retention time.Duration) error {
+	if jobs.config == nil || jobs.client != nil {
+		return errors.New("job retention requires NewWorkerJobs before Start")
+	}
+	jobs.config.DiscardedJobRetentionPeriod = retention
+	jobs.config.CancelledJobRetentionPeriod = retention
+	return nil
+}
+
 func (jobs *Jobs) RegisterTracked(queue string, workers int, timeout time.Duration,
 	work func(context.Context, platform.JobRef, string, string, int) error, prune func(context.Context) error) error {
 	if jobs.config == nil || jobs.client != nil {

@@ -52,6 +52,7 @@ type Service struct {
 	pushIngress bool
 	consumer    bool
 	schedules   []ScheduleTask
+	flows       map[string]time.Duration
 }
 
 type serviceWorkers interface {
@@ -158,9 +159,30 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 				return errors.New("partner authentication requires a signature cleanup job adapter")
 			}
 		}
-		enabledSchedules, err := resolveSchedules(deps, service.schedules)
+		tasks := make([]ScheduleTask, 0, len(service.schedules))
+		for _, task := range service.schedules {
+			if task.flow == "" || active.flows[task.flow] > 0 {
+				tasks = append(tasks, task)
+			}
+		}
+		enabledSchedules, err := resolveSchedules(deps, tasks)
 		if err != nil {
 			return err
+		}
+		if len(active.flows) > 0 {
+			jobs, ok := deps.Jobs.(interface{ RetainDiscarded(time.Duration) error })
+			if !ok {
+				return errors.New("active flows require a discarded job retention adapter")
+			}
+			// The sweep reads why a dispatch job ended, so River must keep the job longer than the run can wait.
+			const day = 24 * time.Hour
+			retention := 7 * day
+			for _, age := range active.flows {
+				retention = max(retention, age+day)
+			}
+			if err = jobs.RetainDiscarded(retention); err != nil {
+				return fmt.Errorf("configure flow dispatch job retention: %w", err)
+			}
 		}
 		if len(enabledSchedules) != 0 && deps.Store != nil {
 			pending, migrationError := deps.Store.Pending(startContext)

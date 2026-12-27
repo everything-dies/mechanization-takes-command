@@ -18,6 +18,7 @@ func TestSQLStateMapping(test *testing.T) {
 		{"23514", platform.ErrRejected},
 		{"23502", platform.ErrRejected},
 		{"23505", platform.ErrConflict},
+		{"SC409", platform.ErrGuarded},
 		{"25006", platform.ErrRejected},
 		{"40001", platform.ErrRetryTransaction},
 		{"40P01", platform.ErrRetryTransaction},
@@ -33,6 +34,12 @@ func TestSQLStateMapping(test *testing.T) {
 				test.Fatalf("mapped error = %v, want %v wrapping SQLSTATE %s", err, scenario.want, scenario.code)
 			}
 		})
+	}
+}
+
+func TestGuardErrorIsNotVersionConflict(test *testing.T) {
+	if err := mapError(&pgconn.PgError{Code: "SC409"}); !errors.Is(err, platform.ErrGuarded) || errors.Is(err, platform.ErrConflict) {
+		test.Fatalf("mapped SC409 = %v, want ErrGuarded without ErrConflict", err)
 	}
 }
 

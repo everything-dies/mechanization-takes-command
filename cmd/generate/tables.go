@@ -109,11 +109,28 @@ func generateTables(directory string) error {
 		migrations.Write(up)
 		migrations.WriteByte('\n')
 	}
-	result, err := renderTables(catalog, models, migrations.String(), shared)
+	schema, err := tableSchema(migrations.String())
 	if err != nil {
 		return err
 	}
-	return root.WriteFile("tables/zz_tables.go", result, 0o600)
+	result, err := renderTables(catalog, models, schema, shared)
+	if err != nil {
+		return err
+	}
+	guards := map[string][]string{}
+	for name, definition := range schema {
+		if len(definition.guarded) != 0 {
+			guards[name] = definition.guarded
+		}
+	}
+	guardJSON, err := json.MarshalIndent(guards, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := root.WriteFile("tables/zz_tables.go", result, 0o600); err != nil {
+		return err
+	}
+	return root.WriteFile("tables/zz_guards.json", append(guardJSON, '\n'), 0o600)
 }
 
 func checkAuthorQueries(root *os.Root) error {
@@ -182,14 +199,10 @@ func decodeSharedTables(registry []byte) ([]string, error) {
 	return groups.Shared, nil
 }
 
-func renderTables(catalog, models []byte, migrations string, shared []string) ([]byte, error) {
+func renderTables(catalog, models []byte, schema map[string]*tableDefinition, shared []string) ([]byte, error) {
 	var request schemaCatalog
 	if err := json.Unmarshal(catalog, &request); err != nil {
 		return nil, fmt.Errorf("sqlc catalog: %w", err)
-	}
-	schema, err := tableSchema(migrations)
-	if err != nil {
-		return nil, err
 	}
 	for _, name := range shared {
 		if definition := schema[name]; definition != nil {

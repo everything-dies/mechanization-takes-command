@@ -25,6 +25,8 @@ var (
 	ErrDeferJob = errors.New("defer job")
 	// ErrConflict: a write expected a version that is not the current one.
 	ErrConflict = errors.New("version conflict")
+	// ErrGuarded reports a write refused because an open flow guards the row.
+	ErrGuarded = errors.New("row is guarded by an open flow")
 	// ErrRetryTransaction reports a transaction that PostgreSQL requires the caller to rerun.
 	ErrRetryTransaction = fmt.Errorf("%w: retry the transaction", ErrConflict)
 	// ErrRegionalLockLost reports that a file import no longer owns its session lock.

@@ -32,6 +32,46 @@ func TestTableGeneratorGolden(test *testing.T) {
 	if !bytes.Equal(generated, golden) {
 		test.Fatal("table generation differs from store/tables/zz_tables.go")
 	}
+	generated = readFixture(test, filepath.Join(store, "tables", "zz_guards.json"))
+	golden = readFixture(test, filepath.Join(source, "tables", "zz_guards.json"))
+	if !bytes.Equal(generated, golden) {
+		test.Fatalf("guard catalogue = %s, want %s", generated, golden)
+	}
+}
+
+func TestTableGuardCatalogue(test *testing.T) {
+	directory := test.TempDir()
+	source := filepath.Join("..", "..", "store")
+	for _, name := range []string{"shared.json", "migrations", "tables/zz_catalog.json", "internal/sqlc/zz_models.go"} {
+		copyFixture(test, filepath.Join(source, name), filepath.Join(directory, name))
+	}
+	for _, fixture := range []struct{ name, call, diagnostic string }{
+		{"registered columns", "'public.price_pilots'::regclass, ARRAY['starts_at', 'ends_at']::text[]", ""},
+		{"unknown column", "'price_pilots', ARRAY['sample_size']", `table price_pilots has no column "sample_size"`},
+		{"unknown table", "'public.price_pilot_reviews', ARRAY['starts_at']", `unknown table "public.price_pilot_reviews"`},
+		{"no tenant", "'public.tenants', ARRAY['name']", `table tenants has no column "tenant"`},
+		{"empty columns", "'public.price_pilots', ARRAY[]::text[]", "requires a non-empty ARRAY"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			migration := "SELECT public.guard_columns(" + fixture.call + ");"
+			if err := os.WriteFile(filepath.Join(directory, "migrations", "99999_guard_fixture.sql"), []byte(migration), 0o600); err != nil {
+				test.Fatal(err)
+			}
+			err := generateTables(directory)
+			if fixture.diagnostic != "" {
+				expect(test, err, fixture.diagnostic)
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+			got := readFixture(test, filepath.Join(directory, "tables", "zz_guards.json"))
+			want := "{\n  \"price_pilots\": [\n    \"starts_at\",\n    \"ends_at\"\n  ]\n}\n"
+			if string(got) != want {
+				test.Fatalf("guard catalogue = %s, want %s", got, want)
+			}
+		})
+	}
 }
 
 func TestGeneratedTablesHideTrackedRuntimeHandles(test *testing.T) {
@@ -145,7 +185,7 @@ func TestTableGeneratorRejectsBrokenSchemas(test *testing.T) {
 		test.Run(fixture.name, func(test *testing.T) {
 			output := filepath.Join(directory, fixture.name)
 			schema := readFixture(test, filepath.Join(directory, fixture.name+".sql"))
-			_, err := renderTables(
+			err := checkTableFixture(
 				readFixture(test, filepath.Join(output, "codegen_request.json")),
 				readFixture(test, filepath.Join(output, "models.go")),
 				string(schema), fixture.shared,
@@ -192,11 +232,11 @@ func TestTableGeneratorRequiresViewInvoker(test *testing.T) {
 		safeView + "ALTER VIEW public.active_tariffs RESET (security_invoker);",
 		safeView + "ALTER VIEW public.active_tariffs SET (security_invoker = false);",
 	} {
-		if _, err := renderTables([]byte(catalog), []byte(models), migrations, nil); err == nil || err.Error() != diagnostic {
+		if err := checkTableFixture([]byte(catalog), []byte(models), migrations, nil); err == nil || err.Error() != diagnostic {
 			test.Errorf("schema diagnostic = %v, want %q", err, diagnostic)
 		}
 	}
-	if _, err := renderTables([]byte(catalog), []byte(models), safeView, nil); err != nil {
+	if err := checkTableFixture([]byte(catalog), []byte(models), safeView, nil); err != nil {
 		test.Fatalf("invoker view: %v", err)
 	}
 }
@@ -258,7 +298,7 @@ func TestTableGeneratorRejectsSharedReferencesToTenantTables(test *testing.T) {
 	} {
 		const catalog = `{"catalog":{"schemas":[]}}`
 		migrations := "CREATE TABLE public.tariffs (tenant text, id text, PRIMARY KEY (tenant, id)); " + definition
-		_, err := renderTables([]byte(catalog), []byte("package tables"), migrations, []string{"region_tariffs"})
+		err := checkTableFixture([]byte(catalog), []byte("package tables"), migrations, []string{"region_tariffs"})
 		expect(test, err, `table region_tariffs: shared table cannot reference tenant table "tariffs"`)
 	}
 }
@@ -267,8 +307,17 @@ func TestTableGeneratorRejectsFlowTenantForeignKey(test *testing.T) {
 	const migrations = `CREATE TABLE public.flow_runs (tenant text, id text, PRIMARY KEY (tenant, id));
 		CREATE TABLE public.flow_run_tenants (city text, run_id text,
 			FOREIGN KEY (city, run_id) REFERENCES public.flow_runs (tenant, id));`
-	_, err := renderTables([]byte(`{"catalog":{"schemas":[]}}`), []byte("package tables"), migrations, []string{"flow_run_tenants"})
+	err := checkTableFixture([]byte(`{"catalog":{"schemas":[]}}`), []byte("package tables"), migrations, []string{"flow_run_tenants"})
 	expect(test, err, `table flow_run_tenants: shared table cannot reference tenant table "flow_runs"`)
+}
+
+func checkTableFixture(catalog, models []byte, migrations string, shared []string) error {
+	schema, err := tableSchema(migrations)
+	if err != nil {
+		return err
+	}
+	_, err = renderTables(catalog, models, schema, shared)
+	return err
 }
 
 func runSQLC(test *testing.T, configuration string) {

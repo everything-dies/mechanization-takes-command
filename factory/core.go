@@ -141,6 +141,8 @@ func Answer(err error) (int, string) {
 		return http.StatusUnprocessableEntity, "the request was refused by a service it needs"
 	case errors.Is(err, platform.ErrNotFound):
 		return http.StatusNotFound, "not found"
+	case errors.Is(err, platform.ErrGuarded):
+		return http.StatusConflict, "the resource is guarded by an open flow"
 	case errors.Is(err, platform.ErrConflict):
 		return http.StatusConflict, "the resource changed; read it again"
 	default:

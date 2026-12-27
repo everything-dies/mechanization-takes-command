@@ -229,6 +229,10 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `flow_runs.state_version` |", "flow store contract flow_runs.state_version"},
 		{"| `ErrNewerStateVersion` |", "flow state contract ErrNewerStateVersion"},
 		{"| `ErrDeferJob` |", "flow state contract ErrDeferJob"},
+		{"| `platform.ErrGuarded` |", "flow guard contract platform.ErrGuarded"},
+		{"| `public.guard_columns` |", "flow guard contract public.guard_columns"},
+		{"| `public.enforce_guarded_columns` |", "flow guard contract public.enforce_guarded_columns"},
+		{"| `store/tables/zz_guards.json` |", "flow guard contract store/tables/zz_guards.json"},
 		{"| `schedule_ticks_total` |", "schedule outcome contract schedule_ticks_total"},
 		{"| `ScheduleTicks.Ran` |", "schedule outcome contract ScheduleTicks.Ran"},
 		{"| `schedule_state.failed_total` |", "schedule outcome contract schedule_state.failed_total"},
@@ -298,6 +302,11 @@ func missingReferenceEntries(reference string) []string {
 	for _, contract := range flowStateContracts {
 		if !rows[contract] {
 			missing = append(missing, "flow state contract "+contract)
+		}
+	}
+	for _, contract := range flowGuardContracts {
+		if !rows[contract] {
+			missing = append(missing, "flow guard contract "+contract)
 		}
 	}
 	for _, contract := range scheduleOutcomeContracts {

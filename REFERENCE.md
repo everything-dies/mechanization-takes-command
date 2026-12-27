@@ -101,6 +101,7 @@ Return these errors from your functions. The build turns each error into its ans
 | `platform.ErrRejected` from a service | 422 |
 | `platform.ErrNotFound` from `Tx.Get` | 404 |
 | `platform.ErrConflict` from `Tx.Put` | 409 |
+| `platform.ErrGuarded` | 409 with "the resource is guarded by an open flow". A stale `If-Match` on an `Apply` route gives 412. A consumer uses its delivery attempts before sending the message to the dead letter queue. A sweep records a failed tick. |
 | any other error | 500, with the text "internal error" |
 
 The message of a `factory` error goes to the caller. Write it for the caller. Do not put internal details in it.
@@ -150,7 +151,7 @@ Keys are only the feature's own keys, such as `"o1"`. The build adds the tenant.
 | `GetForUpdate(ctx, tx, id)` | Reads and locks a row until the transaction ends. |
 | `Put(ctx, tx, row, expected)` | Inserts with `platform.Absent`, upserts with `platform.Any`, or updates an expected version. Returns the stored row with its new version. |
 | `Delete(ctx, tx, id)`, `DeleteWhere(ctx, tx, filter)` | Remove matching rows within the transaction scope. |
-| `Replace(ctx, tx, filter, rows)` | Replaces the matching rows in one transaction. Each new row must match the filter and the tenant policy. |
+| `Replace(ctx, tx, filter, rows)` | Replaces the matching rows in one transaction. Each new row must match the filter and the tenant policy. If a matching row is guarded, the entire replacement returns `platform.ErrGuarded` and every original row stays. |
 | `Find(ctx, tx, filter, order...)` | Returns matching rows or `store.ErrScanLimit` if the result exceeds the transaction's limit (1000 by default). |
 | `Each(ctx, tx, filter, each, order...)` | Visits matches until the callback returns false. The callback runs with the result open. |
 | `Count(ctx, tx, filter)` | Counts matching rows. |
@@ -1178,6 +1179,9 @@ outside work. Starting an active flow requires `Dependencies.Flows` and `platfor
 | `Flows.ListOpen` | Pages through `pending`, `running` and `ready` runs in state, expiry and ID order. |
 | `Flows.ListExpired` | Pages through open runs whose expiry is at or before the cutoff, in the same order. |
 | `Flows.PruneEnded` | Deletes finished terminal runs through the cutoff and their city mappings in one city transaction. |
+| `public.guard_columns` | A table migration calls `SELECT public.guard_columns('public.<table>', ARRAY['<column>']);` to attach the `guard_columns` trigger. |
+| `public.enforce_guarded_columns` | Runs with the writer's privileges. Raises SQLSTATE `SC409` when a guarded row is deleted or its tenant, ID or a named column changes. |
+| `store/tables/zz_guards.json` | Maps SQL table names to the column names named in their migrations. |
 
 ### Flow state transitions
 

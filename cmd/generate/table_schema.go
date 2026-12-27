@@ -16,6 +16,7 @@ type tableDefinition struct {
 	constraints   []*pgquery.Constraint
 	uniqueIndexes []*pgquery.IndexStmt
 	protected     bool
+	guarded       []string
 	spatial       map[string]bool
 	view          bool
 }
@@ -55,9 +56,19 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 			}
 			tables[create.Relation.Relname] = table
 		case node.GetSelectStmt() != nil:
-			name := tenantTableCall(node.GetSelectStmt())
+			selectStatement := node.GetSelectStmt()
+			name := tenantTableCall(selectStatement)
 			if table := tables[name]; table != nil {
 				table.protected = true
+			}
+			for _, target := range selectStatement.TargetList {
+				call := target.GetResTarget().GetVal().GetFuncCall()
+				names := sqlNames(call.GetFuncname())
+				if slices.Equal(names, []string{"public", "guard_columns"}) || slices.Equal(names, []string{"guard_columns"}) {
+					if err := recordGuard(tables, call.GetArgs()); err != nil {
+						return nil, err
+					}
+				}
 			}
 		case node.GetIndexStmt() != nil:
 			index := node.GetIndexStmt()
@@ -235,6 +246,44 @@ func tenantTableCall(selectStatement *pgquery.SelectStmt) string {
 	return ""
 }
 
+func recordGuard(tables map[string]*tableDefinition, args []*pgquery.Node) error {
+	if len(args) != 2 {
+		return errors.New("guard_columns requires a table name and a column array")
+	}
+	target, columns := args[0], args[1]
+	if cast := target.GetTypeCast(); cast != nil {
+		target = cast.Arg
+	}
+	if cast := columns.GetTypeCast(); cast != nil {
+		columns = cast.Arg
+	}
+	targetName := target.GetAConst().GetSval().GetSval()
+	name := strings.TrimPrefix(targetName, "public.")
+	table := tables[name]
+	if table == nil || table.view {
+		return fmt.Errorf("guard_columns: unknown table %q", targetName)
+	}
+	elements := columns.GetAArrayExpr().GetElements()
+	if len(elements) == 0 {
+		return fmt.Errorf("guard_columns: table %s requires a non-empty ARRAY of column names", name)
+	}
+	for _, column := range []string{"tenant", "id"} {
+		if table.columns[column] == nil {
+			return fmt.Errorf("guard_columns: table %s has no column %q", name, column)
+		}
+	}
+	guarded := make([]string, len(elements))
+	for index, element := range elements {
+		column := element.GetAConst().GetSval().GetSval()
+		if table.columns[column] == nil {
+			return fmt.Errorf("guard_columns: table %s has no column %q", name, column)
+		}
+		guarded[index] = column
+	}
+	table.guarded = guarded
+	return nil
+}
+
 func checkTable(table catalogTable, definition *tableDefinition, tenant bool) error {
 	if definition == nil {
 		return errors.New("missing table declaration in migrations")
@@ -248,6 +297,11 @@ func checkTable(table catalogTable, definition *tableDefinition, tenant bool) er
 			return fmt.Errorf("column %s must be a lower-case SQL identifier", column.Name)
 		}
 		columns[column.Name] = column
+	}
+	for _, column := range definition.guarded {
+		if _, exists := columns[column]; !exists {
+			return fmt.Errorf("guard_columns: missing column %q from catalog", column)
+		}
 	}
 	scope, hasTenant := columns["tenant"]
 	if tenant && (!hasTenant || scope.Type.Name != "text" || !scope.NotNull || scope.IsArray) {

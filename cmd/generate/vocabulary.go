@@ -156,6 +156,8 @@ var flowStoreContracts = []string{
 
 var flowStateContracts = []string{"ErrNewerStateVersion", "ErrDeferJob", "invalid_state_data", "flow_transitions_total"}
 
+var flowGuardContracts = []string{"platform.ErrGuarded", "public.guard_columns", "public.enforce_guarded_columns", "store/tables/zz_guards.json"}
+
 var scheduleOutcomeContracts = []string{
 	"schedule_ticks_total", "ScheduleTicks.Ran", "ScheduleTicks.Idle", "ScheduleTicks.Skipped", "ScheduleTicks.Failed",
 	"schedule_state.ran_total", "schedule_state.idle_total", "schedule_state.skipped_total", "schedule_state.failed_total",

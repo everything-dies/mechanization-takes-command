@@ -3,6 +3,7 @@ package factory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -14,6 +15,16 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 )
+
+func TestGuardedAnswerAndRetryClassification(test *testing.T) {
+	err := fmt.Errorf("%w: private price pilot details", platform.ErrGuarded)
+	if status, message := Answer(err); status != http.StatusConflict || message != "the resource is guarded by an open flow" {
+		test.Fatalf("guarded answer = %d %q, want 409 with the safe guard message", status, message)
+	}
+	if DefaultTransient(err) {
+		test.Fatalf("DefaultTransient(%v) = true, want false", err)
+	}
+}
 
 func TestIdentifyRequiresTheBearerSchemeAndAVerifier(test *testing.T) {
 	runtime := New(platform.Dependencies{Tokens: fake.Tokens{"valid": {UserID: "ana"}}})

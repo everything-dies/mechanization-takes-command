@@ -104,6 +104,8 @@ func mapError(err error) error {
 			kind = platform.ErrRejected
 		case "23505":
 			kind = platform.ErrConflict
+		case "SC409":
+			kind = platform.ErrGuarded
 		case "40001", "40P01":
 			kind = platform.ErrRetryTransaction
 		case "57014":

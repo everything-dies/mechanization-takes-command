@@ -144,6 +144,8 @@ var flowStoreContracts = []string{
 	"Flows.InsertGuard", "Flows.GuardRun", "Flows.RemoveGuard", "Flows.ListOpen", "Flows.ListExpired", "Flows.PruneEnded",
 }
 
+var flowStateContracts = []string{"ErrNewerStateVersion", "invalid_state_data", "flow_transitions_total"}
+
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},
 		doc:  "Transient decides which failures of another service may be retried. Without it, only platform.ErrUnavailable and platform.ErrTimeout are.",

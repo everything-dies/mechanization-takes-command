@@ -1,0 +1,168 @@
+package factory
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/qmuntal/stateless"
+	"go.opentelemetry.io/otel/attribute"
+)
+
+const (
+	flowPending   = "pending"
+	flowRunning   = "running"
+	flowReady     = "ready"
+	flowCompleted = "completed"
+	flowApplied   = "applied"
+	flowDiscarded = "discarded"
+	flowFailed    = "failed"
+	flowTimedOut  = "timed_out"
+)
+
+const (
+	flowDispatch          = "dispatched"
+	flowDispatchFailed    = "dispatch_failed"
+	flowComplete          = "completed"
+	flowCompleteForReview = "completed_for_review"
+	flowOutsideFailure    = "outside_failure"
+	flowExpire            = "expired"
+	flowApply             = "applied"
+	flowDiscard           = "discarded"
+)
+
+// ErrNewerStateVersion means the stored flow state requires a newer build.
+var ErrNewerStateVersion = errors.New("flow state requires a newer build")
+
+const invalidFlowState = "invalid_state_data"
+
+var errFlowStateDecode = errors.New(invalidFlowState)
+
+var terminalFlowStates = [...]string{flowCompleted, flowApplied, flowDiscarded, flowFailed, flowTimedOut}
+
+type flowDecodeFailure struct{}
+
+func flowMachine(read func(context.Context) (stateless.State, error), write func(context.Context, stateless.State) error) *stateless.StateMachine {
+	machine := stateless.NewStateMachineWithExternalStorage(read, write, stateless.FiringImmediate)
+	machine.OnUnhandledTrigger(func(context.Context, stateless.State, stateless.Trigger, []string) error {
+		return platform.ErrConflict
+	})
+	for _, state := range []string{flowPending, flowRunning} {
+		machine.Configure(state).
+			Permit(flowComplete, flowCompleted).
+			Permit(flowCompleteForReview, flowReady).
+			Permit(flowOutsideFailure, flowFailed).
+			Permit(flowExpire, flowTimedOut)
+	}
+	machine.Configure(flowPending).Permit(flowDispatch, flowRunning).Permit(flowDispatchFailed, flowFailed)
+	machine.Configure(flowRunning).Ignore(flowDispatch).Ignore(flowDispatchFailed)
+	decodeFailed := func(_ context.Context, args ...any) bool {
+		return len(args) == 1 && args[0] == (flowDecodeFailure{})
+	}
+	machine.Configure(flowReady).
+		Permit(flowApply, flowApplied).
+		Permit(flowDiscard, flowDiscarded).
+		Permit(flowExpire, flowTimedOut).
+		Permit(flowOutsideFailure, flowFailed, decodeFailed).
+		Ignore(flowOutsideFailure, func(ctx context.Context, args ...any) bool { return !decodeFailed(ctx, args...) }).
+		Ignore(flowDispatch).Ignore(flowDispatchFailed).Ignore(flowComplete).Ignore(flowCompleteForReview)
+	for _, state := range terminalFlowStates {
+		machine.Configure(state).Ignore(flowDispatch).Ignore(flowDispatchFailed).
+			Ignore(flowComplete).Ignore(flowCompleteForReview).Ignore(flowOutsideFailure)
+	}
+	return machine
+}
+
+func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
+	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) error {
+	flows := runtime.Deps.Flows
+	if flows == nil {
+		return platform.ErrUnavailable
+	}
+	var expiredReview, decodeFailed bool
+	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
+		expiredReview, decodeFailed = false, false
+		run, err := flows.Lock(ctx, tx, feature, id)
+		if err != nil {
+			return err
+		}
+		if run.StateVersion > buildVersion {
+			return ErrNewerStateVersion
+		}
+		now := trackedNow(runtime)
+		event := trigger
+		if !now.Before(run.ExpiresAt) {
+			switch trigger {
+			case flowApply, flowDiscard:
+				if run.State == flowReady {
+					event, expiredReview = flowExpire, true
+				}
+			case flowComplete, flowCompleteForReview, flowOutsideFailure:
+				if run.State == flowPending || run.State == flowRunning || run.State == flowReady {
+					event = flowExpire
+				}
+			}
+		} else if trigger == flowExpire {
+			return platform.ErrConflict
+		}
+		machine := flowMachine(func(context.Context) (stateless.State, error) { return run.State, nil },
+			func(ctx context.Context, destination stateless.State) error {
+				var state S
+				if event != flowExpire && !decodeFailed {
+					if err := json.Unmarshal(run.StateData, &state); err != nil {
+						return errFlowStateDecode
+					}
+				}
+				next := destination.(string)
+				if slices.Contains(terminalFlowStates[:], next) {
+					if _, err := flows.RemoveGuard(ctx, tx, run.ID); err != nil {
+						return err
+					}
+					run.FinishedAt = now
+				}
+				switch {
+				case decodeFailed:
+					run.FailureCode = invalidFlowState
+				case event != flowExpire && mutate != nil:
+					saved := bytes.Clone(run.StateData)
+					if err := mutate(tx, &run, state); err != nil {
+						return err
+					}
+					if !bytes.Equal(saved, run.StateData) {
+						run.StateVersion = buildVersion // an older build must not read state that this build wrote
+					}
+				}
+				switch next {
+				case flowRunning:
+					run.StartedAt = now
+				case flowReady:
+					run.ExpiresAt = now.Add(reviewMaxAge)
+				}
+				run.State = next
+				return flows.Save(ctx, tx, run)
+			})
+		if err := machine.FireCtx(ctx, event); !errors.Is(err, errFlowStateDecode) {
+			return err
+		}
+		decodeFailed = true
+		return machine.FireCtx(ctx, flowOutsideFailure, flowDecodeFailure{})
+	})
+	if err != nil {
+		return err
+	}
+	if expiredReview {
+		return Conflict("the flow review expired")
+	}
+	if decodeFailed {
+		runtime.Count((featureScope{name: feature}).context(ctx), "flow_transitions_total",
+			attribute.String("transition", flowFailed), attribute.String("reason", invalidFlowState))
+		if trigger == flowApply || trigger == flowDiscard {
+			return Conflict("the saved state of the flow cannot be read")
+		}
+	}
+	return nil
+}

@@ -134,7 +134,8 @@ func Answer(err error) (int, string) {
 		return status.Code, status.Message
 	case errors.As(err, &field):
 		return http.StatusBadRequest, field.Error()
-	case errors.Is(err, ErrBreakerOpen), errors.Is(err, platform.ErrUnavailable), errors.Is(err, platform.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrBreakerOpen), errors.Is(err, ErrNewerStateVersion), errors.Is(err, platform.ErrUnavailable),
+		errors.Is(err, platform.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 		return http.StatusServiceUnavailable, "a service this needs is unavailable; try again later"
 	case errors.Is(err, platform.ErrRejected):
 		return http.StatusUnprocessableEntity, "the request was refused by a service it needs"

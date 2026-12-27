@@ -1066,7 +1066,7 @@ A human reads the request, adds the contract to the build and to this reference,
 | `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
 | `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
 | `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |
-| `flow_runs.state_version` | Records the version of the saved state. Poll and timeout scans skip rows written by a higher version. |
+| `flow_runs.state_version` | Records the version of the saved state. A build that saves changed state writes its own version. Poll and timeout scans skip rows written by a higher version. |
 | `Flows.Insert` | Inserts a run and its city mapping together. |
 | `Flows.Lookup` | Loads a run for a feature in the current city. |
 | `Flows.Lock` | Loads and locks the run by ID in the current city. |
@@ -1079,6 +1079,29 @@ A human reads the request, adds the contract to the build and to this reference,
 | `Flows.ListOpen` | Pages through `pending`, `running` and `ready` runs in state, expiry and ID order. |
 | `Flows.ListExpired` | Pages through open runs whose expiry is at or before the cutoff, in the same order. |
 | `Flows.PruneEnded` | Deletes finished terminal runs through the cutoff and their city mappings in one city transaction. |
+
+### Flow state transitions
+
+Each destination names the next state. `ignore` keeps the row and its result. `conflict` returns `platform.ErrConflict` (HTTP 409). The five terminal states keep their saved result.
+
+| State | `dispatched` | `dispatch_failed` | `completed` | `completed_for_review` | `outside_failure` | `expired` | `applied` | `discarded` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `pending` | `running` | `failed` | `completed` | `ready` | `failed` | `timed_out` | `conflict` | `conflict` |
+| `running` | `ignore` | `ignore` | `completed` | `ready` | `failed` | `timed_out` | `conflict` | `conflict` |
+| `ready` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` or `failed` on decode error | `timed_out` | `applied` | `discarded` |
+| `completed` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
+| `applied` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
+| `discarded` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
+| `failed` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
+| `timed_out` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
+
+The runtime checks expiry under the run lock. Completions at or after expiry fire `expired` on open runs. A run entering `ready` gets a new expiry based on `review.maxAge` and keeps its guard. Apply and discard at or after the review expiry commit `timed_out` before returning HTTP 409. Apply and discard on a run whose saved state cannot be decoded commit `failed` before returning HTTP 409. Every transition into a terminal state removes the guard in the same transaction.
+
+| Runtime contract | Meaning |
+| --- | --- |
+| `ErrNewerStateVersion` | The build returns HTTP 503 and leaves a run written by a higher state version untouched. |
+| `invalid_state_data` | When a transition cannot decode saved state, the run moves to `failed` with this safe code. |
+| `flow_transitions_total` | A committed state decode failure counts as a `failed` transition with reason `invalid_state_data`. |
 
 ## Part 7. Schedules (`"kind": "schedule"`)
 

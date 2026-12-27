@@ -224,6 +224,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `Deliveries.Status` |", "relay contract Deliveries.Status"},
 		{"| `Flows.ListExpired` |", "flow store contract Flows.ListExpired"},
 		{"| `flow_runs.state_version` |", "flow store contract flow_runs.state_version"},
+		{"| `ErrNewerStateVersion` |", "flow state contract ErrNewerStateVersion"},
 		{"| `Item` |", "type Item"},
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
@@ -285,6 +286,11 @@ func missingReferenceEntries(reference string) []string {
 	for _, contract := range flowStoreContracts {
 		if !rows[contract] {
 			missing = append(missing, "flow store contract "+contract)
+		}
+	}
+	for _, contract := range flowStateContracts {
+		if !rows[contract] {
+			missing = append(missing, "flow state contract "+contract)
 		}
 	}
 	for _, field := range sinkPolicyFields {

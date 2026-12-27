@@ -79,7 +79,7 @@ func (store *ScheduleStore) Decide(ctx context.Context, key platform.ScheduleKey
 		}
 		if lockedUntil != nil && lockedUntil.After(scheduledAt) {
 			_, err := tx.Exec(ctx, `UPDATE public.schedule_state SET last_scheduled_at = $4, version = version + 1,
-				last_outcome = 'busy', ticks_total = ticks_total + 1, busy_total = busy_total + 1
+				ticks_total = ticks_total + 1, busy_total = busy_total + 1, skipped_total = skipped_total + 1
 				WHERE region = $1 AND tenant_scope = $2 AND job_name = $3`, key.Region, key.Tenant, key.Name, scheduledAt)
 			decision.Outcome = "busy"
 			return err
@@ -94,7 +94,8 @@ func (store *ScheduleStore) Decide(ctx context.Context, key platform.ScheduleKey
 		token++
 		_, err := tx.Exec(ctx, `UPDATE public.schedule_state SET last_scheduled_at = $4, owner_token = $5, version = version + 1,
 			acquired_at = $6, min_until = $7, locked_until = $8, last_outcome = 'acquired',
-			ticks_total = ticks_total + 1, started_total = started_total + 1
+			ticks_total = ticks_total + 1, started_total = started_total + 1,
+			failed_total = failed_total + CASE WHEN last_outcome = 'acquired' THEN 1 ELSE 0 END
 			WHERE region = $1 AND tenant_scope = $2 AND job_name = $3`,
 			key.Region, key.Tenant, key.Name, scheduledAt, token, now, minEnd, until)
 		if err != nil {
@@ -158,9 +159,12 @@ func (store *ScheduleStore) Finish(ctx context.Context, lease platform.Lease, ou
 		}
 		tx := raw.(*transaction)
 		_, err := tx.native.Exec(ctx, `UPDATE public.schedule_state SET version = version + 1,
-			locked_until = GREATEST(clock_timestamp(), min_until), last_outcome = $5
+			locked_until = GREATEST(clock_timestamp(), min_until), last_outcome = $5,
+			ran_total = ran_total + CASE WHEN $5 = 'success' THEN 1 ELSE 0 END,
+			idle_total = idle_total + CASE WHEN $5 = 'empty' THEN 1 ELSE 0 END,
+			failed_total = failed_total + CASE WHEN $5 = 'failed' THEN 1 ELSE 0 END
 			WHERE region = $1 AND tenant_scope = $2 AND job_name = $3 AND owner_token = $4
-			AND locked_until > clock_timestamp()`,
+			AND last_outcome = 'acquired' AND locked_until > clock_timestamp()`,
 			lease.Key.Region, lease.Key.Tenant, lease.Key.Name, lease.Token, outcome)
 		return err
 	})
@@ -183,14 +187,15 @@ func (store *ScheduleStore) SaveSweepCursor(ctx context.Context, lease platform.
 	})
 }
 
-// Ticks reads durable tick and busy totals once per region and job, including tenant-scoped jobs.
+// Ticks reads durable tick and outcome totals once per region and job, including tenant-scoped jobs.
 func (store *ScheduleStore) Ticks(ctx context.Context, region string) ([]platform.ScheduleTicks, error) {
 	var totals []platform.ScheduleTicks
 	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", platform.EveryTenant); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT region, job_name, sum(ticks_total)::bigint, sum(busy_total)::bigint
+		rows, err := tx.Query(ctx, `SELECT region, job_name, sum(ticks_total)::bigint, sum(busy_total)::bigint,
+			sum(ran_total)::bigint, sum(idle_total)::bigint, sum(skipped_total)::bigint, sum(failed_total)::bigint
 			FROM public.schedule_state WHERE region = $1 GROUP BY region, job_name ORDER BY region, job_name`, region)
 		if err != nil {
 			return err
@@ -198,7 +203,8 @@ func (store *ScheduleStore) Ticks(ctx context.Context, region string) ([]platfor
 		defer rows.Close()
 		for rows.Next() {
 			var total platform.ScheduleTicks
-			if err := rows.Scan(&total.Region, &total.Job, &total.Total, &total.Busy); err != nil {
+			if err := rows.Scan(&total.Region, &total.Job, &total.Total, &total.Busy,
+				&total.Ran, &total.Idle, &total.Skipped, &total.Failed); err != nil {
 				return err
 			}
 			totals = append(totals, total)
@@ -220,8 +226,13 @@ func (store *ScheduleStore) RegisterTickMetric(meter metric.Meter, region string
 			return err
 		}
 		for _, total := range totals {
-			observer.ObserveInt64(counter, total.Total,
-				metric.WithAttributes(attribute.String("feature", total.Job), attribute.String("job", total.Job), attribute.String("region", total.Region)))
+			for _, outcome := range [...]struct {
+				name  string
+				count int64
+			}{{"ran", total.Ran}, {"idle", total.Idle}, {"skipped", total.Skipped}, {"failed", total.Failed}} {
+				observer.ObserveInt64(counter, outcome.count, metric.WithAttributes(attribute.String("feature", total.Job),
+					attribute.String("job", total.Job), attribute.String("region", total.Region), attribute.String("outcome", outcome.name)))
+			}
 		}
 		return nil
 	}, counter)

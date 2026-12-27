@@ -156,6 +156,11 @@ var flowStoreContracts = []string{
 
 var flowStateContracts = []string{"ErrNewerStateVersion", "ErrDeferJob", "invalid_state_data", "flow_transitions_total"}
 
+var scheduleOutcomeContracts = []string{
+	"schedule_ticks_total", "ScheduleTicks.Ran", "ScheduleTicks.Idle", "ScheduleTicks.Skipped", "ScheduleTicks.Failed",
+	"schedule_state.ran_total", "schedule_state.idle_total", "schedule_state.skipped_total", "schedule_state.failed_total",
+}
+
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},
 		doc:  "Transient decides which failures of another service may be retried. Without it, only platform.ErrUnavailable and platform.ErrTimeout are.",

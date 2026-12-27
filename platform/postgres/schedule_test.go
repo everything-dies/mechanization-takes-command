@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"testing"
 	"time"
@@ -11,8 +12,11 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -265,13 +269,14 @@ func TestRegionalScheduleScopeIsReserved(test *testing.T) {
 func TestRegionalScheduleFence(test *testing.T) {
 	pool := storetest.New(test)
 	schedules := postgres.NewScheduleStore(pool)
+	replica := postgres.NewScheduleStore(independentPool(test, pool.Config()))
 	key := platform.ScheduleKey{Region: "west", Name: "regional-summary"}
 	at := databaseTime(test, pool).Truncate(time.Second).Add(-2 * time.Second)
 	owner, err := schedules.Decide(test.Context(), key, at, 0, time.Minute)
 	if err != nil || !owner.Acquired {
 		test.Fatalf("regional lease = %+v, %v", owner, err)
 	}
-	busy, err := schedules.Decide(test.Context(), key, at.Add(time.Second), 0, time.Minute)
+	busy, err := replica.Decide(test.Context(), key, at.Add(time.Second), 0, time.Minute)
 	if err != nil || busy.Outcome != "busy" {
 		test.Fatalf("contending occurrence = %+v, %v", busy, err)
 	}
@@ -285,9 +290,10 @@ func TestRegionalScheduleFence(test *testing.T) {
 		test.Fatal(err)
 	}
 	var outcome string
-	if err := storetest.Admin(test, pool).QueryRow(test.Context(), `SELECT last_outcome FROM public.schedule_state
-		WHERE region = $1 AND tenant_scope = '' AND job_name = $2`, key.Region, key.Name).Scan(&outcome); err != nil || outcome != "success" {
-		test.Fatalf("regional outcome = %q, %v", outcome, err)
+	var ran, skipped int64
+	if err := storetest.Admin(test, pool).QueryRow(test.Context(), `SELECT last_outcome, ran_total, skipped_total FROM public.schedule_state
+		WHERE region = $1 AND tenant_scope = '' AND job_name = $2`, key.Region, key.Name).Scan(&outcome, &ran, &skipped); err != nil || outcome != "success" || ran != 1 || skipped != 1 {
+		test.Fatalf("regional outcome = %q, ran = %d, skipped = %d, err = %v; want success, 1, 1", outcome, ran, skipped, err)
 	}
 }
 
@@ -330,6 +336,31 @@ func TestTickMetricCountsEmptyWorkOnce(test *testing.T) {
 	if crashed, err := store.Decide(test.Context(), key, at.Add(3*time.Second), 0, time.Minute); err != nil || !crashed.Acquired {
 		test.Fatalf("crash-window acquisition = %+v, %v", crashed, err)
 	}
+	assertTotals := func(store *postgres.ScheduleStore, want platform.ScheduleTicks) {
+		test.Helper()
+		got, err := store.Ticks(test.Context(), key.Region)
+		if err != nil || len(got) != 1 || got[0] != want {
+			test.Fatalf("ticks = %+v, %v, want %+v", got, err, want)
+		}
+	}
+	want := platform.ScheduleTicks{Region: key.Region, Job: key.Name, Total: 4, Busy: 1, Idle: 1, Skipped: 1, Failed: 1}
+	store = postgres.NewScheduleStore(independentPool(test, pool.Config()))
+	assertTotals(store, want)
+	if err := setLeaseExpiry(test.Context(), pool, key, at.Add(4*time.Second).Add(-time.Microsecond)); err != nil {
+		test.Fatal(err)
+	}
+	takeover, err := store.Decide(test.Context(), key, at.Add(4*time.Second), time.Minute, time.Hour)
+	if err != nil || !takeover.Acquired {
+		test.Fatalf("takeover acquisition = %+v, %v", takeover, err)
+	}
+	for _, outcome := range []string{"success", "failed"} {
+		if err := store.Finish(test.Context(), takeover.Lease, outcome); err != nil {
+			test.Fatalf("finish %s: %v", outcome, err)
+		}
+	}
+	want.Total, want.Ran, want.Failed = 5, 1, 2
+	assertTotals(store, want)
+
 	reader := sdkmetric.NewManualReader()
 	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	test.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(test.Context())) })
@@ -342,22 +373,94 @@ func TestTickMetricCountsEmptyWorkOnce(test *testing.T) {
 	if err := reader.Collect(test.Context(), &data); err != nil {
 		test.Fatal(err)
 	}
-	var total int64
+	counts := make(map[string]int64)
+	var points int
 	for _, scope := range data.ScopeMetrics {
 		for _, instrument := range scope.Metrics {
 			if instrument.Name != "schedule_ticks_total" {
 				continue
 			}
 			for _, point := range instrument.Data.(metricdata.Sum[int64]).DataPoints {
+				points++
+				feature, _ := point.Attributes.Value("feature")
 				job, hasJob := point.Attributes.Value("job")
 				region, hasRegion := point.Attributes.Value("region")
-				if hasJob && hasRegion && job.AsString() == key.Name && region.AsString() == key.Region {
-					total = point.Value
+				outcome, hasOutcome := point.Attributes.Value("outcome")
+				if !hasJob || !hasRegion || !hasOutcome || feature.AsString() != key.Name || job.AsString() != key.Name || region.AsString() != key.Region {
+					test.Fatalf("schedule_ticks_total attributes = %v, want feature and job %q, region %q and an outcome", point.Attributes, key.Name, key.Region)
 				}
+				counts[outcome.AsString()] = point.Value
 			}
 		}
 	}
-	if total != 4 {
-		test.Fatalf("durable logical tick metric = %d, want 4 after restart", total)
+	wantCounts := map[string]int64{"ran": 1, "idle": 1, "skipped": 1, "failed": 2}
+	if points != len(wantCounts) || !maps.Equal(counts, wantCounts) {
+		test.Fatalf("schedule_ticks_total: %d points %v, want %d points %v", points, counts, len(wantCounts), wantCounts)
 	}
+}
+
+func TestScheduleOutcomeMigrationUpDownUp(test *testing.T) {
+	ctx := test.Context()
+	admin := storetest.Admin(test, storetest.New(test))
+	database := stdlib.OpenDBFromPool(admin)
+	test.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			test.Error(err)
+		}
+	})
+	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	const version = 38
+	down := func() {
+		test.Helper()
+		if _, err := provider.DownTo(ctx, version-1); err != nil {
+			test.Fatalf("roll back schedule outcomes: %v", err)
+		}
+	}
+	down()
+	if _, err := admin.Exec(ctx, `INSERT INTO public.schedule_state
+		(tenant, id, region, tenant_scope, job_name, ticks_total, started_total, busy_total)
+		VALUES ('lisbon', 'price-pilots', 'west', 'lisbon', 'expire-price-pilots', 7, 5, 2)`); err != nil {
+		test.Fatal(err)
+	}
+	columns := []string{"ran_total", "idle_total", "skipped_total", "failed_total"}
+	up := func() {
+		test.Helper()
+		if _, err := provider.UpTo(ctx, version); err != nil {
+			test.Fatalf("apply schedule outcomes: %v", err)
+		}
+		var counts [7]int64
+		err := admin.QueryRow(ctx, `SELECT ticks_total, started_total, busy_total, ran_total, idle_total, skipped_total, failed_total
+			FROM public.schedule_state WHERE id = 'price-pilots'`).Scan(&counts[0], &counts[1], &counts[2], &counts[3], &counts[4], &counts[5], &counts[6])
+		if want := [7]int64{7, 5, 2, 0, 0, 0, 0}; err != nil || counts != want {
+			test.Fatalf("seeded schedule counters = %v, %v, want %v", counts, err, want)
+		}
+		for _, column := range columns {
+			update := "UPDATE public.schedule_state SET " + pgx.Identifier{column}.Sanitize() + " = "
+			for value, state := range map[string]string{"-1": "23514", "NULL": "23502"} {
+				if _, err := admin.Exec(ctx, update+value); err == nil {
+					test.Fatalf("%s accepted %s", column, value)
+				} else {
+					expectSQLState(test, err, state)
+				}
+			}
+			var count int64
+			if err := admin.QueryRow(ctx, update+"DEFAULT RETURNING "+pgx.Identifier{column}.Sanitize()).Scan(&count); err != nil || count != 0 {
+				test.Fatalf("%s default = %d, %v, want zero", column, count, err)
+			}
+		}
+	}
+	up()
+	down()
+	for _, column := range columns {
+		_, err := admin.Exec(ctx, "SELECT "+pgx.Identifier{column}.Sanitize()+" FROM public.schedule_state")
+		if err == nil {
+			test.Fatalf("rollback kept column %s", column)
+		}
+		expectSQLState(test, err, "42703")
+	}
+	up()
 }

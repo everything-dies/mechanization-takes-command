@@ -78,7 +78,10 @@ func (worker *scheduleWorker) dispatch(ctx context.Context, occurrence time.Time
 	})
 	cancelListing()
 	if err != nil {
-		worker.logFailure(ctx, "", "city enumeration")
+		// The next occurrence also cancels the listing. Only a stop of the service makes no line.
+		if ctx.Err() == nil {
+			worker.logFailure(ctx, "", "city enumeration")
+		}
 		return
 	}
 	for _, tenant := range tenants {

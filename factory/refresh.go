@@ -48,6 +48,9 @@ func RegisterRefresh[Observation any](runtime *Runtime, service *Service, task S
 						Flags: runtime.flags(fenced, tick.Tenant, task.Flags)}
 					return reconcile(fenced, env, item, tick)
 				})
+				if errors.Is(err, platform.ErrLeaseLost) {
+					return worked, errors.Join(firstError, err)
+				}
 				worked = true
 				if firstError == nil {
 					firstError = err

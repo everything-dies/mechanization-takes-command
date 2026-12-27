@@ -36,7 +36,7 @@ func startTask(test *testing.T, pool *pgxpool.Pool, database platform.Store, nam
 	clock := fake.NewControlledClock()
 	clock.Advance(now.Sub(clock.Now()))
 	leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(pool), finished: make(chan sweepCompletion, 1)}
-	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "west", Intervals: map[string]time.Duration{name: time.Microsecond}},
+	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "west", Intervals: map[string]time.Duration{name: 2 * time.Second}},
 		Clock: clock, Store: database, Tenants: postgres.NewTenants(pool, platform.Deployment{Region: "west"}), Schedules: leases}
 	service, err := factory.Build(deps, mount)
 	if err != nil {

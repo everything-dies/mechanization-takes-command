@@ -94,10 +94,13 @@ func TestScheduleTickMetricServiceLifetime(test *testing.T) {
 	const name = "schedule_ticks_total"
 	check := func(reader *sdkmetric.ManualReader) {
 		instrument := collectMetrics(test, reader)[name]
-		assertMetricCounts(test, instrument, map[attribute.Distinct]int64{
-			metricSeries("feature", firstJob, "job", firstJob, "region", region):   2,
-			metricSeries("feature", secondJob, "job", secondJob, "region", region): 1,
-		})
+		want := make(map[attribute.Distinct]int64)
+		for job, idle := range map[string]int64{firstJob: 2, secondJob: 1} {
+			for outcome, count := range map[string]int64{"ran": 0, "idle": idle, "skipped": 0, "failed": 0} {
+				want[metricSeries("feature", job, "job", job, "region", region, "outcome", outcome)] = count
+			}
+		}
+		assertMetricCounts(test, instrument, want)
 		for _, point := range instrument.(metricdata.Sum[int64]).DataPoints {
 			assertMetricAttributes(test, name, point.Attributes)
 		}

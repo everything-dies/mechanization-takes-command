@@ -1228,7 +1228,7 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 | `source.row` | The selected city table for a sweep or poll. Refresh does not accept a source. |
 | `age` | An optional positive sweep duration. Subtract it from the lease acquisition time to get `Tick.Cutoff`. |
 | `lock` | Lease bounds for a recurring trigger. Startup tasks have no lock. |
-| `lock.min` | The minimum time a recurring occurrence remains held. |
+| `lock.min` | The minimum time a recurring occurrence remains held. For a fixed interval, it must be shorter than the interval configured at startup. |
 | `lock.max` | The maximum lease lifetime; it cannot be renewed. |
 | `deadline` | The positive time limit for one scoped invocation. |
 | `calls` | The existing retry and breaker policies for outside services. |
@@ -1258,10 +1258,22 @@ A sweep aliases the source row as `Item`, for example `type Item = tables.Tariff
 
 A poll aliases the source row as `Item`. The source table requires a `generation` column that identifies each insertion. The poll reads the row, closes the transaction, calls `Observe` through resilient service handles, then locks and rereads the row. It discards the observation if the row is absent, no longer matches the filter, or has a different generation or version. Each current observation commits independently. An isolated outside failure does not stop later items.
 
-A paged refresh calls `Fetch` with the configured limit and continuation. A page larger than the limit or a repeated nonempty continuation fails the invocation. Each item reconciles in its own scoped transaction; one item error does not roll back its neighbors. The source must not infer deletion from a partial response. Remove absent items only after a complete, identified source snapshot.
+A paged refresh calls `Fetch` with the configured limit and continuation. A page larger than the limit or a repeated nonempty continuation fails the invocation. Each item reconciles in its own scoped transaction; one item error does not roll back its neighbors. A lost lease stops the refresh immediately. The source must not infer deletion from a partial response. Remove absent items only after a complete, identified source snapshot.
 
 The continuation key lives in `schedule_state` for each job and city. The dispatcher saves progress under the current lease and wraps at the end of the range. Failed items and rows inserted before the cursor are eligible on the next pass.
 
 `factory.Tick` carries the region, optional tenant, scheduled time, start time and stable key. The fixed-interval occurrence is `t.Truncate(interval).UTC()`. A late dispatcher coalesces missed intervals to the latest due occurrence.
 
-`schedule_ticks_total` reports one value per job and region. The `feature` attribute is the job name. The service registers the observable counter at start and unregisters it at stop. Tenant tick counts are summed within their region. Each replica exposes the same durable total, so scrape one replica or take the maximum across replicas.
+| Schedule outcome contract | Meaning |
+|---|---|
+| `schedule_ticks_total` | Four points per job and region, with the `outcome` attribute set to `ran`, `idle`, `skipped` or `failed`. The `feature` attribute is the job name. |
+| `ScheduleTicks.Ran` | Acquired occurrences that finished successfully with work. |
+| `ScheduleTicks.Idle` | Acquired occurrences that finished with no work. |
+| `ScheduleTicks.Skipped` | Occurrences skipped because a lease was held at the scheduled time. |
+| `ScheduleTicks.Failed` | Acquired occurrences that finished with an error or were abandoned before the next acquisition. |
+| `schedule_state.ran_total` | Durable ran count for a schedule scope. |
+| `schedule_state.idle_total` | Durable idle count for a schedule scope. |
+| `schedule_state.skipped_total` | Durable skipped count for a schedule scope. |
+| `schedule_state.failed_total` | Durable failed count for a schedule scope. |
+
+The outcome counters start at zero on migration. The service registers the observable counter at start and unregisters it at stop. Tenant tick counts are summed within their region. Each replica exposes the same durable counts, so scrape one replica or take the maximum across replicas for each outcome.

@@ -87,6 +87,9 @@ func resolveSchedules(deps platform.Dependencies, tasks []ScheduleTask) ([]Sched
 			if err != nil {
 				return nil, fmt.Errorf("schedule %q: %w", task.Name, err)
 			}
+			if task.MinHold >= interval {
+				return nil, fmt.Errorf("schedule %q: lock.min %s must be shorter than interval %s", task.Name, task.MinHold, interval)
+			}
 			task.latest = func(at time.Time) (time.Time, error) { return IntervalOccurrence(at, interval) }
 			task.next = func(at time.Time) (time.Time, error) { return at.UTC().Truncate(interval).Add(interval), nil }
 		case "startup":

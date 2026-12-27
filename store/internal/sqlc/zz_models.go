@@ -200,6 +200,10 @@ type ScheduleStateRow struct {
 	StartedTotal    int64              `db:"started_total"`
 	BusyTotal       int64              `db:"busy_total"`
 	SweepAfter      pgtype.Text        `db:"sweep_after"`
+	RanTotal        int64              `db:"ran_total"`
+	IdleTotal       int64              `db:"idle_total"`
+	SkippedTotal    int64              `db:"skipped_total"`
+	FailedTotal     int64              `db:"failed_total"`
 }
 
 type ServiceSetting struct {

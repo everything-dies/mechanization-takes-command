@@ -90,6 +90,12 @@ func (tenants scheduleTestTenants) List(_ context.Context, after string, limit i
 	return nil, nil
 }
 
+type scheduleListFunc func(context.Context, string, int) ([]string, error)
+
+func (list scheduleListFunc) List(ctx context.Context, after string, limit int) ([]string, error) {
+	return list(ctx, after, limit)
+}
+
 type retryScheduleTestTenants struct {
 	scheduleTestTenants
 	attempts atomic.Int32
@@ -385,6 +391,137 @@ func TestScheduleDispatchRetriesTenantListing(test *testing.T) {
 	}
 	if err := service.Stop(test.Context()); err != nil {
 		test.Fatal(err)
+	}
+}
+
+func TestScheduleDispatchLogsOnlyNonCanceledCityEnumeration(test *testing.T) {
+	for _, fixture := range []struct {
+		name string
+		err  error
+		want int
+	}{{name: "stop"}, {name: "directory error", err: errors.New("city directory failed"), want: 1}} {
+		test.Run(fixture.name, func(test *testing.T) {
+			synctest.Test(test, func(test *testing.T) {
+				deps, _, _ := scheduleTestDependencies()
+				logger := &fake.Logger{}
+				deps.Logger = logger
+				entered := make(chan struct{})
+				deps.Tenants = scheduleListFunc(func(ctx context.Context, _ string, _ int) ([]string, error) {
+					close(entered)
+					if fixture.err != nil {
+						return nil, fixture.err
+					}
+					<-ctx.Done()
+					return nil, ctx.Err()
+				})
+				task := scheduleTestTask("tenant-summary", "tenant", func(context.Context, Env, Tick) error { return nil })
+				service := startScheduleTestService(test, deps, task)
+				synctest.Wait()
+				select {
+				case <-entered:
+				default:
+					test.Fatal("city enumeration did not start")
+				}
+				if err := service.Stop(test.Context()); err != nil {
+					test.Fatal(err)
+				}
+				count := 0
+				for _, line := range logger.Lines {
+					if line.Event == "schedule.failed" && line.Fields["reason"] == "city enumeration" {
+						count++
+					}
+				}
+				if count != fixture.want {
+					test.Fatalf("city enumeration failure logs = %d, want %d", count, fixture.want)
+				}
+			})
+		})
+	}
+}
+
+func TestScheduleDispatchLogsAnOccurrenceWithoutCities(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		deps, clock, _ := scheduleTestDependencies()
+		logger := &fake.Logger{}
+		deps.Logger = logger
+		var listings atomic.Int32
+		deps.Tenants = scheduleListFunc(func(context.Context, string, int) ([]string, error) {
+			listings.Add(1)
+			return nil, platform.ErrUnavailable
+		})
+		service := startScheduleTestService(test, deps, scheduleTestTask("tenant-summary", "tenant", func(context.Context, Env, Tick) error { return nil }))
+		synctest.Wait()
+		if listings.Load() != 1 || len(logger.Lines) != 0 {
+			test.Fatalf("before the next occurrence, listings = %d, log lines = %v, want one listing and no line", listings.Load(), logger.Lines)
+		}
+		clock.Advance(time.Minute)
+		synctest.Wait()
+		if len(logger.Lines) != 1 || logger.Lines[0].Event != "schedule.failed" || logger.Lines[0].Fields["reason"] != "city enumeration" {
+			test.Errorf("log lines of an occurrence without cities = %v, want one city enumeration failure", logger.Lines)
+		}
+		if err := service.Stop(test.Context()); err != nil {
+			test.Fatal(err)
+		}
+		if len(logger.Lines) != 1 {
+			test.Errorf("log lines after the stop = %v, want no new line", logger.Lines)
+		}
+	})
+}
+
+func TestScheduleStartRefusesMinimumHoldAtOrAboveInterval(test *testing.T) {
+	const interval = 30 * time.Second
+	for _, hold := range []time.Duration{interval, interval + time.Second} {
+		test.Run(hold.String(), func(test *testing.T) {
+			deps, _, _ := scheduleTestDependencies()
+			task := scheduleTestTask("regional-summary", "region", func(context.Context, Env, Tick) error { return nil })
+			task.Trigger, task.Interval, task.MinHold = "interval", task.Name, hold
+			deps.Intervals = map[string]time.Duration{task.Interval: interval}
+			service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+				return RegisterSchedule(runtime, service, task)
+			})
+			if err != nil {
+				test.Fatal(err)
+			}
+			test.Cleanup(func() {
+				if err := service.Stop(context.WithoutCancel(test.Context())); err != nil {
+					test.Error(err)
+				}
+			})
+			if err := service.Start(test.Context()); err == nil || !strings.Contains(err.Error(), task.Name) ||
+				!strings.Contains(err.Error(), "lock.min") || !strings.Contains(err.Error(), "interval "+interval.String()) {
+				test.Fatalf("start with lock.min %s and interval %s returned %v", hold, interval, err)
+			}
+		})
+	}
+}
+
+func TestRefreshStopsOnLeaseLoss(test *testing.T) {
+	deps, _, _ := scheduleTestDependencies()
+	runtime, service := New(deps), &Service{}
+	task := scheduleTestTask("refresh-driver-groups", "tenant", nil)
+	var cursors, reconciled []string
+	err := RegisterRefresh(runtime, service, task, 2,
+		func(_ context.Context, _ Services, _ Tick, request PageRequest) (Page[string], error) {
+			cursors = append(cursors, request.Cursor)
+			if request.Cursor == "" {
+				return Page[string]{Items: []string{"resident", "visitor"}, Next: "page-2"}, nil
+			}
+			return Page[string]{Items: []string{"staff", "delivery"}}, nil
+		}, func(_ context.Context, _ Env, item string, _ Tick) error {
+			reconciled = append(reconciled, item)
+			if item == "resident" {
+				return platform.ErrLeaseLost
+			}
+			return nil
+		})
+	if err != nil {
+		test.Fatal(err)
+	}
+	ctx := test.Context()
+	lease := platform.Lease{Key: platform.ScheduleKey{Tenant: "lisbon", Name: task.Name}}
+	worked, err := service.schedules[0].refresh(ctx, ctx, Services{}, Tick{Tenant: lease.Key.Tenant}, lease)
+	if worked || !errors.Is(err, platform.ErrLeaseLost) || !slices.Equal(cursors, []string{""}) || !slices.Equal(reconciled, []string{"resident"}) {
+		test.Fatalf("refresh worked=%t err=%v fetched cursors=%q reconciled=%v, want lease loss on resident and no further work", worked, err, cursors, reconciled)
 	}
 }
 

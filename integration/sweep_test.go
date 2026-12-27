@@ -291,6 +291,7 @@ func TestSweepEventuallyVisitsEveryKey(test *testing.T) {
 
 func TestTwoReplicasOneOwner(test *testing.T) {
 	const (
+		replicaInterval  = 3 * time.Second
 		secondStartBound = 5 * time.Second
 		busyPollBound    = 5 * time.Second
 		heldTaskMargin   = 5 * time.Second
@@ -312,7 +313,7 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 		clock := fake.NewControlledClock()
 		clock.Advance(clockStart.Sub(clock.Now()))
 		deployment := platform.Deployment{Region: "west", Cron: map[string]string{"replica-cron": "* * * * *"},
-			Intervals: map[string]time.Duration{"replica-interval": 100 * time.Millisecond, "regional-interval": 30 * time.Second}}
+			Intervals: map[string]time.Duration{"replica-interval": replicaInterval, "regional-interval": 30 * time.Second}}
 		leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(replicaPool), finished: finished, decisions: newObservedDecisions()}
 		deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: postgres.New(replicaPool),
 			Tenants: postgres.NewTenants(replicaPool, deployment), Schedules: leases}
@@ -379,7 +380,7 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	regionalBoundary := databaseNow.UTC().Truncate(30 * time.Second).Add(30 * time.Second)
-	clockBucket := databaseNow.UTC().Truncate(100 * time.Millisecond)
+	clockBucket := databaseNow.UTC().Truncate(replicaInterval)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	defer func() {
 		select {
@@ -396,7 +397,7 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	case <-time.After(5 * time.Second):
 		test.Fatal("first replica did not enter its interval transaction")
 	}
-	secondStart := clockBucket.Add(101 * time.Millisecond)
+	secondStart := clockBucket.Add(replicaInterval + time.Millisecond)
 	secondStartContext, cancelSecondStart := context.WithTimeout(test.Context(), secondStartBound)
 	defer cancelSecondStart()
 	second, secondLeases, secondClock := newService(secondPool, secondStart, secondStartContext, false, entered, release, secondFinished)

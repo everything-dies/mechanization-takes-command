@@ -17,11 +17,13 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	service.OutboxAttempts["tariff-changes"] = 8
 	service.OutboxWorkers["tariff-changes"] = 2
 	return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{
-		Name:       "optimize-zone-rates",
-		Route:      "POST /cities/{city}/zones/{zoneId}/optimize-rates",
-		Roles:      nil,
-		Tenant:     factory.TenantSource{From: "path", Param: "city"},
-		Permission: "write",
+		Name:          "optimize-zone-rates",
+		Route:         "POST /cities/{city}/zones/{zoneId}/optimize-rates",
+		Roles:         nil,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "zone-rates.optimization", Hide: nil},
+		Audit:         Audit,
 		Policies: map[string]factory.Policy{
 			"optimizer": {Attempts: 1, Base: 0, Max: 0, Timeout: 0, Failures: 0, Cooldown: 0},
 		},

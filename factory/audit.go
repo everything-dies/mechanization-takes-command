@@ -49,6 +49,19 @@ func (settings AuditSettings) record(env Env, feature string, change Change, bef
 	if !tx.wroteBusiness.Load() {
 		return nil
 	}
+	return settings.stage(env, tx, feature, change, before, after)
+}
+
+func (settings AuditSettings) recordFlow(tx *traced, caller platform.Identity, feature, state string, change Change) error {
+	if settings.Action == "" {
+		return nil
+	}
+	settings.Action += "." + state
+	env := Env{Tx: tx, Caller: caller, Services: Services{Clock: tx.runtime.Deps.Clock}}
+	return settings.stage(env, tx, feature, change, nil, nil)
+}
+
+func (settings AuditSettings) stage(env Env, tx *traced, feature string, change Change, before, after map[string]any) error {
 	actor := env.Caller.UserID
 	if env.Caller.Partner != "" {
 		actor = env.Caller.Partner

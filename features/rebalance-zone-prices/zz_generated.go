@@ -20,17 +20,19 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 	service.OutboxAttempts["zone-rebalance"] = 8
 	service.OutboxWorkers["zone-rebalance"] = 2
 	return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{
-		Name:         "rebalance-zone-prices",
-		Route:        "POST /cities/{city}/zones/{zoneId}/rebalance-prices",
-		Roles:        nil,
-		Tenant:       factory.TenantSource{From: "path", Param: "city"},
-		Permission:   "write",
-		StatusRoute:  "GET /cities/{city}/zone-rebalances/{runId}",
-		Mode:         "event",
-		MaxAge:       86400 * time.Second,
-		Retain:       2592000 * time.Second,
-		StateVersion: 1,
-		Attempts:     3,
+		Name:          "rebalance-zone-prices",
+		Route:         "POST /cities/{city}/zones/{zoneId}/rebalance-prices",
+		Roles:         nil,
+		Tenant:        factory.TenantSource{From: "path", Param: "city"},
+		Permission:    "write",
+		AuditSettings: factory.AuditSettings{Action: "zone-prices.rebalance", Hide: nil},
+		Audit:         Audit,
+		StatusRoute:   "GET /cities/{city}/zone-rebalances/{runId}",
+		Mode:          "event",
+		MaxAge:        86400 * time.Second,
+		Retain:        2592000 * time.Second,
+		StateVersion:  1,
+		Attempts:      3,
 		Bind: func(input *Input, request *http.Request) error {
 			input.ZoneID = factory.Text(request, "zoneId", "")
 			return nil

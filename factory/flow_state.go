@@ -77,14 +77,21 @@ func flowMachine(read func(context.Context) (stateless.State, error), write func
 	return machine
 }
 
-// flowOutcome reports what a committed trigger did instead of the requested transition.
-type flowOutcome struct{ expired, decodeFailed bool }
+// flowOutcome tells which transition a trigger caused, and when it was an expiry or an unreadable state instead.
+type flowOutcome struct {
+	from, to              string
+	expired, decodeFailed bool
+}
 
 func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature string) {
-	if outcome.decodeFailed {
-		runtime.Count((featureScope{name: feature}).context(ctx), "flow_transitions_total",
-			attribute.String("transition", flowFailed), attribute.String("reason", invalidFlowState))
+	if outcome.to == "" {
+		return
 	}
+	attributes := []attribute.KeyValue{attribute.String("from", outcome.from), attribute.String("to", outcome.to)}
+	if outcome.decodeFailed {
+		attributes = append(attributes, attribute.String("reason", invalidFlowState))
+	}
+	runtime.Count((featureScope{name: feature}).context(ctx), "flow_transitions_total", attributes...)
 }
 
 func checkFlowVersion(run platform.FlowRun, buildVersion int) error {
@@ -97,10 +104,10 @@ func checkFlowVersion(run platform.FlowRun, buildVersion int) error {
 func flowExpired(run platform.FlowRun, now time.Time) bool { return !now.Before(run.ExpiresAt) }
 
 // transitionFlow applies the request of a caller to one run. After the run is locked, needed can answer that it needs no change.
-func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
-	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
+func (endpoint FlowEndpoint[I, S, R]) transitionFlow(ctx context.Context, runtime *Runtime, caller platform.Identity, id,
+	trigger string, needed func(platform.FlowRun) (bool, error),
 	mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, error) {
-	run, outcome, err := commitFlow(ctx, runtime, tenant, feature, id, buildVersion, reviewMaxAge, trigger, needed, mutate)
+	run, outcome, err := endpoint.commitFlow(ctx, runtime, caller, id, trigger, needed, mutate)
 	switch {
 	case err != nil:
 		return platform.FlowRun{}, err
@@ -113,8 +120,8 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 }
 
 // commitFlow applies a trigger to one run. The outcome tells when it saved an expiry or an unreadable state instead.
-func commitFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
-	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
+func (endpoint FlowEndpoint[I, S, R]) commitFlow(ctx context.Context, runtime *Runtime, caller platform.Identity, id,
+	trigger string, needed func(platform.FlowRun) (bool, error),
 	mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, flowOutcome, error) {
 	flows := runtime.Deps.Flows
 	var run platform.FlowRun
@@ -122,13 +129,13 @@ func commitFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, i
 	if flows == nil {
 		return run, outcome, platform.ErrUnavailable
 	}
-	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
+	err := runtime.transaction(ctx, caller.Tenant, func(tx *traced) error {
 		var err error
-		run, err = flows.Lock(ctx, tx, feature, id)
+		run, err = flows.Lock(ctx, tx, endpoint.Name, id)
 		if err != nil {
 			return err
 		}
-		if versionError := checkFlowVersion(run, buildVersion); versionError != nil {
+		if versionError := checkFlowVersion(run, endpoint.StateVersion); versionError != nil {
 			return versionError
 		}
 		if needed != nil {
@@ -136,25 +143,25 @@ func commitFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, i
 				return neededError
 			}
 		}
-		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
-		if err == nil && outcome == (flowOutcome{}) {
+		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, caller, trigger, mutate)
+		if err == nil && !outcome.expired && !outcome.decodeFailed {
 			// Use the stored timestamp precision in the first answer as well as in repeats.
-			run, err = flows.Lookup(ctx, tx, feature, id)
+			run, err = flows.Lookup(ctx, tx, endpoint.Name, id)
 		}
 		return err
 	})
 	if err != nil {
 		return platform.FlowRun{}, flowOutcome{}, err
 	}
-	outcome.count(ctx, runtime, feature)
+	outcome.count(ctx, runtime, endpoint.Name)
 	return run, outcome, nil
 }
 
 // fireFlow applies one trigger to a run that the transaction has locked. No other function writes the state of a run.
-func fireFlow[S any](ctx context.Context, runtime *Runtime, tx *traced, run platform.FlowRun, buildVersion int,
-	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (flowOutcome, error) {
+func (endpoint FlowEndpoint[I, S, R]) fireFlow(ctx context.Context, runtime *Runtime, tx *traced, run platform.FlowRun,
+	caller platform.Identity, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (flowOutcome, error) {
 	var outcome flowOutcome
-	if err := checkFlowVersion(run, buildVersion); err != nil {
+	if err := checkFlowVersion(run, endpoint.StateVersion); err != nil {
 		return outcome, err
 	}
 	flows, now, event := runtime.Deps.Flows, trackedNow(runtime), trigger
@@ -200,21 +207,47 @@ func fireFlow[S any](ctx context.Context, runtime *Runtime, tx *traced, run plat
 					return err
 				}
 				if !bytes.Equal(saved, run.StateData) {
-					run.StateVersion = buildVersion // an older build must not read state that this build wrote
+					run.StateVersion = endpoint.StateVersion // an older build must not read state that this build wrote
 				}
 			}
 			switch next {
 			case flowRunning:
 				run.StartedAt = now
 			case flowReady:
-				run.ExpiresAt = now.Add(reviewMaxAge)
+				run.ExpiresAt = now.Add(endpoint.ReviewMaxAge)
 			}
+			from := run.State
 			run.State = next
-			return flows.Save(ctx, tx, run)
+			if err := flows.Save(ctx, tx, run); err != nil {
+				return err
+			}
+			outcome.from, outcome.to = from, next
+			return endpoint.auditTransition(tx, caller, run, state)
 		})
 	if err := machine.FireCtx(ctx, event); !errors.Is(err, errFlowStateDecode) {
 		return outcome, err
 	}
 	outcome.decodeFailed = true
-	return outcome, machine.FireCtx(ctx, flowOutsideFailure, flowDecodeFailure{})
+	err := machine.FireCtx(ctx, flowOutsideFailure, flowDecodeFailure{})
+	return outcome, err
+}
+
+func (endpoint FlowEndpoint[I, S, R]) auditTransition(tx *traced, caller platform.Identity, run platform.FlowRun, state S) error {
+	if endpoint.AuditSettings.Action == "" || run.State == flowRunning {
+		return nil
+	}
+	change := Change{Subject: run.ID}
+	switch run.State {
+	case flowFailed, flowTimedOut:
+		if run.FailureCode != "" {
+			change.Detail = map[string]any{"code": run.FailureCode}
+		}
+	default:
+		var result R
+		if err := json.Unmarshal(run.Result, &result); err != nil {
+			return err
+		}
+		change = endpoint.Audit(state, result)
+	}
+	return endpoint.AuditSettings.recordFlow(tx, caller, endpoint.Name, run.State, change)
 }

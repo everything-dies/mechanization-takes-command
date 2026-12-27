@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -195,4 +196,127 @@ func auditRequest(test *testing.T, service Service, method, path string) *httpte
 	reply := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(reply, request)
 	return reply
+}
+
+func TestAuditOfEachKind(test *testing.T) {
+	test.Run("http", TestAuditCommitsOnceAndRollsBack)
+	for _, kind := range []string{"saga", "consumer", "projection", "schedule"} {
+		test.Run(kind, func(test *testing.T) {
+			test.Run("commit", func(test *testing.T) { testWorkAudit(test, kind, nil) })
+			test.Run("rollback", func(test *testing.T) { testWorkAudit(test, kind, errors.New("audit insert failed")) })
+		})
+	}
+}
+
+func testWorkAudit(test *testing.T, kind string, failure error) {
+	test.Helper()
+	pool := storetest.New(test)
+	database := postgres.New(pool)
+	feature := "update-tariff-" + kind
+	const topic = "tariff.changed"
+	settings := AuditSettings{Action: "tariff.changed"}
+	change := Change{Subject: "tariffs/central"}
+	deps := platform.Dependencies{
+		// The wrapper hides the attempt store, so a pull consumer needs no cleanup job here.
+		Store: publishFailureStore{database, map[string]error{auditTopic: failure}},
+		Clock: fake.NewClock(), Logger: &fake.Logger{}, Queue: &fake.Queue{Topics: map[string]bool{topic: true}},
+		Tokens: fake.Tokens{"officer": {UserID: "officer", Tenant: "lisbon"}},
+		Tenants: scheduleListFunc(func(_ context.Context, after string, _ int) ([]string, error) {
+			if after == "" {
+				return []string{"lisbon"}, nil
+			}
+			return nil, nil
+		}),
+	}
+	write := func(env Env) error {
+		_, err := env.Tx.Put("draft-tariffs", "central", "Central", platform.Absent)
+		return err
+	}
+	audit := func(struct{}) Change { return change }
+	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		switch kind {
+		case "saga":
+			return ServeSaga(runtime, service, SagaEndpoint[struct{}, struct{}, struct{}]{
+				Name: feature, Route: "POST /tariffs", Deadline: time.Second,
+				Validate:  func(struct{}) error { return nil },
+				Authorize: func(platform.Identity, struct{}) error { return nil },
+				Begin:     func(platform.Identity, struct{}) struct{} { return struct{}{} },
+				Steps:     []Step[struct{}]{{Name: "prepare", Do: func(context.Context, *struct{}) error { return nil }}},
+				Finish: func(_ context.Context, env Env, _ string, _ struct{}) (struct{}, error) {
+					return struct{}{}, write(env)
+				},
+				AuditSettings: settings, Audit: func(_ struct{}, output struct{}) Change { return audit(output) },
+			})
+		case "consumer":
+			return Subscribe(runtime, service, Subscriber[struct{}]{
+				Name: feature, Topic: topic, Attempts: 3, Identify: func(struct{}) string { return "central" },
+				Handle:        func(_ context.Context, env Env, _ struct{}) error { return write(env) },
+				AuditSettings: settings, Audit: audit,
+			})
+		case "projection":
+			return Follow(runtime, service, Projection[struct{}, string]{
+				Name: feature, Topic: topic, View: "tariff-summary", Attempts: 3,
+				Order:         func(struct{}) (string, int64) { return "central", 1 },
+				Project:       func(string, struct{}) (string, error) { return "Central", nil },
+				AuditSettings: settings, Audit: audit,
+			})
+		default:
+			return RegisterSchedule(runtime, service, ScheduleTask{
+				Name: feature, Trigger: "startup", Scope: "tenant", Task: "run", Deadline: time.Second,
+				Run: func(_ context.Context, env Env, _ Tick) error {
+					if err := write(env); err != nil {
+						return err
+					}
+					return settings.Record(env, feature, change)
+				},
+			})
+		}
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	actor := "system:" + feature
+	if kind == "schedule" && failure != nil {
+		if err := service.Start(test.Context()); !errors.Is(err, failure) {
+			test.Fatalf("schedule startup returned %v, want %v", err, failure)
+		}
+	} else {
+		startTestService(test, service)
+		switch kind {
+		case "saga":
+			actor = "officer"
+			want := http.StatusCreated
+			if failure != nil {
+				want = http.StatusInternalServerError
+			}
+			if reply := auditRequest(test, service, http.MethodPost, "/tariffs"); reply.Code != want {
+				test.Fatalf("saga status = %d, want %d, body = %s", reply.Code, want, reply.Body)
+			}
+		case "consumer", "projection":
+			err := service.Subscriptions[topic].Handler(test.Context(), platform.Message{
+				ID: "central", Tenant: "lisbon", Topic: topic, Attempt: 1, Body: json.RawMessage("{}"),
+			})
+			if !errors.Is(err, failure) {
+				test.Fatalf("%s delivery returned %v, want %v", kind, err, failure)
+			}
+		}
+	}
+	messages := outboxMessages(test, pool, auditTopic)
+	if failure != nil {
+		if len(messages) != 0 {
+			test.Fatalf("rolled-back %s staged %d audit records, want 0", kind, len(messages))
+		}
+		return
+	}
+	if len(messages) != 1 {
+		test.Fatalf("committed %s staged %d audit records, want 1", kind, len(messages))
+	}
+	var record auditRecord
+	if err := json.Unmarshal(messages[0].Body, &record); err != nil {
+		test.Fatal(err)
+	}
+	if record.Actor != actor || record.Feature != feature || record.Action != settings.Action || record.Subject != change.Subject || record.Tenant != "lisbon" {
+		test.Fatalf("%s audit = %+v, want actor %s, feature %s, action %s, subject %s and city lisbon",
+			kind, record, actor, feature, settings.Action, change.Subject)
+	}
 }

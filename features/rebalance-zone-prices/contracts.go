@@ -73,3 +73,7 @@ func Complete(_ context.Context, env factory.Env, state State, event Event) (Res
 		Result
 	}{state.RunID, env.Caller.Tenant, state.ZoneID, result})
 }
+
+func Audit(state State, result Result) factory.Change {
+	return factory.Change{Subject: "zones/" + state.ZoneID, Detail: map[string]any{"hourlyRate": result.HourlyRate}}
+}

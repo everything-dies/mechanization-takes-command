@@ -110,3 +110,9 @@ func Apply(ctx context.Context, env factory.Env, state State, result Result) err
 
 // Discard leaves the pilot unchanged.
 func Discard(context.Context, factory.Env, State, Result) error { return nil }
+
+func Audit(state State, result Result) factory.Change {
+	return factory.Change{Subject: "price-pilots/" + state.PilotID, Detail: map[string]any{
+		"sampleSize": result.SampleSize, "minimumEffect": state.MinimumEffect, "jobId": state.JobID,
+	}}
+}

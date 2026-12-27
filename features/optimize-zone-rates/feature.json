@@ -16,5 +16,5 @@
   "retain": "720h",
   "stateVersion": 1,
   "publish": {"zone-rates.optimized": ["tariff-changes"]},
-  "audit": false
+  "audit": {"action": "zone-rates.optimization"}
 }

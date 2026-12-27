@@ -172,7 +172,8 @@ func readFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, guarded b
 
 func fireTestFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, trigger string, mutate func(*traced, *platform.FlowRun, string) error) error {
 	test.Helper()
-	_, err := transitionFlow(test.Context(), runtime, run.Tenant, run.Feature, run.ID, 2, flowTestReviewAge, trigger, nil, mutate)
+	endpoint := FlowEndpoint[struct{}, string, int]{Name: run.Feature, StateVersion: 2, ReviewMaxAge: flowTestReviewAge}
+	_, err := endpoint.transitionFlow(test.Context(), runtime, platform.Identity{Tenant: run.Tenant}, run.ID, trigger, nil, mutate)
 	return err
 }
 
@@ -361,8 +362,94 @@ func TestFlowStateVersions(test *testing.T) {
 				test.Fatalf("incompatible run = %+v, want failed, invalid_state_data, state version %d", got, before.StateVersion)
 			}
 			assertMetricCounts(test, collectMetrics(test, reader)["flow_transitions_total"], map[attribute.Distinct]int64{
-				metricSeries("feature", flowTestFeature, "transition", "failed", "reason", "invalid_state_data"): 1,
+				metricSeries("feature", flowTestFeature, "from", fixture.state, "to", "failed", "reason", "invalid_state_data"): 1,
 			})
 		})
 	}
+}
+
+func TestFlowStartRequiresAuditContract(test *testing.T) {
+	endpoint := flowScheduleEndpoint()
+	endpoint.AuditSettings = AuditSettings{Action: "tariff.reviewed"}
+	err := ServeFlow(New(platform.Dependencies{}), &Service{}, endpoint)
+	if err == nil || !strings.Contains(err.Error(), "requires Audit") {
+		test.Fatalf("ServeFlow with no Audit = %v, want an Audit requirement", err)
+	}
+}
+
+type flowMetricsRollbackStore struct{ platform.Store }
+
+var errFlowMetricsRollback = errors.New("tariff transition commit failed")
+
+func (database flowMetricsRollbackStore) Transaction(ctx context.Context, options platform.TxOptions, work func(platform.Tx) error) error {
+	return database.Store.Transaction(ctx, options, func(tx platform.Tx) error {
+		if err := work(tx); err != nil {
+			return err
+		}
+		return errFlowMetricsRollback
+	})
+}
+
+func TestFlowTransitionMetrics(test *testing.T) {
+	clock := fake.NewClock()
+	deps := platform.Dependencies{Store: newPostgresStore(test), Flows: postgres.Flows{}, Clock: clock}
+	reader := metricReader(test, &deps)
+	runtime := New(deps)
+	run := seedFlow(test, runtime, flowPending, 1, `"day-rate"`, clock.Now().Add(time.Hour), false)
+	reset := func(state, data string, expiry time.Time) {
+		test.Helper()
+		ctx := test.Context()
+		err := runtime.transaction(ctx, run.Tenant, func(tx *traced) error {
+			saved, err := deps.Flows.Lock(ctx, tx, run.Feature, run.ID)
+			if err != nil {
+				return err
+			}
+			saved.State, saved.StateData, saved.ExpiresAt = state, []byte(data), expiry
+			return deps.Flows.Save(ctx, tx, saved)
+		})
+		if err != nil {
+			test.Fatal(err)
+		}
+	}
+	want := make(map[attribute.Distinct]int64)
+	for from, cells := range flowTestTransitions {
+		for i, to := range cells {
+			trigger := flowTestTriggers[i]
+			until := clock.Now().Add(time.Hour)
+			if trigger == flowExpire {
+				until = clock.Now()
+			}
+			switch to {
+			case "conflict", "ignore":
+				continue
+			case "ignore or failed on decode error":
+				reset(from, `["day-rate"]`, until)
+				trigger = flowApply
+				want[metricSeries("feature", run.Feature, "from", from, "to", flowFailed, "reason", invalidFlowState)]++
+			default:
+				reset(from, `"day-rate"`, until)
+				want[metricSeries("feature", run.Feature, "from", from, "to", to)]++
+			}
+			err := fireTestFlow(test, runtime, run, trigger, nil)
+			status, _ := Answer(err)
+			if to == "ignore or failed on decode error" && status != http.StatusConflict || to != "ignore or failed on decode error" && err != nil {
+				test.Fatalf("%s + %s returned %v, want transition to %s", from, trigger, err, to)
+			}
+		}
+	}
+	reset(flowCompleted, `"day-rate"`, clock.Now().Add(time.Hour))
+	if err := fireTestFlow(test, runtime, run, flowDispatch, unexpectedFlowMutation); err != nil {
+		test.Fatalf("ignored dispatch returned %v", err)
+	}
+	reset(flowReady, `"day-rate"`, clock.Now().Add(time.Hour))
+	runtime.Deps.Store = flowMetricsRollbackStore{deps.Store}
+	if err := fireTestFlow(test, runtime, run, flowApply, nil); !errors.Is(err, errFlowMetricsRollback) {
+		test.Fatalf("rolled-back apply returned %v, want %v", err, errFlowMetricsRollback)
+	}
+	runtime.Deps.Store = deps.Store
+	if got := readFlow(test, runtime, run, false); got.State != flowReady {
+		test.Fatalf("rolled-back apply left %s, want ready", got.State)
+	}
+	data := collectMetrics(test, reader)["flow_transitions_total"]
+	assertMetricCounts(test, data, want)
 }

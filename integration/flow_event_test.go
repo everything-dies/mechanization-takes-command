@@ -74,6 +74,9 @@ func startRebalance(test *testing.T, deps platform.Dependencies, endpoint factor
 			service.OutboxRoutes[rebalanceNotification] = []string{relaySinkName}
 			service.OutboxAttempts[rebalanceSink], service.OutboxAttempts[relaySinkName] = 2, 1
 			service.OutboxWorkers[rebalanceSink], service.OutboxWorkers[relaySinkName] = 1, 1
+			if endpoint.AuditSettings.Action != "" {
+				mountFlowAuditSink(service)
+			}
 			return factory.ServeFlow(runtime, service, endpoint)
 		})
 	})
@@ -559,10 +562,15 @@ func TestEventFlowCompleteRollback(test *testing.T) {
 
 func awaitRebalanceSweeps(test *testing.T, admin *pgxpool.Pool, count int) {
 	test.Helper()
-	awaitStatus(test, "completed rebalance sweeps", func() bool {
+	awaitFlowSweeps(test, admin, rebalanceFlow, count)
+}
+
+func awaitFlowSweeps(test *testing.T, admin *pgxpool.Pool, feature string, count int) {
+	test.Helper()
+	awaitStatus(test, "completed "+feature+" sweeps", func() bool {
 		var completed bool
 		err := admin.QueryRow(test.Context(), `SELECT EXISTS (SELECT 1 FROM public.schedule_state
-			WHERE job_name = $1 AND tenant = 'lisbon' AND ran_total + idle_total >= $2)`, rebalanceFlow+".sweep", count).Scan(&completed)
+			WHERE job_name = $1 AND tenant = 'lisbon' AND ran_total + idle_total >= $2)`, feature+".sweep", count).Scan(&completed)
 		if err != nil {
 			test.Fatalf("read completed rebalance sweeps: %v", err)
 		}

@@ -479,6 +479,10 @@ func Audit(item Item, observation Observation, tick factory.Tick) factory.Change
 func Audit(observation Observation, tick factory.Tick) factory.Change
 ```
 
+A flow appends `.submitted` or the new state to its configured action. Submission and transitions to `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out` each stage one record in the same transaction. The flow calls `Audit` with the decoded state and result for `ready`, `completed`, `applied` and `discarded`. Submission, `failed` and `timed_out` use the run ID as subject without calling `Audit`. Failure detail includes the code when available. `hide` removes its named keys from the detail. A move to `running` and ignored or repeated work stage no record.
+
+The flow records the run's city. Submission and decisions use the route caller, callbacks use the authenticated partner, and dispatch, polls, sweeps, event completions and the relay use `system:<feature>` with the flow's name.
+
 The startup `ensure` task declares its outside write. Its external service owns the write transaction, so the local audit hook has no transaction in which to record it.
 
 ### 2.3 `Validate`
@@ -1118,7 +1122,7 @@ A human reads the request, adds the contract to the build and to this reference,
 ### Flow storage
 
 Declare a flow with `"kind": "flow"`. The submission requires a city write grant and an
-`Idempotency-Key`. `Begin`, the pending run and its stored 202 answer share a transaction.
+`Idempotency-Key`. `Begin`, the pending run, the configured submission audit and its stored 202 answer share a transaction.
 The `Location` header names the run's status route. An equivalent submission by the same
 principal replays the original answer. A different principal gets 409, a different `Same`
 value gets 422 and a missing key gets 400.
@@ -1206,7 +1210,8 @@ A newer saved state version gets 503.
 
 An event flow requires `Dependencies.Flows`, `Dependencies.Deliveries` and a pull subscription for `completion.topic`.
 Declare at least one `publish` event routed to exactly one sink. `Begin` must stage exactly one delivery.
-The run and its delivery ID commit together. The relay records the delivery and moves a pending run to
+The run and its request delivery ID commit together. A submission audit delivery is separate from the `Begin` count.
+The relay records the delivery and moves a pending run to
 `running` on acceptance or `failed` on refusal or exhaustion, in one transaction. Completion can arrive
 while the run is pending.
 
@@ -1280,7 +1285,7 @@ The runtime checks expiry under the run lock. Completions and outside failures a
 | `ErrNewerStateVersion` | The build returns HTTP 503 and leaves a run written by a higher state version untouched. |
 | `ErrDeferJob` | The worker returns a job for newer flow state to the queue for 10 seconds without consuming an attempt. |
 | `invalid_state_data` | When a transition cannot decode saved state, the run moves to `failed` with this safe code. |
-| `flow_transitions_total` | A committed state decode failure counts as a `failed` transition with reason `invalid_state_data`. |
+| `flow_transitions_total` | Counts each committed state transition with `feature`, `from` and `to`. A state decode failure adds `reason=invalid_state_data`. Submissions, ignored triggers and rollbacks do not count. |
 
 ### Flow schedules
 

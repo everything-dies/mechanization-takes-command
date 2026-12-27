@@ -76,7 +76,7 @@ func (endpoint FlowEndpoint[I, S, R]) finishDispatch(ctx context.Context, runtim
 		if _, err = endpoint.dispatchAttempt(ctx, runtime, tx, run, job, attempt); err != nil {
 			return err
 		}
-		outcome, err = fireFlow(ctx, runtime, tx, run, endpoint.StateVersion, 0, flowDispatch,
+		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, flowDispatch,
 			func(_ *traced, run *platform.FlowRun, _ S) (err error) {
 				if dispatched == nil {
 					return platform.ErrConflict // no outside call was made, so the run cannot be running
@@ -102,6 +102,7 @@ func (endpoint FlowEndpoint[I, S, R]) recordDispatchFailure(ctx context.Context,
 	if retryable {
 		code = "failed"
 	}
+	var outcome flowOutcome
 	// Read the River attempt after the run lock so a replaced attempt cannot cancel the job.
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		run, err := runtime.Deps.Flows.Lock(ctx, tx, endpoint.Name, id)
@@ -112,13 +113,16 @@ func (endpoint FlowEndpoint[I, S, R]) recordDispatchFailure(ctx context.Context,
 		if err != nil || retryable && attempt < state.MaxAttempts {
 			return err
 		}
-		_, err = fireFlow(ctx, runtime, tx, run, endpoint.StateVersion, 0, flowDispatchFailed,
+		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, flowDispatchFailed,
 			func(_ *traced, run *platform.FlowRun, _ S) error {
 				run.FailureCode = code
 				return nil
 			})
 		return err
 	})
+	if err == nil {
+		outcome.count(ctx, runtime, endpoint.Name)
+	}
 	if err != nil || retryable {
 		return platform.ErrUnavailable
 	}

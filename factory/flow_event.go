@@ -59,7 +59,8 @@ func (endpoint FlowEndpoint[I, S, R]) completeEvent(ctx context.Context, runtime
 		trigger = flowCompleteForReview
 	}
 	flags := runtime.flags(ctx, city, endpoint.Flags)
-	_, _, err := commitFlow(ctx, runtime, city, endpoint.Name, id, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger,
+	caller := platform.Identity{Tenant: city}
+	_, _, err := endpoint.commitFlow(ctx, runtime, caller, id, trigger,
 		func(run platform.FlowRun) (bool, error) {
 			if run.State != flowPending && run.State != flowRunning {
 				return false, errHandled
@@ -67,7 +68,7 @@ func (endpoint FlowEndpoint[I, S, R]) completeEvent(ctx context.Context, runtime
 			return true, nil
 		},
 		func(tx *traced, run *platform.FlowRun, state S) error {
-			env := Env{Tx: tx, Caller: platform.Identity{Tenant: city}, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+			env := Env{Tx: tx, Caller: caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
 			result, err := complete(ctx, env, state)
 			if err != nil {
 				return err
@@ -96,7 +97,7 @@ func (endpoint FlowEndpoint[I, S, R]) finishDelivery(ctx context.Context, runtim
 		return flowOutcome{}, err
 	}
 	trigger, mutate := deliveryFlowChange[S](code != "", code)
-	return fireFlow(ctx, runtime, tx, run, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger, mutate)
+	return endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, trigger, mutate)
 }
 
 func deliveryFlowChange[S any](failed bool, code string) (string, func(*traced, *platform.FlowRun, S) error) {

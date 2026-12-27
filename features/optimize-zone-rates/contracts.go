@@ -64,3 +64,7 @@ func Dispatch(ctx context.Context, services factory.Services, key string, state 
 func Complete(_ context.Context, env factory.Env, state State, callback Callback) (Result, error) {
 	return Result{File: callback}, env.Publish("zone-rates.optimized", state)
 }
+
+func Audit(state State, _ Result) factory.Change {
+	return factory.Change{Subject: "zones/" + state.ZoneID}
+}

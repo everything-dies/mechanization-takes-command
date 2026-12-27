@@ -15,5 +15,5 @@
   "dispatch": {"attempts": 3, "timeout": "30s", "workers": 2},
   "retain": "720h",
   "stateVersion": 1,
-  "audit": false
+  "audit": {"action": "pilot.sample-size", "hide": ["jobId"]}
 }

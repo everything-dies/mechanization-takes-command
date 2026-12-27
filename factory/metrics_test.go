@@ -343,7 +343,7 @@ func assertMetricAttributes(test *testing.T, instrument string, attributes attri
 	}
 	for iterator := attributes.Iter(); iterator.Next(); {
 		switch iterator.Attribute().Key {
-		case "feature", "kind", "outcome", "reason", "service", "table", "operation", "flag", "job", "region":
+		case "feature", "kind", "outcome", "reason", "service", "table", "operation", "flag", "job", "region", "from", "to":
 		default:
 			test.Errorf("%s has unexpected attribute %s", instrument, iterator.Attribute().Key)
 		}

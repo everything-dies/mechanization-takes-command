@@ -15,5 +15,5 @@
     "zone-rebalance.requested": ["zone-rebalance"],
     "zone-prices.rebalanced": ["tariff-changes"]
   },
-  "audit": false
+  "audit": {"action": "zone-prices.rebalance"}
 }

@@ -40,7 +40,7 @@ func (endpoint FlowEndpoint[I, S, R]) sweepRuns(ctx, parent context.Context, run
 	worked, err := endpoint.scanRuns(ctx, parent, runtime, tick, lease, flowPending, true,
 		func(_, fenced context.Context, run platform.FlowRun, expired bool) (bool, error) {
 			if expired {
-				return changeFlow[S](fenced, runtime, run, endpoint.StateVersion, endpoint.ReviewMaxAge, flowExpire, nil, nil)
+				return endpoint.changeFlow(fenced, runtime, run, flowExpire, nil, nil)
 			}
 			return endpoint.failLostDispatch(fenced, runtime, run)
 		})
@@ -118,16 +118,16 @@ func (endpoint FlowEndpoint[I, S, R]) scanRuns(ctx, parent context.Context, runt
 }
 
 // changeFlow applies a trigger to a run that a scan found. A run that ended, changed or got a newer state since then needs no work.
-func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.FlowRun, buildVersion int, reviewMaxAge time.Duration, trigger string,
+func (endpoint FlowEndpoint[I, S, R]) changeFlow(ctx context.Context, runtime *Runtime, found platform.FlowRun, trigger string,
 	check func(*traced, platform.FlowRun) (bool, error), mutate func(*traced, *platform.FlowRun, S) error) (bool, error) {
 	var outcome flowOutcome
 	var worked bool
 	err := runtime.transaction(ctx, found.Tenant, func(tx *traced) error {
-		run, err := runtime.Deps.Flows.Lock(ctx, tx, found.Feature, found.ID)
+		run, err := runtime.Deps.Flows.Lock(ctx, tx, endpoint.Name, found.ID)
 		if errors.Is(err, platform.ErrNotFound) {
 			return nil
 		}
-		if err != nil || run.StateVersion > buildVersion {
+		if err != nil || run.StateVersion > endpoint.StateVersion {
 			return err
 		}
 		if check != nil {
@@ -135,7 +135,7 @@ func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.Flo
 				return checkError
 			}
 		}
-		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
+		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, trigger, mutate)
 		if trigger == flowExpire && errors.Is(err, platform.ErrConflict) {
 			return nil // the run ended, or it still has time
 		}
@@ -145,7 +145,7 @@ func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.Flo
 	if err != nil {
 		return false, err
 	}
-	outcome.count(ctx, runtime, found.Feature)
+	outcome.count(ctx, runtime, endpoint.Name)
 	return worked, nil
 }
 
@@ -178,7 +178,7 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 			}
 		}
 	}
-	return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
+	return endpoint.changeFlow(fenced, runtime, found, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
 		return run.State == flowRunning && run.Version == found.Version, nil
 	}, func(_ *traced, run *platform.FlowRun, _ S) (err error) {
 		if trigger == flowComplete || trigger == flowCompleteForReview {
@@ -208,7 +208,7 @@ func (endpoint FlowEndpoint[I, S, R]) failLostDispatch(fenced context.Context, r
 			return false, err
 		}
 		trigger, mutate := deliveryFlowChange[S](status.State == "failed", status.ErrorCode)
-		return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger,
+		return endpoint.changeFlow(fenced, runtime, found, trigger,
 			func(_ *traced, run platform.FlowRun) (bool, error) {
 				return run.State == flowPending && run.DeliveryID == found.DeliveryID, nil
 			}, mutate)
@@ -217,7 +217,7 @@ func (endpoint FlowEndpoint[I, S, R]) failLostDispatch(fenced context.Context, r
 		return false, nil
 	}
 	var code string
-	return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, flowDispatchFailed, func(tx *traced, run platform.FlowRun) (bool, error) {
+	return endpoint.changeFlow(fenced, runtime, found, flowDispatchFailed, func(tx *traced, run platform.FlowRun) (bool, error) {
 		if run.State != flowPending {
 			return false, nil
 		}

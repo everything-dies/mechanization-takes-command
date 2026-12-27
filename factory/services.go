@@ -255,9 +255,7 @@ func (tx *traced) stageEvent(message platform.Message) error {
 		if err := outbox.InsertDelivery(tx.ctx, delivery, tx.runtime.outboxAttempts[sink]); err != nil {
 			return err
 		}
-		if message.Topic != auditTopic {
-			tx.deliveryIDs = append(tx.deliveryIDs, delivery.ID)
-		}
+		tx.deliveryIDs = append(tx.deliveryIDs, delivery.ID)
 	}
 	return nil
 }

@@ -61,6 +61,8 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 		return fmt.Errorf("flow %q requires positive age, retention, version and attempts", endpoint.Name)
 	case endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Same == nil || endpoint.Begin == nil:
 		return fmt.Errorf("flow %q requires Validate, Authorize, Same and Begin", endpoint.Name)
+	case endpoint.AuditSettings.Action != "" && endpoint.Audit == nil:
+		return fmt.Errorf("flow %q requires Audit when an audit action is configured", endpoint.Name)
 	case !event && (endpoint.Dispatch == nil || endpoint.Workers < 1 || endpoint.Timeout <= 0 || endpoint.Timeout >= endpoint.MaxAge):
 		return fmt.Errorf("flow %q requires Dispatch and positive dispatch settings with timeout shorter than maxAge", endpoint.Name)
 	case event && (strings.TrimSpace(endpoint.Topic) == "" || endpoint.Event == nil):
@@ -275,6 +277,10 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		if err := flows.Insert(ctx, tx, run); err != nil {
 			return 0, nil, err
 		}
+		// Begin did not stage this record, so it comes after the count of its deliveries.
+		if err := endpoint.AuditSettings.recordFlow(tx.(*traced), *caller, endpoint.Name, "submitted", Change{Subject: id}); err != nil {
+			return 0, nil, err
+		}
 		return http.StatusAccepted, flowStatus(run), nil
 	}
 	status, body, err := runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(endpoint.Same(input)), work, nil)
@@ -320,7 +326,7 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 	}
 	ctx := (featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context())
 	flags := runtime.flags(ctx, caller.Tenant, endpoint.Flags)
-	run, err := transitionFlow(ctx, runtime, caller.Tenant, endpoint.Name, request.PathValue("runId"), endpoint.StateVersion, endpoint.ReviewMaxAge, trigger,
+	run, err := endpoint.transitionFlow(ctx, runtime, *caller, request.PathValue("runId"), trigger,
 		func(run platform.FlowRun) (bool, error) {
 			repeated := trigger == flowApply && run.State == flowApplied || trigger == flowDiscard && run.State == flowDiscarded
 			return !repeated, nil

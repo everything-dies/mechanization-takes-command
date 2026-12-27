@@ -158,7 +158,7 @@ var outboxUpkeepContracts = []string{
 }
 
 var flowStoreContracts = []string{
-	"FlowRun", "FlowGuard", "Dependencies.Flows", "flow_runs.state_version",
+	"FlowRun", "FlowGuard", "Dependencies.Flows", "flow_runs.state_version", "flow_runs.completion_hash",
 	"Flows.Insert", "Flows.Lookup", "Flows.Lock", "Flows.LockByDelivery", "Flows.Save", "Flows.FindTenant",
 	"Flows.InsertGuard", "Flows.GuardRun", "Flows.RemoveGuard", "Flows.ListOpen", "Flows.ListExpired", "Flows.PruneEnded",
 }
@@ -247,10 +247,16 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Begin creates the initial state inside the submission transaction.", stub: "return State{}, errors.New(\"not decided yet\")"},
 			{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
 				doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided},
-			{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
-				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"},
-			transient(),
 		}
+		if feature.Completion.Mode == "callback" {
+			kinds = append(kinds, kind{"Callback", "Callback is the partner's signed JSON body."})
+			contracts = append(contracts, contract{name: "Complete", params: []param{ctxParam, envParam, p("state", "State"), p("callback", "Callback")}, results: []string{"Result", "error"}, required: true,
+				doc: "Complete handles the callback and produces the result inside the city transaction.", stub: "return Result{}, errors.New(\"not decided yet\")"})
+		} else {
+			contracts = append(contracts, contract{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
+				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"})
+		}
+		contracts = append(contracts, transient())
 		if feature.Review != nil {
 			params := []param{ctxParam, envParam, p("state", "State"), p("result", "Result")}
 			contracts = append(contracts,
@@ -440,5 +446,5 @@ var fieldsByKind = map[string][]string{
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
-	"flow":       {"kind", "routes", "routes.submit", "routes.status", "routes.apply", "routes.discard", "completion", "maxAge", "dispatch", "retain", "stateVersion", "guard", "review", "review.maxAge", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
+	"flow":       {"kind", "routes", "routes.submit", "routes.status", "routes.callback", "routes.apply", "routes.discard", "completion", "callbackAuth", "callbackAuth.kind", "callbackAuth.partner", "callbackAuth.maxSkew", "maxAge", "dispatch", "retain", "stateVersion", "guard", "review", "review.maxAge", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
 }

@@ -129,6 +129,7 @@ type Feature struct {
 	Audit            AuditDeclaration    `json:"audit"`
 	Routes           FlowRoutes          `json:"routes"`
 	Completion       FlowCompletion      `json:"completion"`
+	CallbackAuth     *FlowCallbackAuth   `json:"callbackAuth"`
 	MaxAge           string              `json:"maxAge"`
 	Dispatch         FlowDispatch        `json:"dispatch"`
 	Retain           string              `json:"retain"`
@@ -1138,7 +1139,7 @@ func checkRouteCollisions(features []*Feature) []string {
 
 func featureRouteProblems(routes map[string]string, feature *Feature) []string {
 	var problems []string
-	for _, route := range []string{feature.submitRoute(), feature.Routes.Status, feature.Routes.Apply, feature.Routes.Discard} {
+	for _, route := range []string{feature.submitRoute(), feature.Routes.Status, feature.Routes.Callback, feature.Routes.Apply, feature.Routes.Discard} {
 		if owner := routeOwner(routes, route, feature.name); owner != "" {
 			problems = append(problems, fmt.Sprintf("%s already answers %s", owner, route))
 		}
@@ -1421,10 +1422,15 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			settings += fmt.Sprintf("ReviewMaxAge: %s, ApplyRoute: %q, DiscardRoute: %q,\nApply: Apply,\n%s",
 				duration(feature.Review.MaxAge), feature.Routes.Apply, feature.Routes.Discard, optional("Discard"))
 		}
-		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\nPoll: Poll,\n%s})\n",
+		completion := "Poll: Poll,\n"
+		if auth := feature.CallbackAuth; auth != nil {
+			completion = fmt.Sprintf("CallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\nComplete: factory.DecodeFlowCallback(Complete),\n",
+				feature.Routes.Callback, auth.Partner, duration(auth.MaxSkew))
+		}
+		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\n%s%s})\n",
 			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,
 			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, feature.Dispatch.Attempts,
-			duration(feature.Dispatch.Timeout), feature.Dispatch.Workers, bind(bounds), optional("Transient"))
+			duration(feature.Dispatch.Timeout), feature.Dispatch.Workers, bind(bounds), completion, optional("Transient"))
 	case "consumer":
 		handler := "Handle: Handle,\n"
 		if feature.File != nil {

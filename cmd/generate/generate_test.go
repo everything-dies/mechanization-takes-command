@@ -99,6 +99,66 @@ func expect(test *testing.T, err error, wants ...string) {
 	}
 }
 
+func TestFlowCallbackDeclaration(test *testing.T) {
+	const route = `"callback":"POST /cities/{city}/sample-size/{runId}/complete",`
+	const auth = `"callbackAuth":{"kind":"hmac","partner":"optimizer","maxSkew":"5m"},`
+	const name = "sample-size"
+	spec := strings.NewReplacer(`"routes":{`, auth+`"routes":{`+route, `"poll"`, `"callback"`).Replace(flowDeclaration)
+	for _, fixture := range []struct{ name, from, to, want string }{
+		{"zero skew", "5m", "0s", "callbackAuth.maxSkew must be a positive duration"},
+		{"negative skew", "5m", "-5m", "callbackAuth.maxSkew must be a positive duration"},
+		{"missing skew", `,"maxSkew":"5m"`, "", "callbackAuth.maxSkew must be a positive duration"},
+		{"missing route", route, "", "requires routes.callback as a POST route"},
+		{"wrong method", route, strings.Replace(route, "POST", "PUT", 1), "requires routes.callback as a POST route"},
+		{"repeated run ID", "{runId}/complete", "{runId}/{runId}", "containing {runId} once"},
+		{"unused parameter", "{runId}/complete", "{runId}/{pilotId}", "routes.callback parameter {pilotId} has no use"},
+		{"missing auth", auth, "", "callbackAuth is required"},
+		{"wrong auth kind", `"hmac"`, `"bearer"`, "callbackAuth.kind must be hmac"},
+		{"missing partner", `"partner":"optimizer",`, "", "callbackAuth.partner is required"},
+		{"auth on poll", `"mode":"callback"`, `"mode":"poll"`, "callbackAuth requires callback completion"},
+		{"route on poll", `"mode":"callback"`, `"mode":"poll"`, "routes.callback requires callback completion"},
+		{"callback file", auth, auth + `"callbackFile":{},`, `unknown field "callbackFile"`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, name, strings.Replace(spec, fixture.from, fixture.to, 1), "")
+			expect(test, run(test, root), fixture.want)
+		})
+	}
+	root := test.TempDir()
+	feature(test, root, name, spec, "")
+	if err := run(test, root); err != nil {
+		test.Fatalf("valid callback declaration returned %v, want successful generation", err)
+	}
+	dir := filepath.Join(root, "features", name)
+	stub := string(readFixture(test, filepath.Join(dir, "contracts.go")))
+	if !strings.Contains(stub, "type Callback struct{}") ||
+		!strings.Contains(stub, "func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error)") ||
+		strings.Contains(stub, "func Poll(") {
+		test.Fatalf("callback stub = %s, want Callback and the Complete contract", stub)
+	}
+	wiring := string(readFixture(test, filepath.Join(dir, "zz_generated.go")))
+	for _, want := range []string{
+		`CallbackRoute: "POST /cities/{city}/sample-size/{runId}/complete"`,
+		`CallbackAuth: factory.FlowCallbackAuth{Partner: "optimizer", MaxSkew: 300 * time.Second}`,
+		`Complete: factory.DecodeFlowCallback(Complete)`,
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(wiring), " "), want) {
+			test.Errorf("callback wiring = %s, want %s", wiring, want)
+		}
+	}
+	feature(test, root, name, spec, strings.Replace(stub, "func Complete(", "func complete(", 1))
+	expect(test, run(test, root), "Complete is missing")
+}
+
+func TestFlowCallbackRouteCollision(test *testing.T) {
+	first := &Feature{Kind: "flow", name: "sample-size", Routes: FlowRoutes{Callback: "POST /sample-size/{runId}/complete"}}
+	second := &Feature{Kind: "http", name: "parking-route", Route: "POST /sample-size/{id}/complete"}
+	if problems := checkRouteCollisions([]*Feature{first, second}); !slices.Equal(problems, []string{"sample-size already answers " + second.Route}) {
+		test.Errorf("callback collisions = %v, want a collision for %s", problems, second.Route)
+	}
+}
+
 func TestFlowGuardDeclaration(test *testing.T) {
 	const declaration = `"guard":{"row":"price-pilots","param":"pilotId","columns":["starts_at","ends_at"]}`
 	const registered = `{"price_pilots":["starts_at","ends_at"]}`

@@ -78,7 +78,7 @@ func flowMachine(read func(context.Context) (stateless.State, error), write func
 }
 
 // flowOutcome reports what a committed trigger did instead of the requested transition.
-type flowOutcome struct{ expiredReview, decodeFailed bool }
+type flowOutcome struct{ expired, decodeFailed bool }
 
 func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature string) {
 	if outcome.decodeFailed {
@@ -87,14 +87,15 @@ func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature 
 	}
 }
 
+// transitionFlow applies the request of a caller to one run. After the run is locked, needed can answer that it needs no change.
 func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
-	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, error) {
+	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
+	mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, error) {
 	flows := runtime.Deps.Flows
 	var run platform.FlowRun
 	if flows == nil {
 		return run, platform.ErrUnavailable
 	}
-	decision := trigger == flowApply || trigger == flowDiscard
 	var outcome flowOutcome
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		var err error
@@ -102,11 +103,16 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 		if err != nil {
 			return err
 		}
-		if run.StateVersion <= buildVersion && (trigger == flowApply && run.State == flowApplied || trigger == flowDiscard && run.State == flowDiscarded) {
-			return nil
+		if run.StateVersion > buildVersion {
+			return ErrNewerStateVersion
+		}
+		if needed != nil {
+			if change, neededError := needed(run); neededError != nil || !change {
+				return neededError
+			}
 		}
 		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
-		if err == nil && decision && !outcome.expiredReview && !outcome.decodeFailed {
+		if err == nil && outcome == (flowOutcome{}) {
 			// Use the stored timestamp precision in the first answer as well as in repeats.
 			run, err = flows.Lookup(ctx, tx, feature, id)
 		}
@@ -117,9 +123,9 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 	}
 	outcome.count(ctx, runtime, feature)
 	switch {
-	case outcome.expiredReview:
-		return platform.FlowRun{}, Conflict("the flow review expired")
-	case outcome.decodeFailed && decision:
+	case outcome.expired:
+		return platform.FlowRun{}, Conflict("the flow expired")
+	case outcome.decodeFailed:
 		return platform.FlowRun{}, Conflict("the saved state of the flow cannot be read")
 	}
 	return run, nil
@@ -141,11 +147,11 @@ func fireFlow[S any](ctx context.Context, runtime *Runtime, tx *traced, run plat
 			}
 		case flowApply, flowDiscard:
 			if run.State == flowReady {
-				event, outcome.expiredReview = flowExpire, true
+				event, outcome.expired = flowExpire, true
 			}
 		case flowComplete, flowCompleteForReview, flowOutsideFailure:
 			if run.State == flowPending || run.State == flowRunning || run.State == flowReady {
-				event = flowExpire
+				event, outcome.expired = flowExpire, true
 			}
 		}
 	} else if trigger == flowExpire {

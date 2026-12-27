@@ -172,7 +172,7 @@ func readFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, guarded b
 
 func fireTestFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, trigger string, mutate func(*traced, *platform.FlowRun, string) error) error {
 	test.Helper()
-	_, err := transitionFlow(test.Context(), runtime, run.Tenant, run.Feature, run.ID, 2, flowTestReviewAge, trigger, mutate)
+	_, err := transitionFlow(test.Context(), runtime, run.Tenant, run.Feature, run.ID, 2, flowTestReviewAge, trigger, nil, mutate)
 	return err
 }
 
@@ -294,7 +294,7 @@ func TestFlowExpiry(test *testing.T) {
 		status                     int
 	}{
 		{"before", "pending", "completed", "completed", time.Microsecond, 200},
-		{"boundary", "pending", "completed", "timed_out", 0, 200},
+		{"boundary", "pending", "completed", "timed_out", 0, 409},
 		{"dispatch", "pending", "dispatched", "timed_out", 0, 200},
 		{"dispatch failure", "pending", "dispatch_failed", "timed_out", 0, 200},
 		{"late dispatch", "running", "dispatched", "running", 0, 200},
@@ -354,12 +354,8 @@ func TestFlowStateVersions(test *testing.T) {
 				}
 				return
 			}
-			wantStatus := http.StatusOK
-			if trigger == "applied" {
-				wantStatus = http.StatusConflict
-			}
-			if status, _ := Answer(err); status != wantStatus {
-				test.Fatalf("%s of a run with unreadable state returned %d (%v), want %d", trigger, status, err, wantStatus)
+			if status, _ := Answer(err); status != http.StatusConflict {
+				test.Fatalf("%s of a run with unreadable state returned %d (%v), want 409", trigger, status, err)
 			}
 			if got := readFlow(test, runtime, run, false); got.State != "failed" || got.FailureCode != "invalid_state_data" || got.StateVersion != before.StateVersion {
 				test.Fatalf("incompatible run = %+v, want failed, invalid_state_data, state version %d", got, before.StateVersion)

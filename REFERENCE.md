@@ -177,6 +177,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Row` | HTTP `list` | an alias for the model selected by `list.row` |
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
 | `State` | saga, flow | what the work knows and remembers |
+| `Callback` | callback flow | the decoded signed JSON body |
 | `Result` | flow | the public result of the outside work |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
@@ -1124,13 +1125,18 @@ value gets 422 and a missing key gets 400.
 
 | Field | Meaning |
 |---|---|
-| `routes` | The required submission and status routes, plus both decision routes when review is declared. |
+| `routes` | Submission and status routes, the callback route in callback mode, and both decision routes with review. |
 | `routes.submit` | A `POST`, `PUT`, `PATCH` or `DELETE` route. Path parameters can bind to `Input`. |
 | `routes.status` | A `GET` route with `{runId}` in the same city scope. Its other parameters must appear in `routes.submit`. |
+| `routes.callback` | Required in callback mode only. A `POST` route with `{runId}` one time. It can also have the path parameter of the city, and that city must match the run. |
 | `routes.apply` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `routes.discard` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `completion` | Required completion settings. |
-| `completion.mode` | `poll`: the runtime asks the outside service for the outcome. |
+| `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends signed JSON. |
+| `callbackAuth` | Required in callback mode only. Configures the partner signature check. |
+| `callbackAuth.kind` | Must be `hmac`. |
+| `callbackAuth.partner` | The nonempty ID of the partner allowed to complete the run. |
+| `callbackAuth.maxSkew` | Required positive duration for the signature time window. |
 | `maxAge` | Positive duration that determines `expiresAt` at submission. |
 | `dispatch` | Required dispatch settings. Each value is explicit. |
 | `dispatch.attempts` | The maximum job attempts, at least 1. |
@@ -1158,7 +1164,8 @@ func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
 func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error
-func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error)
+func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error) // mode poll
+func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error) // mode callback
 func Apply(ctx context.Context, env factory.Env, state State, result Result) error // required with review
 func Discard(ctx context.Context, env factory.Env, state State, result Result) error // optional with review
 func Transient(err error) bool // optional
@@ -1170,6 +1177,19 @@ job using the supplied key. Declare the start operation without `repeatable` in 
 catalogue. Submission commits the run and its tracked job together. The queue is named for the
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
 outside work. Starting an active flow requires `Dependencies.Flows` and `platform.TrackedJobs`.
+
+A flow with the mode `callback` has `Complete` and no `Poll`. At startup it requires `Dependencies.Partners`, a store
+for used signatures and the cleanup job of that store.
+The partner must sign each attempt again. An invalid, stale or previously used signature gets 401.
+A valid signature must identify the configured partner with a write grant for the run's city.
+A mismatched partner, feature, region or city gets the same 404 as an unknown run.
+Send JSON up to 1 MiB. An oversized body gets 413 and invalid JSON gets 400.
+`Complete` runs in the city transaction with the saved state. Its `env.Services` contains only the clock.
+An error of `Complete` changes nothing, so the partner can send the callback again.
+A callback can complete a pending run before dispatch finishes. A successful callback saves the result and moves the run to `completed`, or to `ready` with review.
+The same body bytes with a fresh signature return the current stored status for a completed or reviewed run.
+A different body, a failed run or a timed-out run gets 409. At expiry a pending or running run times out and releases its guard.
+A newer saved state version gets 503.
 
 A successful poll saves the result and moves a reviewed run to `ready`. The decision routes
 require the declared roles and a city write grant. They return 404 for an unknown run in that
@@ -1193,6 +1213,7 @@ protection.
 | `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
 | `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |
 | `flow_runs.state_version` | Records the version of the saved state. A build that saves changed state writes its own version. Poll and timeout scans skip rows written by a higher version. |
+| `flow_runs.completion_hash` | Stores the SHA-256 of the callback body that completed the run. |
 | `Flows.Insert` | Inserts a run and its city mapping together. |
 | `Flows.Lookup` | Loads a run for a feature in the current city. |
 | `Flows.Lock` | Loads and locks the run by ID in the current city. |

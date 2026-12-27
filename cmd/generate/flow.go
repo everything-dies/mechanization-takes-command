@@ -9,10 +9,17 @@ import (
 )
 
 type FlowRoutes struct {
-	Submit  string `json:"submit"`
-	Status  string `json:"status"`
-	Apply   string `json:"apply"`
-	Discard string `json:"discard"`
+	Submit   string `json:"submit"`
+	Status   string `json:"status"`
+	Callback string `json:"callback"`
+	Apply    string `json:"apply"`
+	Discard  string `json:"discard"`
+}
+
+type FlowCallbackAuth struct {
+	Kind    string `json:"kind"`
+	Partner string `json:"partner"`
+	MaxSkew string `json:"maxSkew"`
 }
 
 type FlowReview struct {
@@ -39,8 +46,27 @@ func (feature *Feature) submitRoute() string {
 func (feature *Feature) flowProblems(fields []string) []string {
 	var problems []string
 	add := func(message string) { problems = append(problems, message) }
-	if feature.Completion.Mode != "poll" {
-		add(fmt.Sprintf("unsupported flow completion.mode %q: only poll is supported", feature.Completion.Mode))
+	switch feature.Completion.Mode {
+	case "callback":
+		if auth := feature.CallbackAuth; auth == nil {
+			add("callbackAuth is required for callback completion")
+		} else {
+			if auth.Kind != "hmac" {
+				add("callbackAuth.kind must be hmac")
+			}
+			if strings.TrimSpace(auth.Partner) == "" {
+				add("callbackAuth.partner is required")
+			}
+			if skew, err := time.ParseDuration(auth.MaxSkew); err != nil || skew <= 0 {
+				add("callbackAuth.maxSkew must be a positive duration")
+			}
+		}
+	case "poll":
+	default:
+		add(fmt.Sprintf("unsupported flow completion.mode %q: only poll and callback are supported", feature.Completion.Mode))
+	}
+	if feature.Completion.Mode != "callback" && slices.Contains(fields, "callbackAuth") {
+		add("callbackAuth requires callback completion")
 	}
 	if feature.Permission != "write" {
 		add("flow permission must be write")
@@ -79,6 +105,20 @@ func (feature *Feature) flowRouteProblems(fields []string) []string {
 	statusSegments := strings.Split(status, "/")
 	if !validFlowRoute(status) || !strings.HasPrefix(status, "GET ") || !slices.Contains(statusSegments, "{runId}") {
 		problems = append(problems, "routes.status must be a GET route containing {runId}")
+	}
+	callback := feature.Routes.Callback
+	if feature.Completion.Mode == "callback" {
+		if !validFlowRoute(callback) || !strings.HasPrefix(callback, "POST ") || !slices.Contains(strings.Split(callback, "/"), "{runId}") {
+			problems = append(problems, `completion.mode "callback" requires routes.callback as a POST route containing {runId} once`)
+		}
+		for _, param := range paramPattern.FindAllString(callback, -1) {
+			city := feature.Tenant != nil && feature.Tenant.From == "path" && param == "{"+feature.Tenant.Param+"}"
+			if param != "{runId}" && !city {
+				problems = append(problems, fmt.Sprintf("routes.callback parameter %s has no use: only {runId} and the city parameter have one", param))
+			}
+		}
+	} else if slices.Contains(fields, "routes.callback") {
+		problems = append(problems, "routes.callback requires callback completion")
 	}
 	if tenant := feature.Tenant; tenant != nil {
 		switch {

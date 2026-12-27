@@ -30,7 +30,7 @@ const (
 	fileRows               = 10
 	importAttempts         = 5
 	importTestTimeout      = 10 * time.Second
-	importTestHeartbeat    = 50 * time.Millisecond
+	importTestHeartbeat    = time.Second // each check of the lock must also end in this time
 	importTestSessionLimit = 5 * time.Second
 )
 
@@ -200,7 +200,8 @@ func TestFileConsumerClosesReaderAndRetriesAfterSessionLoss(test *testing.T) {
 	var inTransaction bool
 	if err := admin.QueryRow(ctx, `SELECT pid, state LIKE 'idle in transaction%'
 		FROM pg_locks JOIN pg_stat_activity USING (pid)
-		WHERE locktype = 'advisory' AND classid = hashtext($1)::oid
+		WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+			AND classid = hashtext($1)::oid
 			AND objid = hashtext($2)::oid AND objsubid = 2 AND granted`, importRegion, importName).Scan(&pid, &inTransaction); err != nil {
 		test.Fatal(err)
 	}

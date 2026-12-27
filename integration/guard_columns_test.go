@@ -63,7 +63,7 @@ func TestGuardColumnsRejectsInvalidColumns(test *testing.T) {
 	admin := storetest.Admin(test, storetest.New(test))
 	for _, fixture := range []struct{ columns, diagnostic string }{
 		{"ARRAY[]::text[]", "requires at least one column"},
-		{"ARRAY['sample_size']", "unknown column sample_size"},
+		{"ARRAY['target_occupancy']", "unknown column target_occupancy"},
 		{"ARRAY[NULL]::text[]", "unknown column"},
 	} {
 		_, err := admin.Exec(test.Context(), "SELECT public.guard_columns('public.price_pilots', "+fixture.columns+")")

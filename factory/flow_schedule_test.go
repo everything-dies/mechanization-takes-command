@@ -150,6 +150,24 @@ func TestFlowSweepExpiresOpenStates(test *testing.T) {
 	}
 }
 
+func TestFlowSweepExpiresReadyReview(test *testing.T) {
+	runtime, pool, clock := flowScheduleRuntime(test)
+	endpoint := flowScheduleEndpoint()
+	endpoint.ReviewMaxAge = flowTestReviewAge
+	run := seedFlow(test, runtime, flowReady, 1, `"day-rate"`, clock.Now().Add(endpoint.ReviewMaxAge), true)
+	task := flowTask(test, runtime, endpoint, "sweep")
+	worker := newScheduleWorker(runtime, task)
+	worker.invoke(test.Context(), flowLease(test, runtime, pool, task))
+	if got := readFlow(test, runtime, run, true); got.State != flowReady {
+		test.Fatalf("sweep before review expiry = %s, want ready", got.State)
+	}
+	clock.Advance(endpoint.ReviewMaxAge + time.Second)
+	worker.invoke(test.Context(), flowLease(test, runtime, pool, task))
+	if got := readFlow(test, runtime, run, false); got.State != flowTimedOut || !got.FinishedAt.Equal(clock.Now()) {
+		test.Fatalf("swept review = %s, finished at %s, want timed_out at %s", got.State, got.FinishedAt, clock.Now())
+	}
+}
+
 func TestFlowSweepLostDispatch(test *testing.T) {
 	for _, scenario := range []struct{ state, code string }{{"discarded", "discarded"}, {"cancelled", "cancelled"}, {"missing", "failed"}} {
 		test.Run(scenario.state, func(test *testing.T) {

@@ -1124,9 +1124,11 @@ value gets 422 and a missing key gets 400.
 
 | Field | Meaning |
 |---|---|
-| `routes` | The submission and status routes. Both are required. |
+| `routes` | The required submission and status routes, plus both decision routes when review is declared. |
 | `routes.submit` | A `POST`, `PUT`, `PATCH` or `DELETE` route. Path parameters can bind to `Input`. |
 | `routes.status` | A `GET` route with `{runId}` in the same city scope. Its other parameters must appear in `routes.submit`. |
+| `routes.apply` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
+| `routes.discard` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `completion` | Required completion settings. |
 | `completion.mode` | `poll`: the runtime asks the outside service for the outcome. |
 | `maxAge` | Positive duration that determines `expiresAt` at submission. |
@@ -1140,6 +1142,8 @@ value gets 422 and a missing key gets 400.
 | `guard.row` | A city table in `store/tables`. Use hyphens in the declaration, as in `price-pilots`. |
 | `guard.param` | The path parameter in `routes.submit` containing the row ID. |
 | `guard.columns` | A nonempty list of distinct columns registered for the table in `store/tables/zz_guards.json`. |
+| `review` | Optional settings for a caller to review a successful result before it is applied. |
+| `review.maxAge` | Required positive duration measured from the transition to `ready`. |
 
 Flows also accept `roles`, `allowance`, `calls`, `auth`, `tenant`, `permission`, `shared`,
 `environments`, `regionSwitch`, `flags`, `publish` and `audit`. The `permission` must be
@@ -1155,6 +1159,8 @@ func Same(input Input) any
 func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
 func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error
 func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error)
+func Apply(ctx context.Context, env factory.Env, state State, result Result) error // required with review
+func Discard(ctx context.Context, env factory.Env, state State, result Result) error // optional with review
 func Transient(err error) bool // optional
 ```
 
@@ -1165,8 +1171,17 @@ catalogue. Submission commits the run and its tracked job together. The queue is
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
 outside work. Starting an active flow requires `Dependencies.Flows` and `platform.TrackedJobs`.
 
-A flow with a `guard` protects one row while its run is open. The submission first updates the
-row without a change of its values, so `Begin` reads the current row. A missing row gives 404.
+A successful poll saves the result and moves a reviewed run to `ready`. The decision routes
+require the declared roles and a city write grant. They return 404 for an unknown run in that
+city and 503 for a newer saved state version. The first valid decision ends the run. Repeating
+that decision returns 200 with the saved status. The opposite decision and decisions on other
+ineligible states return 409. A decision after `expiresAt` ends the run as `timed_out` and
+returns 409. `Apply` or `Discard` runs in the city transaction with the saved
+state and result after guard removal. Its `env.Services` contains only the clock. A contract
+error rolls back the decision, the guard removal and any business writes.
+
+A flow with a `guard` protects one row while its run is open. The submission first saves the
+guard. Then it updates the row without a change of its values, so `Begin` reads the current row. A missing row gives 404.
 A second run for the same row gets 409. PostgreSQL refuses to delete the row and to change its
 key or its guarded columns, on each write path. One open run also refuses the full bulk
 replacement of the table for its city, and all old rows stay. Each terminal state removes the

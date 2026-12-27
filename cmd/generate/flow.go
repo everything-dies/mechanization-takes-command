@@ -9,8 +9,14 @@ import (
 )
 
 type FlowRoutes struct {
-	Submit string `json:"submit"`
-	Status string `json:"status"`
+	Submit  string `json:"submit"`
+	Status  string `json:"status"`
+	Apply   string `json:"apply"`
+	Discard string `json:"discard"`
+}
+
+type FlowReview struct {
+	MaxAge string `json:"maxAge"`
 }
 
 type FlowCompletion struct {
@@ -30,7 +36,7 @@ func (feature *Feature) submitRoute() string {
 	return feature.Route
 }
 
-func (feature *Feature) flowProblems() []string {
+func (feature *Feature) flowProblems(fields []string) []string {
 	var problems []string
 	add := func(message string) { problems = append(problems, message) }
 	if feature.Completion.Mode != "poll" {
@@ -61,10 +67,10 @@ func (feature *Feature) flowProblems() []string {
 	case maxAge > 0 && timeout >= maxAge:
 		add("dispatch.timeout must be shorter than maxAge")
 	}
-	return append(problems, feature.flowRouteProblems()...)
+	return append(problems, feature.flowRouteProblems(fields)...)
 }
 
-func (feature *Feature) flowRouteProblems() []string {
+func (feature *Feature) flowRouteProblems(fields []string) []string {
 	var problems []string
 	submit, status := feature.Routes.Submit, feature.Routes.Status
 	if !validFlowRoute(submit) || strings.HasPrefix(submit, "GET ") {
@@ -86,6 +92,31 @@ func (feature *Feature) flowRouteProblems() []string {
 	for _, param := range paramPattern.FindAllString(status, -1) {
 		if param != "{runId}" && !slices.Contains(submitSegments, param) {
 			problems = append(problems, fmt.Sprintf("routes.status parameter %s must also appear in routes.submit", param))
+		}
+	}
+	if feature.Review == nil && slices.Contains(fields, "review") {
+		problems = append(problems, "review must be an object with review.maxAge")
+	}
+	if feature.Review != nil {
+		if age, err := time.ParseDuration(feature.Review.MaxAge); err != nil || age <= 0 {
+			problems = append(problems, "review.maxAge must be a positive duration")
+		}
+	}
+	for _, decision := range []struct{ field, route string }{
+		{"routes.apply", feature.Routes.Apply}, {"routes.discard", feature.Routes.Discard},
+	} {
+		if feature.Review == nil {
+			if slices.Contains(fields, decision.field) {
+				problems = append(problems, decision.field+" requires review")
+			}
+			continue
+		}
+		segments := strings.Split(decision.route, "/")
+		if !validFlowRoute(decision.route) || !strings.HasPrefix(decision.route, "POST ") || !slices.Contains(segments, "{runId}") {
+			problems = append(problems, decision.field+" must be a POST route containing {runId}")
+		}
+		if tenant := feature.Tenant; tenant != nil && tenant.From == "path" && !slices.Contains(segments, "{"+tenant.Param+"}") {
+			problems = append(problems, decision.field+" must use the same city path parameter as routes.submit")
 		}
 	}
 	return problems

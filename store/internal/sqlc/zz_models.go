@@ -153,12 +153,13 @@ type PartnerSignature struct {
 }
 
 type PricePilot struct {
-	Tenant   string             `db:"tenant"`
-	ID       string             `db:"id"`
-	Version  int64              `db:"version"`
-	StartsAt pgtype.Timestamptz `db:"starts_at"`
-	EndsAt   pgtype.Timestamptz `db:"ends_at"`
-	Status   string             `db:"status"`
+	Tenant     string             `db:"tenant"`
+	ID         string             `db:"id"`
+	Version    int64              `db:"version"`
+	StartsAt   pgtype.Timestamptz `db:"starts_at"`
+	EndsAt     pgtype.Timestamptz `db:"ends_at"`
+	Status     string             `db:"status"`
+	SampleSize pgtype.Int4        `db:"sample_size"`
 }
 
 type PushAttempt struct {

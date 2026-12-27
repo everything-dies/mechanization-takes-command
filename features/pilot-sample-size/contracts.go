@@ -8,6 +8,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 )
 
 // Input identifies the pilot and the smallest occupancy effect it should measure.
@@ -95,3 +96,17 @@ func Poll(ctx context.Context, services factory.Services, state State) (factory.
 	}
 	return factory.PollOutcome[Result]{}, platform.ErrUnavailable
 }
+
+// Apply records the reviewed sample size on the pilot.
+func Apply(ctx context.Context, env factory.Env, state State, result Result) error {
+	pilot, err := tables.PricePilots.GetForUpdate(ctx, env.Tx, state.PilotID)
+	if err != nil {
+		return err
+	}
+	pilot.SampleSize.Int32, pilot.SampleSize.Valid = result.SampleSize, true
+	_, err = tables.PricePilots.Put(ctx, env.Tx, pilot, pilot.Version)
+	return err
+}
+
+// Discard leaves the pilot unchanged.
+func Discard(context.Context, factory.Env, State, Result) error { return nil }

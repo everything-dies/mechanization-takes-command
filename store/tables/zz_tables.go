@@ -234,16 +234,19 @@ type pricePilotsColumns struct {
 	EndsAt store.Column[pgtype.Timestamptz, PricePilot]
 	// Status filters and sorts by status.
 	Status store.Text[PricePilot]
+	// SampleSize filters and sorts by sample_size.
+	SampleSize store.Column[pgtype.Int4, PricePilot]
 }
 
 // PricePilots is the typed handle for the price_pilots table.
 var PricePilots = store.NewTable[PricePilot](relational.Key(), "price_pilots", true, pricePilotsColumns{
-	Tenant:   store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "tenant")},
-	ID:       store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "id")},
-	Version:  store.NewColumn[int64, PricePilot](relational.Key(), "version"),
-	StartsAt: store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "starts_at"),
-	EndsAt:   store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "ends_at"),
-	Status:   store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "status")},
+	Tenant:     store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "tenant")},
+	ID:         store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "id")},
+	Version:    store.NewColumn[int64, PricePilot](relational.Key(), "version"),
+	StartsAt:   store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "starts_at"),
+	EndsAt:     store.NewColumn[pgtype.Timestamptz, PricePilot](relational.Key(), "ends_at"),
+	Status:     store.Text[PricePilot]{Column: store.NewColumn[string, PricePilot](relational.Key(), "status")},
+	SampleSize: store.NewColumn[pgtype.Int4, PricePilot](relational.Key(), "sample_size"),
 })
 
 type rateBandsColumns struct {

@@ -40,7 +40,8 @@ CREATE TABLE public.flow_guards (
     run_id text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant, row_table, row_id),
-    FOREIGN KEY (tenant, run_id) REFERENCES public.flow_runs (tenant, id) ON DELETE CASCADE
+    -- A submission saves the guard before the run, so the check waits for the commit.
+    FOREIGN KEY (tenant, run_id) REFERENCES public.flow_runs (tenant, id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 SELECT public.tenant_table('public.flow_guards');
 CREATE INDEX flow_guards_run ON public.flow_guards (tenant, run_id);

@@ -19,7 +19,7 @@ func TestFlowDeclarationValidation(test *testing.T) {
 		{"callback", `"poll"`, `"callback"`, `completion.mode "callback"`},
 		{"event", `"poll"`, `"event"`, `completion.mode "event"`},
 		{"guard", `"audit":false`, `"audit":false,"guard":{}`, "guard.row is required"},
-		{"review", `"audit":false`, `"audit":false,"review":{}`, `flow field "review" is not supported`},
+		{"review without settings", `"audit":false`, `"audit":false,"review":{}`, "review.maxAge must be a positive duration"},
 		{"read submit", `POST /cities`, `GET /cities`, `routes.submit must be a write route`},
 		{"missing run ID", `/{runId}`, `/{id}`, `routes.status must be a GET route containing {runId}`},
 		{"write status", `GET /cities`, `POST /cities`, `routes.status must be a GET route containing {runId}`},

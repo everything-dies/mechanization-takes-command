@@ -134,6 +134,7 @@ type Feature struct {
 	Retain           string              `json:"retain"`
 	StateVersion     int                 `json:"stateVersion"`
 	Guard            *Guard              `json:"guard"`
+	Review           *FlowReview         `json:"review"`
 
 	Files     map[string]FileGrant `json:"files"`
 	File      *FileImport          `json:"file"`
@@ -252,9 +253,6 @@ func read(path string, sharedTables []string) (*Feature, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if slices.Contains(fields, "review") {
-		return nil, fmt.Errorf("%s: flow field %q is not supported yet", path, "review")
-	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	feature := &Feature{}
@@ -367,7 +365,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		}
 		if feature.Kind == "flow" {
-			problems = append(problems, feature.flowProblems()...)
+			problems = append(problems, feature.flowProblems(fields)...)
 		}
 	case "consumer", "projection":
 		if feature.Kind == "consumer" {
@@ -1140,7 +1138,7 @@ func checkRouteCollisions(features []*Feature) []string {
 
 func featureRouteProblems(routes map[string]string, feature *Feature) []string {
 	var problems []string
-	for _, route := range []string{feature.submitRoute(), feature.Routes.Status} {
+	for _, route := range []string{feature.submitRoute(), feature.Routes.Status, feature.Routes.Apply, feature.Routes.Discard} {
 		if owner := routeOwner(routes, route, feature.name); owner != "" {
 			problems = append(problems, fmt.Sprintf("%s already answers %s", owner, route))
 		}
@@ -1418,6 +1416,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	case "flow":
 		if feature.Guard != nil {
 			settings += fmt.Sprintf("GuardRow: %q, GuardParam: %q,\n", feature.Guard.name(), feature.Guard.Param)
+		}
+		if feature.Review != nil {
+			settings += fmt.Sprintf("ReviewMaxAge: %s, ApplyRoute: %q, DiscardRoute: %q,\nApply: Apply,\n%s",
+				duration(feature.Review.MaxAge), feature.Routes.Apply, feature.Routes.Discard, optional("Discard"))
 		}
 		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\nPoll: Poll,\n%s})\n",
 			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,

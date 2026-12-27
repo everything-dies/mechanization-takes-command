@@ -49,29 +49,35 @@ func objectFields(decoder *json.Decoder) ([]string, error) {
 		}
 		seen[folded] = true
 		fields = append(fields, key)
-		if err := scanJSONValue(decoder); err != nil {
+		children, err := scanJSONValue(decoder)
+		if err != nil {
 			return nil, err
+		}
+		if key == "routes" || key == "review" {
+			for _, child := range children {
+				fields = append(fields, key+"."+child)
+			}
 		}
 	}
 	_, err := decoder.Token()
 	return fields, err
 }
 
-func scanJSONValue(decoder *json.Decoder) error {
+func scanJSONValue(decoder *json.Decoder) ([]string, error) {
 	token, err := decoder.Token()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	switch token {
 	case json.Delim('{'):
-		_, err = objectFields(decoder)
+		return objectFields(decoder)
 	case json.Delim('['):
 		for decoder.More() {
-			if valueError := scanJSONValue(decoder); valueError != nil {
-				return valueError
+			if _, valueError := scanJSONValue(decoder); valueError != nil {
+				return nil, valueError
 			}
 		}
 		_, err = decoder.Token()
 	}
-	return err
+	return nil, err
 }

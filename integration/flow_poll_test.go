@@ -12,7 +12,6 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
@@ -62,7 +61,9 @@ func TestPilotSampleSizeLifecycle(test *testing.T) {
 	deps.Intervals = map[string]time.Duration{sampleSizeQueue + ".sweep": time.Hour, sampleSizeQueue + ".poll": time.Second}
 	dispatchService(&deps, server.URL)
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, pilot.Mount, mountPilotEdit)
+		return factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+			return factory.ServeFlow(runtime, service, sampleSizeFlow())
+		}, mountPilotEdit)
 	})
 	id, location := submitSampleSize(test, service)
 	edit := func(column string, want int) {

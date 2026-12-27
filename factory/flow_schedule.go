@@ -40,7 +40,7 @@ func (endpoint FlowEndpoint[I, S, R]) sweepRuns(ctx, parent context.Context, run
 	worked, err := endpoint.scanRuns(ctx, parent, runtime, tick, lease, flowPending, true,
 		func(_, fenced context.Context, run platform.FlowRun, expired bool) (bool, error) {
 			if expired {
-				return changeFlow[S](fenced, runtime, run, endpoint.StateVersion, flowExpire, nil, nil)
+				return changeFlow[S](fenced, runtime, run, endpoint.StateVersion, endpoint.ReviewMaxAge, flowExpire, nil, nil)
 			}
 			return endpoint.failLostDispatch(fenced, runtime, run)
 		})
@@ -118,7 +118,7 @@ func (endpoint FlowEndpoint[I, S, R]) scanRuns(ctx, parent context.Context, runt
 }
 
 // changeFlow applies a trigger to a run that a scan found. A run that ended, changed or got a newer state since then needs no work.
-func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.FlowRun, buildVersion int, trigger string,
+func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.FlowRun, buildVersion int, reviewMaxAge time.Duration, trigger string,
 	check func(*traced, platform.FlowRun) (bool, error), mutate func(*traced, *platform.FlowRun, S) error) (bool, error) {
 	var outcome flowOutcome
 	var worked bool
@@ -135,7 +135,7 @@ func changeFlow[S any](ctx context.Context, runtime *Runtime, found platform.Flo
 				return checkError
 			}
 		}
-		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, 0, trigger, mutate)
+		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
 		if trigger == flowExpire && errors.Is(err, platform.ErrConflict) {
 			return nil // the run ended, or it still has time
 		}
@@ -168,6 +168,9 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 			case PollPending:
 			case PollDone:
 				trigger = flowComplete
+				if endpoint.ReviewMaxAge > 0 {
+					trigger = flowCompleteForReview
+				}
 			case PollFailed:
 				trigger = flowOutsideFailure
 			default:
@@ -175,10 +178,10 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 			}
 		}
 	}
-	return changeFlow(fenced, runtime, found, endpoint.StateVersion, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
+	return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
 		return run.State == flowRunning && run.Version == found.Version, nil
 	}, func(_ *traced, run *platform.FlowRun, _ S) (err error) {
-		if trigger == flowComplete {
+		if trigger == flowComplete || trigger == flowCompleteForReview {
 			run.Result, err = json.Marshal(answer.Result)
 			return err
 		}
@@ -196,7 +199,7 @@ func (endpoint FlowEndpoint[I, S, R]) failLostDispatch(fenced context.Context, r
 		return false, nil
 	}
 	var code string
-	return changeFlow(fenced, runtime, found, endpoint.StateVersion, flowDispatchFailed, func(tx *traced, run platform.FlowRun) (bool, error) {
+	return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, flowDispatchFailed, func(tx *traced, run platform.FlowRun) (bool, error) {
 		if run.State != flowPending {
 			return false, nil
 		}

@@ -172,7 +172,8 @@ func readFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, guarded b
 
 func fireTestFlow(test *testing.T, runtime *Runtime, run platform.FlowRun, trigger string, mutate func(*traced, *platform.FlowRun, string) error) error {
 	test.Helper()
-	return transitionFlow(test.Context(), runtime, run.Tenant, run.Feature, run.ID, 2, flowTestReviewAge, trigger, mutate)
+	_, err := transitionFlow(test.Context(), runtime, run.Tenant, run.Feature, run.ID, 2, flowTestReviewAge, trigger, mutate)
+	return err
 }
 
 func TestFlowStateVersionFollowsItsWriter(test *testing.T) {

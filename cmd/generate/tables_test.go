@@ -50,7 +50,7 @@ func TestTableGuardCatalogue(test *testing.T) {
 	}
 	for _, fixture := range []struct{ name, call, diagnostic string }{
 		{"registered columns", "'public.price_pilots'::regclass, ARRAY['starts_at', 'ends_at']::text[]", ""},
-		{"unknown column", "'price_pilots', ARRAY['sample_size']", `table price_pilots has no column "sample_size"`},
+		{"unknown column", "'price_pilots', ARRAY['target_occupancy']", `table price_pilots has no column "target_occupancy"`},
 		{"unknown table", "'public.price_pilot_reviews', ARRAY['starts_at']", `unknown table "public.price_pilot_reviews"`},
 		{"no tenant", "'public.tenants', ARRAY['name']", `table tenants has no column "tenant"`},
 		{"empty columns", "'public.price_pilots', ARRAY[]::text[]", "requires a non-empty ARRAY"},

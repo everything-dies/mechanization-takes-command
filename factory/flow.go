@@ -12,9 +12,10 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-// FlowEndpoint configures submission and status for a durable flow.
+// FlowEndpoint configures a durable flow and its routes.
 type FlowEndpoint[I, S, R any] struct {
 	Name, Route, StatusRoute, Mode  string
+	ApplyRoute, DiscardRoute        string
 	Roles, Shared, Flags            []string
 	Allowance                       *Allowance
 	Tenant                          TenantSource
@@ -25,6 +26,7 @@ type FlowEndpoint[I, S, R any] struct {
 	RegionSwitch                    bool
 	AuditSettings                   AuditSettings
 	MaxAge, Retain, Timeout         time.Duration
+	ReviewMaxAge                    time.Duration
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
@@ -35,11 +37,13 @@ type FlowEndpoint[I, S, R any] struct {
 	Begin     func(context.Context, Env, string, I) (S, error)
 	Dispatch  func(context.Context, Services, string, *S) error
 	Poll      func(context.Context, Services, S) (PollOutcome[R], error)
+	Apply     func(context.Context, Env, S, R) error
+	Discard   func(context.Context, Env, S, R) error
 	Transient Transient
 	Audit     func(S, R) Change
 }
 
-// ServeFlow declares a flow's submission and status routes.
+// ServeFlow declares a flow's routes.
 func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEndpoint[I, S, R]) error {
 	switch {
 	case endpoint.Mode != "poll" || endpoint.Permission != "write" || endpoint.Tenant.From == "none":
@@ -49,6 +53,10 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 		return fmt.Errorf("flow %q requires positive age, retention, version and dispatch settings with timeout shorter than maxAge", endpoint.Name)
 	case endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Same == nil || endpoint.Begin == nil || endpoint.Dispatch == nil || endpoint.Poll == nil:
 		return fmt.Errorf("flow %q requires Validate, Authorize, Same, Begin, Dispatch and Poll", endpoint.Name)
+	case endpoint.ReviewMaxAge < 0 || endpoint.ReviewMaxAge > 0 && (endpoint.ApplyRoute == "" || endpoint.DiscardRoute == "" || endpoint.Apply == nil):
+		return fmt.Errorf("flow %q requires a positive review age, apply and discard routes, and Apply", endpoint.Name)
+	case endpoint.ReviewMaxAge == 0 && (endpoint.ApplyRoute != "" || endpoint.DiscardRoute != "" || endpoint.Apply != nil || endpoint.Discard != nil):
+		return fmt.Errorf("flow %q requires review for apply and discard", endpoint.Name)
 	}
 	if err := endpoint.Tenant.check(endpoint.Roles, endpoint.Permission); err != nil {
 		return fmt.Errorf("flow %q: %w", endpoint.Name, err)
@@ -73,6 +81,10 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 			runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		}
 	}
+	routes := []string{endpoint.Route, endpoint.StatusRoute}
+	if endpoint.ReviewMaxAge > 0 {
+		routes = append(routes, endpoint.ApplyRoute, endpoint.DiscardRoute)
+	}
 	return service.declare(featureMount{
 		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
 		partnerAuth: endpoint.PartnerMaxSkew != 0, hasFlags: len(endpoint.Flags) != 0,
@@ -96,11 +108,22 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 			})); err != nil {
 				return err
 			}
-			return active.route(endpoint.StatusRoute, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
+			if err := active.route(endpoint.StatusRoute, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 				return endpoint.status(runtime, writer, request, caller)
-			}))
+			})); err != nil || endpoint.ReviewMaxAge == 0 {
+				return err
+			}
+			decision := func(trigger string, work func(context.Context, Env, S, R) error) http.HandlerFunc {
+				return observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
+					return endpoint.decide(runtime, writer, request, caller, trigger, work)
+				})
+			}
+			if err := active.route(endpoint.ApplyRoute, decision(flowApply, endpoint.Apply)); err != nil {
+				return err
+			}
+			return active.route(endpoint.DiscardRoute, decision(flowDiscard, endpoint.Discard))
 		},
-	}, endpoint.Route, endpoint.StatusRoute)
+	}, routes...)
 }
 
 func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
@@ -142,13 +165,21 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	}
 	work := func(tx platform.Tx) (int, any, error) {
 		flows := runtime.Deps.Flows
-		rowID := request.PathValue(endpoint.GuardParam)
+		id := NewID()
 		if endpoint.GuardRow != "" {
+			// The guard comes before the row, as in Apply. The opposite order can cause a deadlock between the two.
+			rowID := request.PathValue(endpoint.GuardParam)
+			err := flows.InsertGuard(ctx, tx, platform.FlowGuard{Tenant: caller.Tenant, RowTable: endpoint.GuardRow, RowID: rowID, RunID: id})
+			if errors.Is(err, platform.ErrConflict) && !errors.Is(err, platform.ErrRetryTransaction) {
+				err = platform.ErrGuarded // an open run holds the row
+			}
+			if err != nil {
+				return 0, nil, err
+			}
 			if err := flows.LockGuardRow(ctx, tx, endpoint.GuardRow, rowID); err != nil {
 				return 0, nil, err
 			}
 		}
-		id := NewID()
 		// Begin runs in the transaction, so it gets no outside service. Dispatch calls them after the commit.
 		env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
 		state, err := endpoint.Begin(ctx, env, id, input)
@@ -174,15 +205,6 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		}
 		if err := flows.Insert(ctx, tx, run); err != nil {
 			return 0, nil, err
-		}
-		if endpoint.GuardRow != "" {
-			err := flows.InsertGuard(ctx, tx, platform.FlowGuard{Tenant: run.Tenant, RowTable: endpoint.GuardRow, RowID: rowID, RunID: id})
-			if errors.Is(err, platform.ErrConflict) {
-				err = platform.ErrGuarded // an open run holds the row
-			}
-			if err != nil {
-				return 0, nil, err
-			}
 		}
 		return http.StatusAccepted, flowStatus(run), nil
 	}
@@ -217,6 +239,32 @@ func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.Respo
 		return Fail(writer, platform.ErrNotFound)
 	case run.StateVersion > endpoint.StateVersion:
 		return Fail(writer, ErrNewerStateVersion)
+	}
+	platform.WriteStatus(writer, flowStatus(run))
+	return http.StatusOK
+}
+
+func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.ResponseWriter, request *http.Request, caller *platform.Identity,
+	trigger string, work func(context.Context, Env, S, R) error) int {
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller); err != nil {
+		return Fail(writer, err)
+	}
+	ctx := (featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context())
+	flags := runtime.flags(ctx, caller.Tenant, endpoint.Flags)
+	run, err := transitionFlow(ctx, runtime, caller.Tenant, endpoint.Name, request.PathValue("runId"), endpoint.StateVersion, endpoint.ReviewMaxAge, trigger,
+		func(tx *traced, run *platform.FlowRun, state S) error {
+			if work == nil {
+				return nil
+			}
+			var result R
+			if err := json.Unmarshal(run.Result, &result); err != nil {
+				return err
+			}
+			env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+			return work(ctx, env, state, result)
+		})
+	if err != nil {
+		return Fail(writer, err)
 	}
 	platform.WriteStatus(writer, flowStatus(run))
 	return http.StatusOK

@@ -117,7 +117,7 @@ func TestFlowGuardDeclaration(test *testing.T) {
 		{"missing path parameter", `"param":"pilotId"`, `"param":"runId"`, registered, `guard.param "runId" must appear in routes.submit`},
 		{"empty columns", `["starts_at","ends_at"]`, "[]", registered, "guard.columns must list at least one column"},
 		{"duplicate column", "ends_at", "starts_at", registered, `guard.columns lists "starts_at" twice`},
-		{"unknown column", "ends_at", "sample_size", registered, `guard.columns names unknown column "sample_size" on "price_pilots"`},
+		{"unknown column", "ends_at", "target_occupancy", registered, `guard.columns names unknown column "target_occupancy" on "price_pilots"`},
 		{"unguarded table", "", "", "{}", `SELECT public.guard_columns('public.price_pilots', ARRAY['starts_at', 'ends_at']);`},
 		{"partially guarded", `["starts_at","ends_at"]`, `["ends_at"]`, `{"price_pilots":["starts_at"]}`, `ends_at of "price_pilots" missing from the guard catalogue. Register the columns in a migration with SELECT public.guard_columns('public.price_pilots', ARRAY['starts_at', 'ends_at']);`},
 		{"registered guard", "", "", registered, ""},
@@ -141,6 +141,71 @@ func TestFlowGuardDeclaration(test *testing.T) {
 				test.Errorf("generated flow = %s, want the guard of the pilot", code)
 			}
 		})
+	}
+}
+
+func TestFlowReviewDeclaration(test *testing.T) {
+	const review = `"review":{"maxAge":"72h"},`
+	const apply = `"apply":"POST /cities/{city}/sample-size/{runId}/apply",`
+	const discard = `"discard":"POST /cities/{city}/sample-size/{runId}/discard",`
+	withReview := strings.Replace(flowDeclaration, `"routes":{`, review+`"routes":{`+apply+discard, 1)
+	for _, fixture := range []struct{ name, declaration, want string }{
+		{"missing age", strings.Replace(withReview, `{"maxAge":"72h"}`, "{}", 1), "review.maxAge must be a positive duration"},
+		{"zero age", strings.Replace(withReview, "72h", "0s", 1), "review.maxAge must be a positive duration"},
+		{"negative age", strings.Replace(withReview, "72h", "-1s", 1), "review.maxAge must be a positive duration"},
+		{"boolean review", strings.Replace(withReview, `{"maxAge":"72h"}`, "true", 1), "cannot unmarshal bool"},
+		{"null review", strings.Replace(withReview, `{"maxAge":"72h"}`, "null", 1), "review must be an object"},
+		{"missing apply route", strings.Replace(withReview, apply, "", 1), "routes.apply must be a POST route containing {runId}"},
+		{"missing discard route", strings.Replace(withReview, discard, "", 1), "routes.discard must be a POST route containing {runId}"},
+		{"missing run ID", strings.Replace(withReview, "{runId}/apply", "{id}/apply", 1), "routes.apply must be a POST route containing {runId}"},
+		{"wrong method", strings.Replace(withReview, discard, strings.Replace(discard, "POST", "PUT", 1), 1), "routes.discard must be a POST route containing {runId}"},
+		{"missing city", strings.Replace(withReview, discard, strings.Replace(discard, "{city}/", "", 1), 1), "routes.discard must use the same city path parameter"},
+		{"apply without review", strings.Replace(flowDeclaration, `"routes":{`, `"routes":{`+apply, 1), "routes.apply requires review"},
+		{"discard without review", strings.Replace(flowDeclaration, `"routes":{`, `"routes":{`+discard, 1), "routes.discard requires review"},
+		{"empty apply without review", strings.Replace(flowDeclaration, `"routes":{`, `"routes":{"apply":"",`, 1), "routes.apply requires review"},
+		{"null discard without review", strings.Replace(flowDeclaration, `"routes":{`, `"routes":{"discard":null,`, 1), "routes.discard requires review"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			writeFeature(test, root, "sample-size", fixture.declaration, "")
+			expect(test, run(test, root), fixture.want)
+		})
+	}
+
+	root := test.TempDir()
+	const name = "sample-size"
+	writeFeature(test, root, name, withReview, "")
+	if err := run(test, root); err != nil {
+		test.Fatalf("review with Apply and no Discard returned %v, want successful generation", err)
+	}
+	stub := string(readFixture(test, filepath.Join(root, "features", name, "contracts.go")))
+	withoutApply := strings.Replace(stub, "func Apply(", "func apply(", 1)
+	withDiscard := "\nfunc Discard(ctx context.Context, env factory.Env, state State, result Result) error { return nil }\n"
+	for _, fixture := range []struct{ name, declaration, contracts, want string }{
+		{"missing Apply", withReview, withoutApply, "Apply is missing"},
+		{"Apply without review", flowDeclaration, stub, "unknown contract Apply"},
+		{"Discard without review", flowDeclaration, withoutApply + withDiscard, "unknown contract Discard"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			writeFeature(test, root, name, fixture.declaration, fixture.contracts)
+			expect(test, run(test, root), fixture.want)
+		})
+	}
+	for _, decision := range []string{"apply", "discard"} {
+		root := test.TempDir()
+		writeFeature(test, root, name, withReview, "")
+		writeFeature(test, root, "parking-route", `{"route":"POST /cities/{id}/sample-size/{run}/`+decision+`","permission":"write","audit":false}`, "")
+		expect(test, run(test, root), "already answers")
+	}
+	complete := test.TempDir()
+	writeFeature(test, complete, name, withReview, stub+withDiscard)
+	if err := run(test, complete); err != nil {
+		test.Fatalf("review with Discard returned %v, want successful generation", err)
+	}
+	code := string(readFixture(test, filepath.Join(complete, "features", name, "zz_generated.go")))
+	if wiring := strings.Join(strings.Fields(code), " "); !strings.Contains(wiring, "Apply: Apply, Discard: Discard,") {
+		test.Errorf("generated flow = %s, want Apply and Discard", code)
 	}
 }
 

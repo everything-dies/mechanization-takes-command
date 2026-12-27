@@ -234,8 +234,9 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 func (feature *Feature) workContracts() ([]kind, []contract) {
 	switch feature.Kind {
 	case "flow":
-		return []kind{{"Input", "Input is the flow submission."}, {"State", "State is the saved data of the flow."},
-			{"Result", "Result is the public result of the flow."}}, []contract{
+		kinds := []kind{{"Input", "Input is the flow submission."}, {"State", "State is the saved data of the flow."},
+			{"Result", "Result is the public result of the flow."}}
+		contracts := []contract{
 			{name: "Validate", params: []param{inputParam}, results: []string{"error"}, required: true,
 				doc: "Validate checks the submitted input.", stub: "return nil"},
 			{name: "Authorize", params: []param{callerParam, inputParam}, results: []string{"error"}, required: true,
@@ -250,6 +251,15 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"},
 			transient(),
 		}
+		if feature.Review != nil {
+			params := []param{ctxParam, envParam, p("state", "State"), p("result", "Result")}
+			contracts = append(contracts,
+				contract{name: "Apply", params: params, results: []string{"error"}, required: true,
+					doc: "Apply commits the reviewed result in the city transaction.", stub: undecided},
+				contract{name: "Discard", params: params, results: []string{"error"},
+					doc: "Discard handles a rejected result in the city transaction.", stub: "return nil"})
+		}
+		return kinds, contracts
 	case "schedule":
 		var task contract
 		switch feature.Task {
@@ -430,5 +440,5 @@ var fieldsByKind = map[string][]string{
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
-	"flow":       {"kind", "routes", "completion", "maxAge", "dispatch", "retain", "stateVersion", "guard", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
+	"flow":       {"kind", "routes", "routes.submit", "routes.status", "routes.apply", "routes.discard", "completion", "maxAge", "dispatch", "retain", "stateVersion", "guard", "review", "review.maxAge", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
 }

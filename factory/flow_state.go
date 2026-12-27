@@ -88,31 +88,41 @@ func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature 
 }
 
 func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
-	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) error {
+	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, error) {
 	flows := runtime.Deps.Flows
+	var run platform.FlowRun
 	if flows == nil {
-		return platform.ErrUnavailable
+		return run, platform.ErrUnavailable
 	}
+	decision := trigger == flowApply || trigger == flowDiscard
 	var outcome flowOutcome
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
-		run, err := flows.Lock(ctx, tx, feature, id)
+		var err error
+		run, err = flows.Lock(ctx, tx, feature, id)
 		if err != nil {
 			return err
 		}
+		if run.StateVersion <= buildVersion && (trigger == flowApply && run.State == flowApplied || trigger == flowDiscard && run.State == flowDiscarded) {
+			return nil
+		}
 		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
+		if err == nil && decision && !outcome.expiredReview && !outcome.decodeFailed {
+			// Use the stored timestamp precision in the first answer as well as in repeats.
+			run, err = flows.Lookup(ctx, tx, feature, id)
+		}
 		return err
 	})
 	if err != nil {
-		return err
+		return platform.FlowRun{}, err
 	}
 	outcome.count(ctx, runtime, feature)
 	switch {
 	case outcome.expiredReview:
-		return Conflict("the flow review expired")
-	case outcome.decodeFailed && (trigger == flowApply || trigger == flowDiscard):
-		return Conflict("the saved state of the flow cannot be read")
+		return platform.FlowRun{}, Conflict("the flow review expired")
+	case outcome.decodeFailed && decision:
+		return platform.FlowRun{}, Conflict("the saved state of the flow cannot be read")
 	}
-	return nil
+	return run, nil
 }
 
 // fireFlow applies one trigger to a run that the transaction has locked. No other function writes the state of a run.

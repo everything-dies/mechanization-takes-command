@@ -5,6 +5,43 @@ info:
 servers:
   - url: http://localhost
 paths:
+  /pilot-layers/{id}:
+    put:
+      operationId: PutPilotLayer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PilotLayer'}
+      responses:
+        '201':
+          description: Pilot layer created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PilotLayer'}
+        '400': {description: Invalid pilot layer}
+        '409': {description: Pilot layer already exists}
+        '503': {description: Temporarily unavailable}
+    get:
+      operationId: GetPilotLayer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Current pilot layer
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PilotLayer'}
+        '404': {description: Pilot layer not found}
+        '503': {description: Temporarily unavailable}
   /sample-size-jobs:
     post:
       operationId: StartSampleSize
@@ -47,6 +84,13 @@ paths:
           description: Temporarily unavailable
 components:
   schemas:
+    PilotLayer:
+      type: object
+      required: [id, revision, name]
+      properties:
+        id: {type: string}
+        revision: {type: string}
+        name: {type: string}
     SampleSizeRequest:
       type: object
       required: [key, city, pilotId, minimumEffect]

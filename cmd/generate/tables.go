@@ -63,7 +63,7 @@ var flowTables = []string{"flow_runs", "flow_guards", "flow_run_tenants"}
 
 var runtimeTables = []string{
 	"documents", "outbox_messages", "outbox_deliveries", "replace_guards", "tracked_operations",
-	"tracked_capacity_slots", "consumer_stamps",
+	"tracked_capacity_slots", "consumer_stamps", "ensure_intents",
 }
 
 func generateTables(directory string) error {
@@ -234,7 +234,7 @@ func renderTables(catalog, models []byte, schema map[string]*tableDefinition, sh
 		if general, ok := declaration.(*ast.GenDecl); ok && general.Tok == token.TYPE {
 			for _, specification := range general.Specs {
 				model := specification.(*ast.TypeSpec)
-				if model.Name.IsExported() && model.Name.Name != "PushAttempt" && model.Name.Name != "ConsumerStamp" &&
+				if model.Name.IsExported() && model.Name.Name != "PushAttempt" && model.Name.Name != "ConsumerStamp" && model.Name.Name != "EnsureIntent" &&
 					!slices.Contains(flowModels, model.Name.Name) {
 					data.Models = append(data.Models, model.Name.Name)
 				}
@@ -263,8 +263,8 @@ func renderTables(catalog, models []byte, schema map[string]*tableDefinition, sh
 			if definition := schema[name]; definition != nil && definition.view {
 				continue
 			}
-			// Partner replay claims and push attempts are available only through the runtime.
-			if name == "partner_signatures" || name == "push_attempts" {
+			// These regional tables are available only through the runtime.
+			if name == "partner_signatures" || name == "push_attempts" || name == "ensure_intents" {
 				continue
 			}
 			tenant := !slices.Contains(shared, name)

@@ -6,6 +6,8 @@ package experimentation
 type OperationName = string
 
 const (
+	GetPilotLayerOperation   OperationName = "GetPilotLayer"
 	PollSampleSizeOperation  OperationName = "PollSampleSize"
+	PutPilotLayerOperation   OperationName = "PutPilotLayer"
 	StartSampleSizeOperation OperationName = "StartSampleSize"
 )

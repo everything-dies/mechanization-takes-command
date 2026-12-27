@@ -483,7 +483,14 @@ A flow appends `.submitted` or the new state to its configured action. Submissio
 
 The flow records the run's city. Submission and decisions use the route caller, callbacks use the authenticated partner, and dispatch, polls, sweeps, event completions and the relay use `system:<feature>` with the flow's name.
 
-The startup `ensure` task declares its outside write. Its external service owns the write transaction, so the local audit hook has no transaction in which to record it.
+An audited startup `ensure` saves a regional intent before calling the outside service. Its audit subject is the SHA-256 hash of the feature name and canonical desired JSON. A timeout or unavailable service leaves the intent open. Repeating an already closed definition still calls the outside service and publishes no second record.
+
+| Contract | Meaning |
+|---|---|
+| `platform.EnsureIntentStore` | The store adapter saves the definition and exposes open intents for the deployment region. |
+| `audit.detail.outcome` | `accepted`, `same` or `refused` for the startup call. `reconciled` or `unconfirmed` for recovery. |
+
+At startup, even when the regional switch is off, the runtime reads the stored definition from each open intent and checks it against the outside service. An equal definition records `reconciled`, a different one records `unconfirmed`, and an absent definition deletes the intent without a record. If the read fails or the handle is missing, startup logs the error and keeps the intent open. Intent closure, the audit event and its configured deliveries commit together.
 
 ### 2.3 `Validate`
 
@@ -1353,6 +1360,12 @@ func Reconcile(ctx context.Context, env factory.Env, item Item, observation Obse
 func Fetch(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)
 func Reconcile(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error
 func Transient(err error) bool // optional
+```
+
+Use the runtime helper inside the feature's `Ensure` contract. The read derives its lookup key from the definition it receives.
+
+```go
+func Ensure[T any](ctx context.Context, desired T, create func(context.Context, T) error, read func(context.Context, T) (T, error), same func(T, T) bool) error
 ```
 
 A sweep aliases the source row as `Item`, for example `type Item = tables.Tariff`. It evaluates `Select` once per invocation. It reads a page of matching keys in a short read transaction, then rereads each candidate under a row lock using the same predicate. Each item commits independently after the lease check. A failed item rolls back its changes and outbox writes.

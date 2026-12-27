@@ -129,6 +129,10 @@ const internalPublishExample = `"publish": {"price-pilot.changed": null}`
 
 const publishSignature = "func (env Env) Publish(topic string, body any) error"
 
+const ensureSignature = "func Ensure[T any](ctx context.Context, desired T, create func(context.Context, T) error, read func(context.Context, T) (T, error), same func(T, T) bool) error"
+
+var ensureAuditContracts = []string{"platform.EnsureIntentStore", "audit.detail.outcome"}
+
 const replaySignature = "func (env Env) Replay(deliveryIDs []string) error"
 
 // outboxOperation is the OpenAPI operation a service folder exposes as a sink.
@@ -290,7 +294,7 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Run makes the scheduled change for one city or region inside its scoped transaction.", stub: undecided}
 		case "ensure":
 			task = contract{name: "Ensure", params: []param{ctxParam, servicesParam, p("tick", "factory.Tick")}, results: []string{"error"}, required: true,
-				doc: "Ensure creates or verifies the required outside definition. Repeating it must be safe.", stub: undecided}
+				doc: "Ensure calls factory.Ensure to create or verify the outside definition. Its read receives the definition being checked, including during audit recovery.", stub: undecided}
 		case "sweep":
 			return []kind{{"Item", "Item is the current row selected for reconciliation."}}, []contract{
 				{name: "Select", params: []param{p("tick", "factory.Tick")}, results: []string{"store.Filter[Item]"}, required: true,

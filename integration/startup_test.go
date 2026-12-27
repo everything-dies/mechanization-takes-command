@@ -17,8 +17,9 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
+	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"golang.org/x/oauth2"
 )
 
 type startupConfig struct{}
@@ -29,22 +30,24 @@ func TestStartupConverges(test *testing.T) {
 	pool := storetest.New(test, `INSERT INTO public.tenants (id, name, region) VALUES ('lisbon', 'Lisbon', 'west')`)
 	database := postgres.New(pool)
 	var mutex sync.Mutex
-	var outside *driverschema.DriverGroup
-	driver := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	var outside *experimentation.PilotLayer
+	var creates, reads int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		mutex.Lock()
 		defer mutex.Unlock()
 		writer.Header().Set("Content-Type", "application/json")
-		if request.URL.Path != "/groups/pilot-layer" {
+		if request.URL.Path != "/pilot-layers/pilot-layer" {
 			http.NotFound(writer, request)
 			return
 		}
 		switch request.Method {
 		case http.MethodPut:
+			creates++
 			if outside != nil {
 				writer.WriteHeader(http.StatusConflict)
 				return
 			}
-			outside = new(driverschema.DriverGroup)
+			outside = new(experimentation.PilotLayer)
 			if err := json.NewDecoder(request.Body).Decode(outside); err != nil {
 				http.Error(writer, err.Error(), http.StatusBadRequest)
 				return
@@ -52,6 +55,7 @@ func TestStartupConverges(test *testing.T) {
 			writer.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(writer).Encode(outside)
 		case http.MethodGet:
+			reads++
 			if outside == nil {
 				http.NotFound(writer, request)
 				return
@@ -61,15 +65,15 @@ func TestStartupConverges(test *testing.T) {
 			writer.WriteHeader(http.StatusMethodNotAllowed)
 		}
 	}))
-	defer driver.Close()
-	handle, handleErr := factory.NewDriverSchema(driver.URL)
+	defer server.Close()
+	handle, handleErr := factory.NewExperimentation(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"}))
 	if handleErr != nil {
 		test.Fatal(handleErr)
 	}
 	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "west"}, Config: startupConfig{}, Clock: fake.NewClock(), Store: database,
 		Tenants: postgres.NewTenants(pool, platform.Deployment{Region: "west"}), Logger: &fake.Logger{}}
 	start := func() {
-		service, buildErr := factory.BuildWithServices(deps, factory.Services{DriverSchema: handle}, seedtarifftemplates.Mount, ensurepilotlayers.Mount, showtariff.Mount)
+		service, buildErr := factory.BuildWithServices(deps, factory.Services{Experimentation: handle}, seedtarifftemplates.Mount, ensurepilotlayers.Mount, showtariff.Mount)
 		if buildErr != nil {
 			test.Fatal(buildErr)
 		}
@@ -99,9 +103,13 @@ func TestStartupConverges(test *testing.T) {
 	}
 	start()
 	mutex.Lock()
+	if outside == nil || creates != 2 || reads != 1 {
+		mutex.Unlock()
+		test.Fatalf("experimentation layer = %v, creates/reads = %d/%d, want layer, two creates and one read", outside, creates, reads)
+	}
 	outside.Revision = "operator edit"
 	mutex.Unlock()
-	service, err := factory.BuildWithServices(deps, factory.Services{DriverSchema: handle}, ensurepilotlayers.Mount)
+	service, err := factory.BuildWithServices(deps, factory.Services{Experimentation: handle}, ensurepilotlayers.Mount)
 	if err != nil {
 		test.Fatal(err)
 	}

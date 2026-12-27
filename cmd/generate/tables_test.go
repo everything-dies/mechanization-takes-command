@@ -90,7 +90,7 @@ func TestGeneratedTablesHideTrackedRuntimeHandles(test *testing.T) {
 		}
 		for _, spec := range values.Specs {
 			for _, name := range spec.(*ast.ValueSpec).Names {
-				if name.Name == "TrackedOperations" || name.Name == "TrackedCapacitySlots" {
+				if name.Name == "TrackedOperations" || name.Name == "TrackedCapacitySlots" || name.Name == "EnsureIntents" {
 					test.Errorf("generated tables expose runtime handle %s", name)
 				}
 			}
@@ -111,6 +111,7 @@ func TestTableGeneratorRejectsRuntimeQueries(test *testing.T) {
 		{`DELETE FROM flow_guards`, "flow_guards"},
 		{`INSERT INTO flow_run_tenants VALUES ('run', 'lisbon', 'tariff-review', 'west')`, "flow_run_tenants"},
 		{`UPDATE river_job SET state = 'running'`, "river_job"},
+		{`SELECT definition_hash FROM public.ensure_intents`, "ensure_intents"},
 	} {
 		if err := os.WriteFile(file, []byte(fixture.query), 0o600); err != nil {
 			test.Fatal(err)

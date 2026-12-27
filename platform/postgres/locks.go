@@ -63,6 +63,10 @@ func (lock regionalLock) check(ctx context.Context, connection interface {
 
 // WithDocumentLock holds a tenant document lock before taking any transaction snapshot.
 func (store *Store) WithDocumentLock(ctx context.Context, tenant string, table string, key string, work func(context.Context) error) error {
+	return store.withDocumentLock(ctx, "SELECT true FROM pg_advisory_lock("+documentLockKey+")", tenant, table, key, work)
+}
+
+func (store *Store) withDocumentLock(ctx context.Context, query, tenant, table, key string, work func(context.Context) error) error {
 	pooled, err := store.pool.Acquire(ctx)
 	if err != nil {
 		return mapError(err)
@@ -73,8 +77,12 @@ func (store *Store) WithDocumentLock(ctx context.Context, tenant string, table s
 		defer cancel()
 		_ = connection.Close(cleanup)
 	}()
-	if _, err := connection.Exec(ctx, "SELECT pg_advisory_lock("+documentLockKey+")", tenant, table, key); err != nil {
+	var acquired bool
+	if err := connection.QueryRow(ctx, query, tenant, table, key).Scan(&acquired); err != nil {
 		return mapError(err)
+	}
+	if !acquired {
+		return fmt.Errorf("%w: outside definition is being ensured", platform.ErrUnavailable)
 	}
 	return work(context.WithValue(ctx, lockedConnection{store}, connection))
 }

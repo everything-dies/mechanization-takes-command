@@ -11,6 +11,36 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+func encodeGetPilotLayerResponse(response GetPilotLayerRes, w http.ResponseWriter, span trace.Span) error {
+	switch response := response.(type) {
+	case *PilotLayer:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(200)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	case *GetPilotLayerNotFound:
+		w.WriteHeader(404)
+
+		return nil
+
+	case *GetPilotLayerServiceUnavailable:
+		w.WriteHeader(503)
+		span.SetStatus(codes.Error, http.StatusText(503))
+
+		return nil
+
+	default:
+		return errors.Errorf("unexpected response type: %T", response)
+	}
+}
+
 func encodePollSampleSizeResponse(response PollSampleSizeRes, w http.ResponseWriter, span trace.Span) error {
 	switch response := response.(type) {
 	case *SampleSizeOutcome:
@@ -31,6 +61,41 @@ func encodePollSampleSizeResponse(response PollSampleSizeRes, w http.ResponseWri
 		return nil
 
 	case *PollSampleSizeServiceUnavailable:
+		w.WriteHeader(503)
+		span.SetStatus(codes.Error, http.StatusText(503))
+
+		return nil
+
+	default:
+		return errors.Errorf("unexpected response type: %T", response)
+	}
+}
+
+func encodePutPilotLayerResponse(response PutPilotLayerRes, w http.ResponseWriter, span trace.Span) error {
+	switch response := response.(type) {
+	case *PilotLayer:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(201)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	case *PutPilotLayerBadRequest:
+		w.WriteHeader(400)
+
+		return nil
+
+	case *PutPilotLayerConflict:
+		w.WriteHeader(409)
+
+		return nil
+
+	case *PutPilotLayerServiceUnavailable:
 		w.WriteHeader(503)
 		span.SetStatus(codes.Error, http.StatusText(503))
 

@@ -628,8 +628,13 @@ func TestFeatureTransientRuleRefusesA503Retry(test *testing.T) {
 
 func TestEnsureAcceptsOnlyAnIdenticalOutsideDefinition(test *testing.T) {
 	createConflict := func(context.Context, string) error { return platform.ErrConflict }
-	read := func(value string) func(context.Context) (string, error) {
-		return func(context.Context) (string, error) { return value, nil }
+	read := func(value string) func(context.Context, string) (string, error) {
+		return func(_ context.Context, desired string) (string, error) {
+			if desired != "v1" {
+				test.Errorf("read definition = %q, want v1", desired)
+			}
+			return value, nil
+		}
 	}
 	if err := Ensure(context.Background(), "v1", createConflict, read("v1"), func(actual, desired string) bool { return actual == desired }); err != nil {
 		test.Fatalf("same outside definition: %v", err)

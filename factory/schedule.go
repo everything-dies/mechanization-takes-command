@@ -20,6 +20,7 @@ type ScheduleTask struct {
 	Flags                                      []string
 	Policies                                   map[string]Policy
 	Requires                                   []string
+	AuditSettings                              AuditSettings
 	Transient                                  Transient
 	Run                                        func(context.Context, Env, Tick) error
 	Ensure                                     func(context.Context, Services, Tick) error
@@ -111,6 +112,11 @@ func resolveSchedules(deps platform.Dependencies, tasks []ScheduleTask) ([]Sched
 		case task.Trigger != "startup" && (deps.Schedules == nil || deps.Region == ""):
 			return nil, fmt.Errorf("schedule %q requires a region and schedule store", task.Name)
 		}
+		if task.Task == "ensure" && task.AuditSettings.Action != "" {
+			if _, ok := deps.Store.(platform.EnsureIntentStore); !ok || deps.Region == "" {
+				return nil, fmt.Errorf("schedule %q requires a region and ensure intent store", task.Name)
+			}
+		}
 		resolved = append(resolved, task)
 	}
 	slices.SortFunc(resolved, func(left, right ScheduleTask) int { return strings.Compare(left.Name, right.Name) })
@@ -137,12 +143,25 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 			services := scheduleServices(runtime, task)
 			var err error
 			if task.Task == "ensure" {
+				if task.AuditSettings.Action != "" {
+					intent := platform.EnsureIntent{Region: deps.Region, Feature: task.Name, Action: task.AuditSettings.Action}
+					store := deps.Store.(platform.EnsureIntentStore)
+					invocation = context.WithValue(invocation, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
+				}
 				err = task.Ensure(invocation, services, tick)
 			} else {
-				err = runtime.transaction(invocation, tenant, func(tx *traced) error {
-					env := Env{Tx: tx, Services: services, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
-					return task.Run(invocation, env, tick)
-				})
+				for range 3 {
+					if err = invocation.Err(); err != nil {
+						break
+					}
+					err = runtime.transaction(invocation, tenant, func(tx *traced) error {
+						env := Env{Tx: tx, Services: services, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
+						return task.Run(invocation, env, tick)
+					})
+					if !errors.Is(err, platform.ErrConflict) {
+						break
+					}
+				}
 			}
 			if err == nil {
 				err = invocation.Err()

@@ -3,8 +3,16 @@
 // Package experimentation contains the generated HTTP client.
 package experimentation
 
+type GetPilotLayerRes interface {
+	getPilotLayerRes()
+}
+
 type PollSampleSizeRes interface {
 	pollSampleSizeRes()
+}
+
+type PutPilotLayerRes interface {
+	putPilotLayerRes()
 }
 
 type StartSampleSizeRes interface {

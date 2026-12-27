@@ -315,6 +315,24 @@ func (handle *Experimentation) WithExperimentationPolicy(policy Policy) *Experim
 	return &copy
 }
 
+// GetPilotLayer calls Experimentation.GetPilotLayer with the client.
+func (handle *Experimentation) GetPilotLayer(ctx context.Context, argument1 experimentation.GetPilotLayerParams) (experimentation.GetPilotLayerRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (experimentation.GetPilotLayerRes, error) {
+		var zeroResult experimentation.GetPilotLayerRes
+		result, err := handle.client.GetPilotLayer(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *experimentation.GetPilotLayerNotFound:
+			return nil, MapServiceStatus(404)
+		case *experimentation.GetPilotLayerServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
 // PollSampleSize calls Experimentation.PollSampleSize with the client.
 func (handle *Experimentation) PollSampleSize(ctx context.Context, argument1 experimentation.PollSampleSizeParams) (experimentation.PollSampleSizeRes, error) {
 	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (experimentation.PollSampleSizeRes, error) {
@@ -327,6 +345,26 @@ func (handle *Experimentation) PollSampleSize(ctx context.Context, argument1 exp
 		case *experimentation.PollSampleSizeNotFound:
 			return nil, MapServiceStatus(404)
 		case *experimentation.PollSampleSizeServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// PutPilotLayer calls Experimentation.PutPilotLayer with the client.
+func (handle *Experimentation) PutPilotLayer(ctx context.Context, argument1 *experimentation.PilotLayer, argument2 experimentation.PutPilotLayerParams) (experimentation.PutPilotLayerRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (experimentation.PutPilotLayerRes, error) {
+		var zeroResult experimentation.PutPilotLayerRes
+		result, err := handle.client.PutPilotLayer(executionContext, argument1, argument2)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *experimentation.PutPilotLayerBadRequest:
+			return nil, MapServiceStatus(400)
+		case *experimentation.PutPilotLayerConflict:
+			return nil, MapServiceStatus(409)
+		case *experimentation.PutPilotLayerServiceUnavailable:
 			return nil, MapServiceStatus(503)
 		}
 		return result, nil

@@ -268,6 +268,9 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
 		{"func Run(ctx context.Context, env factory.Env, tick factory.Tick) error", "signature func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
 		{"func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error", "signature func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+		{ensureSignature, "signature " + ensureSignature},
+		{"| `platform.EnsureIntentStore` |", "ensure audit contract platform.EnsureIntentStore"},
+		{"| `audit.detail.outcome` |", "ensure audit contract audit.detail.outcome"},
 	} {
 		test.Run(fixture.diagnostic, func(test *testing.T) {
 			lines := strings.Split(reference, "\n")
@@ -301,6 +304,14 @@ func missingReferenceEntries(reference string) []string {
 	}
 	if !signatures[publishSignature] {
 		missing = append(missing, "signature "+publishSignature)
+	}
+	if !signatures[ensureSignature] {
+		missing = append(missing, "signature "+ensureSignature)
+	}
+	for _, contract := range ensureAuditContracts {
+		if !rows[contract] {
+			missing = append(missing, "ensure audit contract "+contract)
+		}
 	}
 	if !signatures[replaySignature] {
 		missing = append(missing, "signature "+replaySignature)

@@ -8,10 +8,18 @@ import (
 
 // Handler handles operations described by OpenAPI v3 specification.
 type Handler interface {
+	// GetPilotLayer implements GetPilotLayer operation.
+	//
+	// GET /pilot-layers/{id}
+	GetPilotLayer(ctx context.Context, params GetPilotLayerParams) (GetPilotLayerRes, error)
 	// PollSampleSize implements PollSampleSize operation.
 	//
 	// GET /sample-size-jobs/{jobId}
 	PollSampleSize(ctx context.Context, params PollSampleSizeParams) (PollSampleSizeRes, error)
+	// PutPilotLayer implements PutPilotLayer operation.
+	//
+	// PUT /pilot-layers/{id}
+	PutPilotLayer(ctx context.Context, req *PilotLayer, params PutPilotLayerParams) (PutPilotLayerRes, error)
 	// StartSampleSize implements StartSampleSize operation.
 	//
 	// POST /sample-size-jobs

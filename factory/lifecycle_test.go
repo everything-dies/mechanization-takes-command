@@ -12,8 +12,15 @@ import (
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
+	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
+	ensurepilotlayers "github.com/fernandocamargo/contracts-experiment/service-contracts/features/ensure-pilot-layers"
+	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
+	optimizezonerates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/optimize-zone-rates"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
+	pilotsamplesize "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	rebalancezoneprices "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rebalance-zone-prices"
+	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -30,17 +37,7 @@ import (
 )
 
 func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
-	type (
-		Input       struct{ ID string }
-		Event       struct{ ID string }
-		Row         struct{ ID string }
-		Item        = Row
-		Observation struct{ Active bool }
-		Dataset     []Row
-		State       struct{ Key string }
-		Result      struct{ Count int }
-		Callback    struct{ Count int }
-	)
+	type Dataset []struct{ ID string }
 
 	// Check the signature of one concrete implementation of each available kind.
 	var (
@@ -51,29 +48,38 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 	)
 
 	// Schedule: run, ensure, sweep, poll, refresh and export.
-	compileRun := func(func(context.Context, factory.Env, factory.Tick) error) {}
-	compileRun(seedtarifftemplates.Run)
 	var (
-		_ func(ctx context.Context, services factory.Services, tick factory.Tick) error
-		_ func(tick factory.Tick) store.Filter[struct{}]
-		_ func(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error
-		_ func(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)
-		_ func(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error
-		_ func(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)
-		_ func(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error
-		_ func(ctx context.Context, env factory.ReadEnv, tick factory.Tick) (Dataset, error)
+		_ = factory.ScheduleTask{Run: seedtarifftemplates.Run, Ensure: ensurepilotlayers.Ensure}
+		_ = struct {
+			Select    func(factory.Tick) store.Filter[expirepricepilots.Item]
+			Reconcile func(context.Context, factory.Env, expirepricepilots.Item, factory.Tick) error
+		}{Select: expirepricepilots.Select, Reconcile: expirepricepilots.Reconcile}
+		_ = struct {
+			Select    func(factory.Tick) store.Filter[checkdrivergroups.Item]
+			Observe   func(context.Context, factory.Services, checkdrivergroups.Item, factory.Tick) (checkdrivergroups.Observation, error)
+			Reconcile func(context.Context, factory.Env, checkdrivergroups.Item, checkdrivergroups.Observation, factory.Tick) error
+		}{Select: checkdrivergroups.Select, Observe: checkdrivergroups.Observe, Reconcile: checkdrivergroups.Reconcile}
+		_ = struct {
+			Fetch     func(context.Context, factory.Services, factory.Tick, factory.PageRequest) (factory.Page[refreshdrivergroups.Observation], error)
+			Reconcile func(context.Context, factory.Env, refreshdrivergroups.Observation, factory.Tick) error
+		}{Fetch: refreshdrivergroups.Fetch, Reconcile: refreshdrivergroups.Reconcile}
+		_ func(context.Context, factory.ReadEnv, factory.Tick) (Dataset, error)
 	)
 
 	// Flow: poll, callback, event and review.
 	var (
-		_ func(ctx context.Context, env factory.Env, id string, input Input) (State, error)
-		_ func(ctx context.Context, services factory.Services, key string, state *State) error
-		_ func(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error)
-		_ func(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error)
-		_ func(event Event) string
-		_ func(ctx context.Context, env factory.Env, state State, event Event) (Result, error)
-		_ func(ctx context.Context, env factory.Env, state State, result Result) error // Apply
-		_ func(ctx context.Context, env factory.Env, state State, result Result) error // Discard
+		_ = factory.FlowEndpoint[pilotsamplesize.Input, pilotsamplesize.State, pilotsamplesize.Result]{
+			Begin: pilotsamplesize.Begin, Dispatch: pilotsamplesize.Dispatch, Poll: pilotsamplesize.Poll,
+			Apply: pilotsamplesize.Apply, Discard: pilotsamplesize.Discard,
+		}
+		_ = factory.FlowEndpoint[optimizezonerates.Input, optimizezonerates.State, optimizezonerates.Result]{
+			Begin: optimizezonerates.Begin, Dispatch: optimizezonerates.Dispatch, CompleteFile: optimizezonerates.Complete,
+		}
+		_ = factory.FlowEndpoint[rebalancezoneprices.Input, rebalancezoneprices.State, rebalancezoneprices.Result]{
+			Begin: rebalancezoneprices.Begin,
+			Event: factory.DecodeFlowEvent[rebalancezoneprices.State, rebalancezoneprices.Event, rebalancezoneprices.Result](
+				rebalancezoneprices.Correlate, rebalancezoneprices.Complete),
+		}
 	)
 
 	dependencies := platform.Dependencies{

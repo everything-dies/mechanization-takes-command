@@ -53,6 +53,18 @@ type DriverGroup struct {
 	Generation string `db:"generation"`
 }
 
+type EnsureIntent struct {
+	Region         string             `db:"region"`
+	Feature        string             `db:"feature"`
+	DefinitionHash string             `db:"definition_hash"`
+	Action         string             `db:"action"`
+	Desired        []byte             `db:"desired"`
+	State          string             `db:"state"`
+	Outcome        pgtype.Text        `db:"outcome"`
+	CreatedAt      pgtype.Timestamptz `db:"created_at"`
+	ClosedAt       pgtype.Timestamptz `db:"closed_at"`
+}
+
 type Facility struct {
 	Tenant    string             `db:"tenant"`
 	ID        string             `db:"id"`

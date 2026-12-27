@@ -11,7 +11,10 @@ import (
 )
 
 var (
-	rn3AllowedHeaders = map[string]string{
+	rn2AllowedHeaders = map[string]string{
+		"PUT": "Content-Type",
+	}
+	rn6AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
 )
@@ -55,39 +58,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		switch elem[0] {
-		case '/': // Prefix: "/sample-size-jobs"
+		case '/': // Prefix: "/"
 
-			if l := len("/sample-size-jobs"); len(elem) >= l && elem[0:l] == "/sample-size-jobs" {
+			if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 				elem = elem[l:]
 			} else {
 				break
 			}
 
 			if len(elem) == 0 {
-				switch r.Method {
-				case "POST":
-					s.handleStartSampleSizeRequest([0]string{}, elemIsEscaped, w, r)
-				default:
-					s.notAllowed(w, r, notAllowedParams{
-						allowedMethods: "POST",
-						allowedHeaders: rn3AllowedHeaders,
-						acceptPost:     "application/json",
-						acceptPatch:    "",
-					})
-				}
-
-				return
+				break
 			}
 			switch elem[0] {
-			case '/': // Prefix: "/"
+			case 'p': // Prefix: "pilot-layers/"
 
-				if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+				if l := len("pilot-layers/"); len(elem) >= l && elem[0:l] == "pilot-layers/" {
 					elem = elem[l:]
 				} else {
 					break
 				}
 
-				// Param: "jobId"
+				// Param: "id"
 				// Leaf parameter, slashes are prohibited
 				idx := strings.IndexByte(elem, '/')
 				if idx >= 0 {
@@ -100,19 +91,85 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					// Leaf node.
 					switch r.Method {
 					case "GET":
-						s.handlePollSampleSizeRequest([1]string{
+						s.handleGetPilotLayerRequest([1]string{
+							args[0],
+						}, elemIsEscaped, w, r)
+					case "PUT":
+						s.handlePutPilotLayerRequest([1]string{
 							args[0],
 						}, elemIsEscaped, w, r)
 					default:
 						s.notAllowed(w, r, notAllowedParams{
-							allowedMethods: "GET",
-							allowedHeaders: nil,
+							allowedMethods: "GET,PUT",
+							allowedHeaders: rn2AllowedHeaders,
 							acceptPost:     "",
 							acceptPatch:    "",
 						})
 					}
 
 					return
+				}
+
+			case 's': // Prefix: "sample-size-jobs"
+
+				if l := len("sample-size-jobs"); len(elem) >= l && elem[0:l] == "sample-size-jobs" {
+					elem = elem[l:]
+				} else {
+					break
+				}
+
+				if len(elem) == 0 {
+					switch r.Method {
+					case "POST":
+						s.handleStartSampleSizeRequest([0]string{}, elemIsEscaped, w, r)
+					default:
+						s.notAllowed(w, r, notAllowedParams{
+							allowedMethods: "POST",
+							allowedHeaders: rn6AllowedHeaders,
+							acceptPost:     "application/json",
+							acceptPatch:    "",
+						})
+					}
+
+					return
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/"
+
+					if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					// Param: "jobId"
+					// Leaf parameter, slashes are prohibited
+					idx := strings.IndexByte(elem, '/')
+					if idx >= 0 {
+						break
+					}
+					args[0] = elem
+					elem = ""
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch r.Method {
+						case "GET":
+							s.handlePollSampleSizeRequest([1]string{
+								args[0],
+							}, elemIsEscaped, w, r)
+						default:
+							s.notAllowed(w, r, notAllowedParams{
+								allowedMethods: "GET",
+								allowedHeaders: nil,
+								acceptPost:     "",
+								acceptPatch:    "",
+							})
+						}
+
+						return
+					}
+
 				}
 
 			}
@@ -203,39 +260,27 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 			break
 		}
 		switch elem[0] {
-		case '/': // Prefix: "/sample-size-jobs"
+		case '/': // Prefix: "/"
 
-			if l := len("/sample-size-jobs"); len(elem) >= l && elem[0:l] == "/sample-size-jobs" {
+			if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 				elem = elem[l:]
 			} else {
 				break
 			}
 
 			if len(elem) == 0 {
-				switch method {
-				case "POST":
-					r.name = StartSampleSizeOperation
-					r.summary = ""
-					r.operationID = "StartSampleSize"
-					r.operationGroup = ""
-					r.pathPattern = "/sample-size-jobs"
-					r.args = args
-					r.count = 0
-					return r, true
-				default:
-					return
-				}
+				break
 			}
 			switch elem[0] {
-			case '/': // Prefix: "/"
+			case 'p': // Prefix: "pilot-layers/"
 
-				if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+				if l := len("pilot-layers/"); len(elem) >= l && elem[0:l] == "pilot-layers/" {
 					elem = elem[l:]
 				} else {
 					break
 				}
 
-				// Param: "jobId"
+				// Param: "id"
 				// Leaf parameter, slashes are prohibited
 				idx := strings.IndexByte(elem, '/')
 				if idx >= 0 {
@@ -248,17 +293,86 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 					// Leaf node.
 					switch method {
 					case "GET":
-						r.name = PollSampleSizeOperation
+						r.name = GetPilotLayerOperation
 						r.summary = ""
-						r.operationID = "PollSampleSize"
+						r.operationID = "GetPilotLayer"
 						r.operationGroup = ""
-						r.pathPattern = "/sample-size-jobs/{jobId}"
+						r.pathPattern = "/pilot-layers/{id}"
+						r.args = args
+						r.count = 1
+						return r, true
+					case "PUT":
+						r.name = PutPilotLayerOperation
+						r.summary = ""
+						r.operationID = "PutPilotLayer"
+						r.operationGroup = ""
+						r.pathPattern = "/pilot-layers/{id}"
 						r.args = args
 						r.count = 1
 						return r, true
 					default:
 						return
 					}
+				}
+
+			case 's': // Prefix: "sample-size-jobs"
+
+				if l := len("sample-size-jobs"); len(elem) >= l && elem[0:l] == "sample-size-jobs" {
+					elem = elem[l:]
+				} else {
+					break
+				}
+
+				if len(elem) == 0 {
+					switch method {
+					case "POST":
+						r.name = StartSampleSizeOperation
+						r.summary = ""
+						r.operationID = "StartSampleSize"
+						r.operationGroup = ""
+						r.pathPattern = "/sample-size-jobs"
+						r.args = args
+						r.count = 0
+						return r, true
+					default:
+						return
+					}
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/"
+
+					if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					// Param: "jobId"
+					// Leaf parameter, slashes are prohibited
+					idx := strings.IndexByte(elem, '/')
+					if idx >= 0 {
+						break
+					}
+					args[0] = elem
+					elem = ""
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch method {
+						case "GET":
+							r.name = PollSampleSizeOperation
+							r.summary = ""
+							r.operationID = "PollSampleSize"
+							r.operationGroup = ""
+							r.pathPattern = "/sample-size-jobs/{jobId}"
+							r.args = args
+							r.count = 1
+							return r, true
+						default:
+							return
+						}
+					}
+
 				}
 
 			}

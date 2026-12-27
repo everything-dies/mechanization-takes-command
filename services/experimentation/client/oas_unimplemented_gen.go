@@ -13,10 +13,24 @@ type UnimplementedHandler struct{}
 
 var _ Handler = UnimplementedHandler{}
 
+// GetPilotLayer implements GetPilotLayer operation.
+//
+// GET /pilot-layers/{id}
+func (UnimplementedHandler) GetPilotLayer(ctx context.Context, params GetPilotLayerParams) (r GetPilotLayerRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // PollSampleSize implements PollSampleSize operation.
 //
 // GET /sample-size-jobs/{jobId}
 func (UnimplementedHandler) PollSampleSize(ctx context.Context, params PollSampleSizeParams) (r PollSampleSizeRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// PutPilotLayer implements PutPilotLayer operation.
+//
+// PUT /pilot-layers/{id}
+func (UnimplementedHandler) PutPilotLayer(ctx context.Context, req *PilotLayer, params PutPilotLayerParams) (r PutPilotLayerRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
 

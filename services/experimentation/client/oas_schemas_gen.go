@@ -6,6 +6,16 @@ import (
 	"github.com/go-faster/errors"
 )
 
+// GetPilotLayerNotFound is response for GetPilotLayer operation.
+type GetPilotLayerNotFound struct{}
+
+func (*GetPilotLayerNotFound) getPilotLayerRes() {}
+
+// GetPilotLayerServiceUnavailable is response for GetPilotLayer operation.
+type GetPilotLayerServiceUnavailable struct{}
+
+func (*GetPilotLayerServiceUnavailable) getPilotLayerRes() {}
+
 // NewOptInt32 returns new OptInt32 with value set to v.
 func NewOptInt32(v int32) OptInt32 {
 	return OptInt32{
@@ -52,6 +62,46 @@ func (o OptInt32) Or(d int32) int32 {
 	return d
 }
 
+// Ref: #/components/schemas/PilotLayer
+type PilotLayer struct {
+	ID       string `json:"id"`
+	Revision string `json:"revision"`
+	Name     string `json:"name"`
+}
+
+// GetID returns the value of ID.
+func (s *PilotLayer) GetID() string {
+	return s.ID
+}
+
+// GetRevision returns the value of Revision.
+func (s *PilotLayer) GetRevision() string {
+	return s.Revision
+}
+
+// GetName returns the value of Name.
+func (s *PilotLayer) GetName() string {
+	return s.Name
+}
+
+// SetID sets the value of ID.
+func (s *PilotLayer) SetID(val string) {
+	s.ID = val
+}
+
+// SetRevision sets the value of Revision.
+func (s *PilotLayer) SetRevision(val string) {
+	s.Revision = val
+}
+
+// SetName sets the value of Name.
+func (s *PilotLayer) SetName(val string) {
+	s.Name = val
+}
+
+func (*PilotLayer) getPilotLayerRes() {}
+func (*PilotLayer) putPilotLayerRes() {}
+
 // PollSampleSizeNotFound is response for PollSampleSize operation.
 type PollSampleSizeNotFound struct{}
 
@@ -61,6 +111,21 @@ func (*PollSampleSizeNotFound) pollSampleSizeRes() {}
 type PollSampleSizeServiceUnavailable struct{}
 
 func (*PollSampleSizeServiceUnavailable) pollSampleSizeRes() {}
+
+// PutPilotLayerBadRequest is response for PutPilotLayer operation.
+type PutPilotLayerBadRequest struct{}
+
+func (*PutPilotLayerBadRequest) putPilotLayerRes() {}
+
+// PutPilotLayerConflict is response for PutPilotLayer operation.
+type PutPilotLayerConflict struct{}
+
+func (*PutPilotLayerConflict) putPilotLayerRes() {}
+
+// PutPilotLayerServiceUnavailable is response for PutPilotLayer operation.
+type PutPilotLayerServiceUnavailable struct{}
+
+func (*PutPilotLayerServiceUnavailable) putPilotLayerRes() {}
 
 // Ref: #/components/schemas/SampleSizeJob
 type SampleSizeJob struct {

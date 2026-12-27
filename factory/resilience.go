@@ -1,7 +1,9 @@
 package factory
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -337,18 +339,76 @@ func runService[T any](ctx context.Context, metrics *Runtime, policy Policy, bre
 }
 
 // Ensure accepts an existing outside definition only when it matches the requested value.
-func Ensure[T any](ctx context.Context, desired T, create func(context.Context, T) error, read func(context.Context) (T, error), same func(T, T) bool) error {
-	if err := create(ctx, desired); !errors.Is(err, platform.ErrConflict) {
+func Ensure[T any](ctx context.Context, desired T, create func(context.Context, T) error, read func(context.Context, T) (T, error), same func(T, T) bool) error {
+	write := func(ctx context.Context) (string, error) {
+		err := create(ctx, desired)
+		if !errors.Is(err, platform.ErrConflict) {
+			return "accepted", err
+		}
+		actual, err := read(ctx, desired)
+		if err != nil {
+			return "", err
+		}
+		if !same(actual, desired) {
+			return "refused", fmt.Errorf("%w: outside definition differs", platform.ErrConflict)
+		}
+		return "same", nil
+	}
+	recorder, ok := ctx.Value(ensureIntentKey{}).(ensureIntentRecorder)
+	if !ok {
+		_, err := write(ctx)
 		return err
 	}
-	actual, err := read(ctx)
+	intent := recorder.intent
+	if intent.Desired != nil {
+		var stored T
+		if err := json.Unmarshal(intent.Desired, &stored); err != nil {
+			return err
+		}
+		return recorder.store.WithEnsureIntent(ctx, intent, true, func(ctx context.Context) error {
+			actual, err := read(ctx, stored)
+			switch {
+			case errors.Is(err, platform.ErrNotFound):
+				return recorder.store.DeleteEnsureIntent(ctx, intent)
+			case err != nil:
+				return err
+			case same(actual, stored):
+				return recorder.close(ctx, intent, "reconciled")
+			default:
+				return recorder.close(ctx, intent, "unconfirmed")
+			}
+		})
+	}
+	raw, err := json.Marshal(desired)
 	if err != nil {
 		return err
 	}
-	if !same(actual, desired) {
-		return fmt.Errorf("%w: outside definition differs", platform.ErrConflict)
+	var canonical any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&canonical); err != nil {
+		return err
 	}
-	return nil
+	intent.Desired = raw
+	intent.DefinitionHash = Fingerprint(struct {
+		Feature string
+		Desired any
+	}{intent.Feature, canonical})
+	return recorder.store.WithEnsureIntent(ctx, intent, false, func(ctx context.Context) error {
+		if err := recorder.store.SaveEnsureIntent(ctx, intent); err != nil {
+			return err
+		}
+		outcome, err := write(ctx)
+		if errors.Is(err, platform.ErrRejected) {
+			outcome = "refused"
+		} else if err != nil && outcome != "refused" {
+			return err
+		}
+		if closeErr := recorder.close(ctx, intent, outcome); closeErr != nil {
+			return errors.Join(err, closeErr)
+		}
+		return err
+	})
 }
 
 // MapServiceError maps transport failures to platform errors.

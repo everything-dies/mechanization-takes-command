@@ -110,7 +110,7 @@ func (feature *Feature) scheduleWiring(present map[string]bool) string {
 	case "run":
 		settings += "Run: " + run + ",\n"
 	case "ensure":
-		settings += "Ensure: Ensure,\n"
+		settings += "Ensure: Ensure,\n" + feature.auditWiring(nil)
 	case "sweep":
 		handle, _ := tableNames(feature.Source.name())
 		return fmt.Sprintf("return factory.RegisterSweep(runtime, service, %s}, tables.%s, %d, %s, Select, %s)\n",

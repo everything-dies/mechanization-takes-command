@@ -71,3 +71,24 @@ func Steps(ctx context.Context, env factory.Env, input Input) (Output, error) { 
 		test.Fatalf("row audit configuration was not generated:\n%s", generated)
 	}
 }
+
+func TestEnsureAuditWiring(test *testing.T) {
+	root := test.TempDir()
+	feature(test, root, "ensure-pilot-layers", `{"kind":"schedule","trigger":"startup","scope":"region","task":"ensure","deadline":"2m","audit":{"action":"pilot-layer.ensured"}}`, `package ensurepilotlayers
+import (
+	"context"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+)
+func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error { return nil }
+`)
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	generated, err := os.ReadFile(filepath.Clean(filepath.Join(root, "features", "ensure-pilot-layers", "zz_generated.go")))
+	if err != nil {
+		test.Fatal(err)
+	}
+	if !strings.Contains(string(generated), `factory.AuditSettings{Action: "pilot-layer.ensured"`) {
+		test.Fatalf("ensure audit configuration was not generated:\n%s", generated)
+	}
+}

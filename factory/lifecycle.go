@@ -197,6 +197,9 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 				return fmt.Errorf("schedules require applied migrations: %v", pending)
 			}
 		}
+		if reconcileError := runtime.reconcileEnsureIntents(startContext, service.schedules); reconcileError != nil {
+			return reconcileError
+		}
 		for _, task := range enabledSchedules {
 			for _, dependency := range task.Requires {
 				if !runtime.Services.Has(dependency) {

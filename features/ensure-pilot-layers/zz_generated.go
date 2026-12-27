@@ -16,10 +16,11 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Deadline: 120 * time.Second, MinHold: 0, MaxHold: 0, RegionSwitch: true,
 		Shared: nil, Flags: nil,
 		Policies: map[string]factory.Policy{
-			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
+			"experimentation": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
 		},
-		Requires: []string{"driver-schema"},
-		Ensure:   Ensure,
+		Requires:      []string{"experimentation"},
+		Ensure:        Ensure,
+		AuditSettings: factory.AuditSettings{Action: "pilot-layer.ensured", Hide: nil},
 	})
 }
 

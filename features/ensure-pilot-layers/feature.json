@@ -6,7 +6,7 @@
   "regionSwitch": true,
   "deadline": "2m",
   "calls": {
-    "driver-schema": {
+    "experimentation": {
       "attempts": 3,
       "base": "100ms",
       "max": "1s",

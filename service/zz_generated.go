@@ -27,6 +27,7 @@ import (
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
 	pilotsamplesize "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
+	rebalancezoneprices "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rebalance-zone-prices"
 	receivezonesearchtime "github.com/fernandocamargo/contracts-experiment/service-contracts/features/receive-zone-search-time"
 	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
 	refreshtariffsummary "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-tariff-summary"
@@ -66,6 +67,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		pilothistory.Mount,
 		pilotsamplesize.Mount,
 		promotionevents.Mount,
+		rebalancezoneprices.Mount,
 		receivezonesearchtime.Mount,
 		refreshdrivergroups.Mount,
 		refreshtariffsummary.Mount,
@@ -84,7 +86,9 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 			service.OutboxRoutes["price-pilot.changed"] = nil
 			service.OutboxRoutes["tariff-rollback"] = nil
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
+			service.OutboxRoutes["zone-prices.rebalanced"] = []string{"tariff-changes"}
 			service.OutboxRoutes["zone-rates.optimized"] = []string{"tariff-changes"}
+			service.OutboxRoutes["zone-rebalance.requested"] = []string{"zone-rebalance"}
 			service.OutboxAttempts["audit"] = 8
 			service.OutboxWorkers["audit"] = 2
 			service.OutboxAttempts["loyalty-rules"] = 8

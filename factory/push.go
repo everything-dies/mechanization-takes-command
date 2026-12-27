@@ -21,7 +21,7 @@ type pushAttemptStore interface {
 	RecordPushFailure(ctx context.Context, tenant string, topic string, id string) (int, error)
 }
 
-func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push PushIngress, feature featureMount) error {
+func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push PushIngress, feature featureMount, routes ...string) error {
 	path, ok := strings.CutPrefix(push.Route, "POST ")
 	if !ok || !strings.HasPrefix(path, "/") {
 		return fmt.Errorf("feature %q: push ingress needs a POST route", feature.name)
@@ -52,7 +52,7 @@ func (runtime *Runtime) registerPush(service *Service, consumer Consumer, push P
 		}
 		return active.route(options, handler)
 	}
-	return service.declare(feature, push.Route, options)
+	return service.declare(feature, append(routes, push.Route, options)...)
 }
 
 func (runtime *Runtime) pushHandler(consumer Consumer, protocol platform.PushProtocol) http.HandlerFunc {

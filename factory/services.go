@@ -74,6 +74,7 @@ type traced struct {
 	feature         string
 	runtime         *Runtime
 	publishMutex    sync.Mutex
+	deliveryIDs     []string
 	firstStageError error
 	wroteBusiness   atomic.Bool
 }
@@ -253,6 +254,9 @@ func (tx *traced) stageEvent(message platform.Message) error {
 		delivery := platform.Delivery{ID: NewID(), MessageID: message.ID, Sink: sink}
 		if err := outbox.InsertDelivery(tx.ctx, delivery, tx.runtime.outboxAttempts[sink]); err != nil {
 			return err
+		}
+		if message.Topic != auditTopic {
+			tx.deliveryIDs = append(tx.deliveryIDs, delivery.ID)
 		}
 	}
 	return nil

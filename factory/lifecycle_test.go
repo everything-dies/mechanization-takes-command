@@ -393,7 +393,8 @@ func TestServiceLifecycle(test *testing.T) {
 		instance, err := service.NewService(platform.Dependencies{
 			Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 				"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
-				"optimize-zone-rates.sweep": time.Hour,
+				"optimize-zone-rates.sweep":   time.Hour,
+				"rebalance-zone-prices.sweep": time.Hour,
 			}},
 			Clock: fake.NewControlledClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
 			Tenants:    postgres.NewTenants(pool, platform.Deployment{Region: "eu-central"}),
@@ -402,7 +403,8 @@ func TestServiceLifecycle(test *testing.T) {
 			Files:      files,
 			Operations: postgres.Operations{},
 			Flows:      postgres.Flows{},
-			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
+			Deliveries: postgres.New(pool),
+			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true, "zone-rebalance.completed": true}},
 			Jobs: lifecycleJobs{
 				TrackedJobs:      jobs,
 				start:            jobs.Start,

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,8 +159,16 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 			}
 			database := postgres.New(pool)
 			var store platform.Store = database
+			var writes atomic.Int32
 			if scenario.afterBegin {
 				store = relayWriteHook{Store: database, write: func(ctx context.Context, finish func() error) error {
+					if writes.Add(1) > 1 {
+						err := finish()
+						if !errors.Is(err, platform.ErrConflict) {
+							test.Errorf("complete relay against superseded job: got %v, want conflict", err)
+						}
+						return err
+					}
 					if err := changeAttempt(ctx); err != nil {
 						return err
 					}
@@ -185,6 +194,9 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 					return platform.ErrRejected
 				})
 			requireRelayState(test, ctx, pool, relayState{"pending", "", "discarded", 2, 2, 0}, true)
+			if scenario.afterBegin && writes.Load() != 2 {
+				test.Errorf("relay persistence attempts = %d, want the changed snapshot and one fresh attempt", writes.Load())
+			}
 		})
 	}
 }

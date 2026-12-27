@@ -193,8 +193,26 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 	})
 }
 
-// failLostDispatch ends a pending run whose job cannot run again.
+// failLostDispatch reconciles a pending run against its dispatch job or delivery.
 func (endpoint FlowEndpoint[I, S, R]) failLostDispatch(fenced context.Context, runtime *Runtime, found platform.FlowRun) (bool, error) {
+	if found.DeliveryID != "" {
+		if runtime.Deps.Deliveries == nil {
+			return false, platform.ErrUnavailable
+		}
+		// Status opens its own transaction before changeFlow locks the run.
+		status, err := runtime.Deps.Deliveries.Status(fenced, found.Tenant, found.DeliveryID)
+		if errors.Is(err, platform.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil || status.State != "failed" && status.State != "sent" {
+			return false, err
+		}
+		trigger, mutate := deliveryFlowChange[S](status.State == "failed", status.ErrorCode)
+		return changeFlow(fenced, runtime, found, endpoint.StateVersion, endpoint.ReviewMaxAge, trigger,
+			func(_ *traced, run platform.FlowRun) (bool, error) {
+				return run.State == flowPending && run.DeliveryID == found.DeliveryID, nil
+			}, mutate)
+	}
 	if found.Job.ID <= 0 {
 		return false, nil
 	}

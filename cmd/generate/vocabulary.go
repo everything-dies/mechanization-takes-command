@@ -245,10 +245,20 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Same identifies equivalent submissions for the same idempotency key.", stub: "return input"},
 			{name: "Begin", params: []param{ctxParam, envParam, p("id", "string"), inputParam}, results: []string{"State", "error"}, required: true,
 				doc: "Begin creates the initial state inside the submission transaction.", stub: "return State{}, errors.New(\"not decided yet\")"},
-			{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
-				doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided},
 		}
-		if feature.Completion.Mode == "callback" {
+		if feature.Completion.Mode != "event" {
+			contracts = append(contracts, contract{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
+				doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided})
+		}
+		switch feature.Completion.Mode {
+		case "event":
+			kinds = append(kinds, kind{"Event", "Event is the completion message."})
+			contracts = append(contracts,
+				contract{name: "Correlate", params: []param{p("event", "Event")}, results: []string{"string"}, required: true,
+					doc: "Correlate returns the run ID from the completion event.", stub: `return ""`},
+				contract{name: "Complete", params: []param{ctxParam, envParam, p("state", "State"), p("event", "Event")}, results: []string{"Result", "error"}, required: true,
+					doc: "Complete handles the event and produces the result inside the city transaction.", stub: "return Result{}, errors.New(\"not decided yet\")"})
+		case "callback":
 			callback := "Callback is the partner's signed JSON body."
 			if feature.CallbackFile != nil {
 				callback = "Callback is a reference to the partner's stored file."
@@ -256,11 +266,13 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 			kinds = append(kinds, kind{"Callback", callback})
 			contracts = append(contracts, contract{name: "Complete", params: []param{ctxParam, envParam, p("state", "State"), p("callback", "Callback")}, results: []string{"Result", "error"}, required: true,
 				doc: "Complete handles the callback and produces the result inside the city transaction.", stub: "return Result{}, errors.New(\"not decided yet\")"})
-		} else {
+		default:
 			contracts = append(contracts, contract{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
 				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"})
 		}
-		contracts = append(contracts, transient())
+		if feature.Completion.Mode != "event" {
+			contracts = append(contracts, transient())
+		}
 		if feature.Review != nil {
 			params := []param{ctxParam, envParam, p("state", "State"), p("result", "Result")}
 			contracts = append(contracts,
@@ -450,5 +462,5 @@ var fieldsByKind = map[string][]string{
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
-	"flow":       {"kind", "routes", "routes.submit", "routes.status", "routes.callback", "routes.apply", "routes.discard", "completion", "callbackAuth", "callbackAuth.kind", "callbackAuth.partner", "callbackAuth.maxSkew", "callbackFile", "callbackFile.bucket", "callbackFile.maxBytes", "callbackFile.types", "maxAge", "dispatch", "retain", "stateVersion", "guard", "review", "review.maxAge", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
+	"flow":       {"kind", "routes", "routes.submit", "routes.status", "routes.callback", "routes.apply", "routes.discard", "completion", "completion.mode", "completion.topic", "attempts", "callbackAuth", "callbackAuth.kind", "callbackAuth.partner", "callbackAuth.maxSkew", "callbackFile", "callbackFile.bucket", "callbackFile.maxBytes", "callbackFile.types", "maxAge", "dispatch", "retain", "stateVersion", "guard", "review", "review.maxAge", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
 }

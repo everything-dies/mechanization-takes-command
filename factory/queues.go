@@ -19,19 +19,21 @@ import (
 
 // Consumer says how the build consumes one topic with Identify or Stamp, Handle and Poison.
 type Consumer struct {
-	name        string
-	push        bool
-	Topic       string
-	Attempts    int // deliveries before a message goes to the dead letter queue
-	Concurrency int
-	semaphore   *semaphore.Weighted
-	Identify    func(platform.Message) string
-	Stamp       func(platform.Message) (string, time.Time)
-	Tenant      func(platform.Message) (string, error)
-	Shared      []string
-	Handle      func(ctx context.Context, tx platform.Tx, message platform.Message) error
-	prepareFile func(context.Context, platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error)
-	Poison      func(err error) bool
+	name         string
+	push         bool
+	Topic        string
+	Attempts     int // deliveries before a message goes to the dead letter queue
+	Concurrency  int
+	semaphore    *semaphore.Weighted
+	Identify     func(platform.Message) string
+	Stamp        func(platform.Message) (string, time.Time)
+	Tenant       func(context.Context, platform.Message) (string, error)
+	Shared       []string
+	Handle       func(ctx context.Context, tx platform.Tx, message platform.Message) error
+	prepareFile  func(context.Context, platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error)
+	prepareFlow  func(*Consumer)
+	completeFlow func(context.Context, string) error
+	Poison       func(err error) bool
 }
 
 // ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a city tenant.
@@ -83,8 +85,11 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		}
 		defer consumer.semaphore.Release(1)
 	}
+	if consumer.prepareFlow != nil {
+		consumer.prepareFlow(&consumer)
+	}
 	if consumer.Tenant != nil {
-		tenant, err := consumer.Tenant(*message)
+		tenant, err := consumer.Tenant(ctx, *message)
 		if err != nil {
 			if _, field := errors.AsType[platform.FieldError](err); field {
 				return runtime.deadLetter(ctx, *message, err)
@@ -101,13 +106,16 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		return runtime.deadLetter(ctx, *message, ErrNoTenant)
 	}
 	var err error
-	if consumer.Stamp != nil {
+	switch {
+	case consumer.completeFlow != nil:
+		err = consumer.completeFlow(ctx, message.Tenant)
+	case consumer.Stamp != nil:
 		key, at := consumer.Stamp(*message)
 		if key == "" || at.IsZero() {
 			return runtime.deadLetter(ctx, *message, ErrMalformed)
 		}
 		err = runtime.consumeLatest(ctx, consumer, *message, key, at)
-	} else {
+	default:
 		id := message.ID
 		if consumer.Identify != nil {
 			id = consumer.Identify(*message)
@@ -125,7 +133,7 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 		return "stale", nil
 	case errors.Is(err, errHandled):
 		return "already handled", nil
-	case errors.Is(err, errRegionalBusy), errors.Is(err, platform.ErrRegionalLockLost):
+	case errors.Is(err, errRegionalBusy), errors.Is(err, platform.ErrRegionalLockLost), errors.Is(err, ErrNewerStateVersion):
 		return "retry", err
 	default:
 		return runtime.consumerFailure(ctx, consumer, message, err)
@@ -213,7 +221,7 @@ func (runtime *Runtime) consumerFailure(ctx context.Context, consumer Consumer, 
 	return "retry", err
 }
 
-func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, push PushIngress, feature featureMount) error {
+func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, push PushIngress, feature featureMount, routes ...string) error {
 	if consumer.Topic == "" {
 		return fmt.Errorf("feature %q needs a topic", feature.name)
 	}
@@ -223,10 +231,10 @@ func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, pu
 	feature.topic = consumer.Topic
 	feature.fileConsumer = consumer.prepareFile != nil
 	if push != (PushIngress{}) {
-		return runtime.registerPush(service, consumer, push, feature)
+		return runtime.registerPush(service, consumer, push, feature, routes...)
 	}
 	service.Subscriptions[consumer.Topic] = platform.Subscription{Topic: consumer.Topic, Concurrency: consumer.Concurrency, Handler: runtime.Handler(consumer)}
-	return service.declare(feature)
+	return service.declare(feature, routes...)
 }
 
 var errHandled = errors.New("already handled")

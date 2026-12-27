@@ -56,11 +56,12 @@ func TestFreeHourRulePublication(test *testing.T) {
 	deps.Deployment = platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 		"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
 		"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
-		"optimize-zone-rates.sweep": time.Hour,
+		"optimize-zone-rates.sweep":   time.Hour,
+		"rebalance-zone-prices.sweep": time.Hour,
 	}}
 	deps.Tenants = postgres.NewTenants(pool, deps.Deployment)
 	deps.Schedules = postgres.NewScheduleStore(pool)
-	deps.Queue = &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}}
+	deps.Queue = &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true, "zone-rebalance.completed": true}}
 	api := isolated.NewAPI()
 	if err := api.SetProviderAndWait(ctx, memprovider.NewInMemoryProvider(nil)); err != nil {
 		test.Fatal(err)
@@ -76,6 +77,7 @@ func TestFreeHourRulePublication(test *testing.T) {
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{TestOnly: true})
 	deps.Operations = postgres.Operations{}
 	deps.Flows = postgres.Flows{}
+	deps.Deliveries = postgres.New(pool)
 	deps.Sinks = resendSinks{
 		"audit": discard, "zone-rebalance": discard,
 		loyaltySink: relaySink(func(attemptCtx context.Context, _ platform.Outbound, _ platform.Delivery) error {

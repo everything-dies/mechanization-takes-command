@@ -66,12 +66,7 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	}
 	*caller = identity
 	id := request.PathValue("runId")
-	lookup := (featureScope{name: endpoint.Name, readOnly: true, everyTenant: true}).context(request.Context())
-	var city string
-	err = runtime.transaction(lookup, platform.EveryTenant, func(tx *traced) (err error) {
-		city, err = runtime.Deps.Flows.FindTenant(lookup, tx, endpoint.Name, runtime.Deps.Region, id)
-		return err
-	})
+	city, err := runtime.findFlowTenant(request.Context(), endpoint.Name, id)
 	if err != nil {
 		return Fail(writer, err)
 	}
@@ -125,6 +120,19 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	}
 	platform.WriteStatus(writer, flowStatus(run))
 	return http.StatusOK
+}
+
+func (runtime *Runtime) findFlowTenant(ctx context.Context, feature, id string) (string, error) {
+	if runtime.Deps.Flows == nil {
+		return "", platform.ErrUnavailable
+	}
+	lookup := (featureScope{name: feature, readOnly: true, everyTenant: true}).context(ctx)
+	var city string
+	err := runtime.transaction(lookup, platform.EveryTenant, func(tx *traced) (err error) {
+		city, err = runtime.Deps.Flows.FindTenant(lookup, tx, feature, runtime.Deps.Region, id)
+		return err
+	})
+	return city, err
 }
 
 // callbackNeeded tells whether a callback with this hash must complete the run. It is false when the run already has it.

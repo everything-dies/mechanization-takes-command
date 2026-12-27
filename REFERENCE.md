@@ -1132,7 +1132,9 @@ value gets 422 and a missing key gets 400.
 | `routes.apply` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `routes.discard` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `completion` | Required completion settings. |
-| `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends a signed body. |
+| `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends a signed body. In `event` a topic carries the completion. |
+| `completion.topic` | Required in event mode only. A single consumer, projection or flow can consume the topic. |
+| `attempts` | Required and positive in event mode only. The number of deliveries before a failing completion goes to the dead letter queue. |
 | `callbackAuth` | Required in callback mode only. Configures the partner signature check. |
 | `callbackAuth.kind` | Must be `hmac`. |
 | `callbackAuth.partner` | The nonempty ID of the partner allowed to complete the run. |
@@ -1142,7 +1144,7 @@ value gets 422 and a missing key gets 400.
 | `callbackFile.maxBytes` | Required positive limit on the raw body in bytes. |
 | `callbackFile.types` | Required list of accepted media types from the request's `Content-Type`. |
 | `maxAge` | Positive duration that determines `expiresAt` at submission. |
-| `dispatch` | Required dispatch settings. Each value is explicit. |
+| `dispatch` | Required in poll and callback modes. Each value is explicit. |
 | `dispatch.attempts` | The maximum job attempts, at least 1. |
 | `dispatch.timeout` | Positive attempt timeout shorter than `maxAge`. |
 | `dispatch.workers` | The worker count, at least 1. |
@@ -1157,7 +1159,7 @@ value gets 422 and a missing key gets 400.
 
 Flows also accept `roles`, `allowance`, `calls`, `auth`, `tenant`, `permission`, `shared`,
 `environments`, `regionSwitch`, `flags`, `publish` and `audit`. The `permission` must be
-`write` and `tenant.from` may be `token`, `path` or `partner`.
+`write` and `tenant.from` may be `token`, `path` or `partner`. The `calls` setting applies only to poll and callback modes.
 The status route accepts any caller with a read grant for that city and returns 404 for a missing
 run or a run in another city. It returns 503 for a newer saved state version. Its envelope includes
 `expiresAt` and any saved `result`. Only the public envelope is serialized.
@@ -1167,20 +1169,22 @@ func Validate(input Input) error
 func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
-func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error
+func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error // modes poll and callback
 func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error) // mode poll
 func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error) // mode callback
+func Correlate(event Event) string // mode event
+func Complete(ctx context.Context, env factory.Env, state State, event Event) (Result, error) // mode event
 func Apply(ctx context.Context, env factory.Env, state State, result Result) error // required with review
 func Discard(ctx context.Context, env factory.Env, state State, result Result) error // optional with review
-func Transient(err error) bool // optional
+func Transient(err error) bool // optional in poll and callback modes
 ```
 
 `Begin` returns the initial `State` to save. It runs in the submission's transaction, so
-`env.Services` holds the clock and no outside service. `Dispatch` sends one outside attempt per
-job using the supplied key. Declare the start operation without `repeatable` in the service
+`env.Services` holds the clock and no outside service. In poll and callback modes, `Dispatch` sends one
+outside attempt per job using the supplied key. Declare the start operation without `repeatable` in the service
 catalogue. Submission commits the run and its tracked job together. The queue is named for the
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
-outside work. Starting an active flow requires `Dependencies.Flows` and `platform.TrackedJobs`.
+outside work. Both modes require `Dependencies.Flows` and `platform.TrackedJobs` at startup.
 
 A flow with the mode `callback` has `Complete` and no `Poll`. At startup it requires `Dependencies.Partners`, a store
 for used signatures and the cleanup job of that store.
@@ -1199,6 +1203,19 @@ A callback can complete a pending run before dispatch finishes. A successful cal
 The same body bytes with a fresh signature return the current stored status for a completed or reviewed run.
 A different body, a failed run or a timed-out run gets 409. At expiry a pending or running run times out and releases its guard.
 A newer saved state version gets 503.
+
+An event flow requires `Dependencies.Flows`, `Dependencies.Deliveries` and a pull subscription for `completion.topic`.
+Declare at least one `publish` event routed to exactly one sink. `Begin` must stage exactly one delivery.
+The run and its delivery ID commit together. The relay records the delivery and moves a pending run to
+`running` on acceptance or `failed` on refusal or exhaustion, in one transaction. Completion can arrive
+while the run is pending.
+
+`Correlate` extracts the run ID from the decoded `Event`. The run supplies the city for `env.Caller.Tenant`.
+Malformed events, empty run IDs and city mismatches go straight to the dead letter queue. An unknown
+run uses its attempts. A run with a newer saved state is retried without counting an attempt. A completion
+for an open run after expiry commits `timed_out` and is acknowledged. A run in `ready` or an ended state
+acknowledges repeats. `Complete` receives only the clock in `env.Services`. Its result and any publications
+commit together, or roll back on error.
 
 A successful poll saves the result and moves a reviewed run to `ready`. The decision routes
 require the declared roles and a city write grant. They return 404 for an unknown run in that
@@ -1272,7 +1289,7 @@ An active flow runs these tasks once for each city. `Deployment.Intervals` must 
 | Interval | Work |
 | --- | --- |
 | `<flow>.poll` | Only for `completion.mode` `poll`. Calls `Poll` for each `running` run, outside a transaction and with the trace of the submission. `PollPending` changes nothing. `PollDone` saves the result. An error from `Poll` leaves the run for the next tick. |
-| `<flow>.sweep` | Ends each open run at or after its expiry as `timed_out`. Ends a `pending` run whose dispatch job was discarded, cancelled or removed as `failed`. Deletes the runs that ended before the `retain` period. |
+| `<flow>.sweep` | Ends each open run at or after its expiry as `timed_out`. Ends a `pending` run whose dispatch job was discarded, cancelled or removed as `failed`. For an event flow, reconciles failed and sent deliveries to `failed` and `running`, respectively. A missing delivery leaves the run pending until expiry. Deletes the runs that ended before the `retain` period. |
 
 A tick has a deadline of one minute, or of one interval when the interval is shorter. The next tick continues where the last one stopped. An answer from `Poll` is ignored when the run changed during the call.
 

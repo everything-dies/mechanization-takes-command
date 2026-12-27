@@ -85,7 +85,7 @@ func TestHostBinaryLifecycle(test *testing.T) {
 		"SC_PUBSUB_PROJECT=parking", "SC_DEAD_LETTER_TOPIC=parking-dead", "PUBSUB_EMULATOR_HOST=" + pubsub.Addr,
 		"SC_KAFKA_BROKERS=" + broker.Addr(), `SC_TOPICS={"tariffChanges":"tariff-changes"}`,
 		`SC_PARTNERS={}`, `SC_FEATURES={}`, `SC_CRON={}`,
-		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h","optimize-zone-rates.sweep":"1h"}`,
+		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h","optimize-zone-rates.sweep":"1h","rebalance-zone-prices.sweep":"1h"}`,
 		"SC_JOB_TIMEOUT=20s", "SC_SHUTDOWN_TIMEOUT=10s",
 	}
 	first := startHost(test, ctx, binary, env, "parking-first")
@@ -345,12 +345,12 @@ func hostPubSub(test *testing.T, gate <-chan struct{}, checked chan struct{}) *p
 		}
 	})
 	const project = "projects/parking"
-	for _, name := range []string{"tariff-changes", "parking-dead", "pilot.promotion-history", "promotion.events"} {
+	for _, name := range []string{"tariff-changes", "parking-dead", "pilot.promotion-history", "promotion.events", "zone-rebalance.completed"} {
 		topic := project + "/topics/" + name
 		if _, err := server.GServer.CreateTopic(test.Context(), &pubsubpb.Topic{Name: topic}); err != nil {
 			test.Fatal(err)
 		}
-		if name == "pilot.promotion-history" || name == "promotion.events" {
+		if name == "pilot.promotion-history" || name == "promotion.events" || name == "zone-rebalance.completed" {
 			if _, err := server.GServer.CreateSubscription(test.Context(), &pubsubpb.Subscription{Name: project + "/subscriptions/" + name, Topic: topic}); err != nil {
 				test.Fatal(err)
 			}

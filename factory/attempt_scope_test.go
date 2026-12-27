@@ -117,7 +117,7 @@ func TestUnresolvedTenantUsesEmptyAttemptScope(test *testing.T) {
 	queue := &fake.Queue{}
 	runtime := New(platform.Dependencies{Store: database, Queue: queue, Logger: &fake.Logger{}})
 	unresolved := runtime.Handler(Consumer{Topic: topic, Attempts: forecastAttempts,
-		Tenant: func(platform.Message) (string, error) { return "", platform.ErrUnavailable },
+		Tenant: func(context.Context, platform.Message) (string, error) { return "", platform.ErrUnavailable },
 	})
 	ctx := test.Context()
 	message := platform.Message{Topic: topic, ID: "shared", Tenant: "lisbon"}

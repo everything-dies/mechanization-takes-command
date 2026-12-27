@@ -34,6 +34,7 @@ type Runtime struct {
 	outboxRoutes    map[string][]string
 	featureEvents   map[string][]string
 	outboxAttempts  map[string]int
+	flowRelays      map[string]flowRelay
 	mutex           sync.Mutex
 	breakers        map[string]*Breaker
 	limiters        map[string]*Limiter
@@ -48,6 +49,7 @@ type Runtime struct {
 // New returns a runtime over the platform's dependencies.
 func New(deps platform.Dependencies) *Runtime {
 	runtime := &Runtime{Deps: deps, breakers: map[string]*Breaker{}, limiters: map[string]*Limiter{}, sagas: map[string]recoverer{}, keys: map[string]*sync.Mutex{}}
+	runtime.flowRelays = make(map[string]flowRelay)
 	if deps.Meter != nil {
 		for _, name := range []string{"flag_defaults_total", "store_retries_total"} {
 			runtime.metrics.Store(name, counter(deps.Meter, name))

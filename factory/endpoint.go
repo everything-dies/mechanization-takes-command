@@ -1008,11 +1008,11 @@ func decodeEvent[E any](body json.RawMessage) (E, error) {
 	return event, nil
 }
 
-func messageTenant[E any](tenant func(E) (string, error)) func(platform.Message) (string, error) {
+func messageTenant[E any](tenant func(E) (string, error)) func(context.Context, platform.Message) (string, error) {
 	if tenant == nil {
 		return nil
 	}
-	return func(message platform.Message) (string, error) {
+	return func(_ context.Context, message platform.Message) (string, error) {
 		event, err := decodeEvent[E](message.Body)
 		if err != nil {
 			return "", err

@@ -102,6 +102,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "poll"}, Review: &FlowReview{MaxAge: "72h"}, Audit: AuditDeclaration{Action: "pilot.sample-size"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}},
+	{Kind: "flow", Completion: FlowCompletion{Mode: "event"}, Review: &FlowReview{MaxAge: "72h"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}, CallbackFile: &FlowCallbackFile{Bucket: "results", MaxBytes: 1024, Types: []string{"application/json"}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},

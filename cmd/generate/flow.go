@@ -34,7 +34,8 @@ type FlowReview struct {
 }
 
 type FlowCompletion struct {
-	Mode string `json:"mode"`
+	Mode  string `json:"mode"`
+	Topic string `json:"topic"`
 }
 
 type FlowDispatch struct {
@@ -69,8 +70,34 @@ func (feature *Feature) flowProblems(fields []string) []string {
 			}
 		}
 	case "poll":
+	case "event":
+		if strings.TrimSpace(feature.Completion.Topic) == "" {
+			add(`completion.mode "event" requires completion.topic`)
+		}
+		if feature.Attempts < 1 {
+			add("attempts must be at least 1 for event completion")
+		}
+		single := false
+		for _, sinks := range feature.Publish {
+			single = single || len(sinks) == 1
+		}
+		if !single {
+			add("event completion requires a publish event that names exactly one sink")
+		}
+		for _, field := range []string{"dispatch", "calls"} {
+			if slices.Contains(fields, field) {
+				add(field + " cannot be used with event completion")
+			}
+		}
 	default:
-		add(fmt.Sprintf("unsupported flow completion.mode %q: only poll and callback are supported", feature.Completion.Mode))
+		add(fmt.Sprintf("unsupported flow completion.mode %q: use poll, callback or event", feature.Completion.Mode))
+	}
+	if feature.Completion.Mode != "event" {
+		for _, field := range []string{"completion.topic", "attempts"} {
+			if slices.Contains(fields, field) {
+				add(field + " requires event completion")
+			}
+		}
 	}
 	if feature.Completion.Mode != "callback" && slices.Contains(fields, "callbackAuth") {
 		add("callbackAuth requires callback completion")
@@ -112,17 +139,19 @@ func (feature *Feature) flowProblems(fields []string) []string {
 	if feature.StateVersion < 1 {
 		add("stateVersion must be at least 1")
 	}
-	if feature.Dispatch.Attempts < 1 {
-		add("dispatch.attempts must be at least 1")
-	}
-	if feature.Dispatch.Workers < 1 {
-		add("dispatch.workers must be at least 1")
-	}
-	switch timeout, err := time.ParseDuration(feature.Dispatch.Timeout); {
-	case err != nil || timeout <= 0:
-		add("dispatch.timeout must be a positive duration")
-	case maxAge > 0 && timeout >= maxAge:
-		add("dispatch.timeout must be shorter than maxAge")
+	if feature.Completion.Mode != "event" {
+		if feature.Dispatch.Attempts < 1 {
+			add("dispatch.attempts must be at least 1")
+		}
+		if feature.Dispatch.Workers < 1 {
+			add("dispatch.workers must be at least 1")
+		}
+		switch timeout, err := time.ParseDuration(feature.Dispatch.Timeout); {
+		case err != nil || timeout <= 0:
+			add("dispatch.timeout must be a positive duration")
+		case maxAge > 0 && timeout >= maxAge:
+			add("dispatch.timeout must be shorter than maxAge")
+		}
 	}
 	return append(problems, feature.flowRouteProblems(fields)...)
 }

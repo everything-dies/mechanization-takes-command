@@ -100,12 +100,28 @@ func flowExpired(run platform.FlowRun, now time.Time) bool { return !now.Before(
 func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
 	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
 	mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, error) {
+	run, outcome, err := commitFlow(ctx, runtime, tenant, feature, id, buildVersion, reviewMaxAge, trigger, needed, mutate)
+	switch {
+	case err != nil:
+		return platform.FlowRun{}, err
+	case outcome.expired:
+		return platform.FlowRun{}, Conflict("the flow expired")
+	case outcome.decodeFailed:
+		return platform.FlowRun{}, Conflict("the saved state of the flow cannot be read")
+	}
+	return run, nil
+}
+
+// commitFlow applies a trigger to one run. The outcome tells when it saved an expiry or an unreadable state instead.
+func commitFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
+	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
+	mutate func(*traced, *platform.FlowRun, S) error) (platform.FlowRun, flowOutcome, error) {
 	flows := runtime.Deps.Flows
 	var run platform.FlowRun
-	if flows == nil {
-		return run, platform.ErrUnavailable
-	}
 	var outcome flowOutcome
+	if flows == nil {
+		return run, outcome, platform.ErrUnavailable
+	}
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		var err error
 		run, err = flows.Lock(ctx, tx, feature, id)
@@ -128,16 +144,10 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 		return err
 	})
 	if err != nil {
-		return platform.FlowRun{}, err
+		return platform.FlowRun{}, flowOutcome{}, err
 	}
 	outcome.count(ctx, runtime, feature)
-	switch {
-	case outcome.expired:
-		return platform.FlowRun{}, Conflict("the flow expired")
-	case outcome.decodeFailed:
-		return platform.FlowRun{}, Conflict("the saved state of the flow cannot be read")
-	}
-	return run, nil
+	return run, outcome, nil
 }
 
 // fireFlow applies one trigger to a run that the transaction has locked. No other function writes the state of a run.

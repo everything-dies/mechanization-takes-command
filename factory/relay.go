@@ -40,7 +40,7 @@ func (runtime *Runtime) registerRelays(workers map[string]int) error {
 func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {
 	var tenant string
 	lookup := (featureScope{everyTenant: true, readOnly: true}).context(ctx)
-	err := runtime.relayTransaction(lookup, platform.EveryTenant, func(_ platform.Tx, relay platform.RelayTx) error {
+	err := runtime.relayTransaction(lookup, platform.EveryTenant, func(_ *traced, relay platform.RelayTx) error {
 		var lookupError error
 		tenant, lookupError = relay.DeliveryTenant(lookup, job, id, runtime.Deps.Region)
 		return lookupError
@@ -56,7 +56,7 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 	var delivery platform.Delivery
 	var state string
 	read := (featureScope{readOnly: true}).context(ctx)
-	err = runtime.relayTransaction(read, tenant, func(_ platform.Tx, relay platform.RelayTx) error {
+	err = runtime.relayTransaction(read, tenant, func(_ *traced, relay platform.RelayTx) error {
 		var loadError error
 		delivery, event, state, loadError = relay.LoadDelivery(read, job, id)
 		return loadError
@@ -71,7 +71,7 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 	ctx = platform.WithTrace(ctx, event.TraceID)
 	write := (featureScope{isolation: platform.RepeatableRead}).context(ctx)
 	if state == "sent" {
-		return runtime.relayTransaction(write, tenant, func(tx platform.Tx, _ platform.RelayTx) error {
+		return runtime.relayTransaction(write, tenant, func(tx *traced, _ platform.RelayTx) error {
 			return runtime.Deps.Jobs.Complete(write, tx, job)
 		})
 	}
@@ -92,16 +92,7 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 		// Record an acknowledgment or failure even if the send consumed the attempt's deadline.
 		persist, cancel := context.WithTimeout(context.WithoutCancel(write), persistTimeout)
 		defer cancel()
-		if err := runtime.relayTransaction(persist, tenant, func(tx platform.Tx, relay platform.RelayTx) error {
-			if err := relay.FinishDelivery(persist, job, id, attempt, code); err != nil {
-				return err
-			}
-			if code != "" {
-				// River finalizes refusals and exhausted attempts from the worker result.
-				return nil
-			}
-			return runtime.Deps.Jobs.Complete(persist, tx, job)
-		}); err != nil {
+		if err := runtime.finishRelay(persist, tenant, job, id, attempt, event.Topic, code); err != nil {
 			return platform.ErrUnavailable
 		}
 	}
@@ -119,7 +110,35 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 	return nil
 }
 
-func (runtime *Runtime) relayTransaction(ctx context.Context, tenant string, work func(platform.Tx, platform.RelayTx) error) error {
+func (runtime *Runtime) finishRelay(ctx context.Context, tenant string, job platform.JobRef, id string, attempt int, topic, code string) error {
+	var outcome flowOutcome
+	flow := runtime.flowRelays[topic]
+	err := runtime.retrySerializable(ctx, 2, func() error {
+		return runtime.relayTransaction(ctx, tenant, func(tx *traced, relay platform.RelayTx) error {
+			if err := relay.FinishDelivery(ctx, job, id, attempt, code); err != nil {
+				return err
+			}
+			if flow.finish != nil {
+				var err error
+				outcome, err = flow.finish(ctx, runtime, tx, id, code)
+				if err != nil {
+					return err
+				}
+			}
+			if code != "" {
+				// River finalizes refusals and exhausted attempts from the worker result.
+				return nil
+			}
+			return runtime.Deps.Jobs.Complete(ctx, tx, job)
+		})
+	})
+	if err == nil {
+		outcome.count(ctx, runtime, flow.feature)
+	}
+	return err
+}
+
+func (runtime *Runtime) relayTransaction(ctx context.Context, tenant string, work func(*traced, platform.RelayTx) error) error {
 	if tenant == regionalTenant {
 		scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
 		scope.regional = true

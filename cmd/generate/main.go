@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -1081,10 +1082,11 @@ func generate(featuresDir string, serviceDir string) error {
 		for _, problem := range featureRouteProblems(routes, feature) {
 			failures = append(failures, fmt.Sprintf("%s: %s", path, problem))
 		}
-		if other := topics[feature.Topic]; feature.Topic != "" && other != "" {
-			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, feature.Topic))
+		topic := cmp.Or(feature.Topic, feature.Completion.Topic)
+		if other := topics[topic]; topic != "" && other != "" {
+			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, topic))
 		}
-		topics[feature.Topic] = feature.name
+		topics[topic] = feature.name
 		if rowError := feature.checkRowResource(root); rowError != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, rowError))
 			continue
@@ -1440,9 +1442,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			settings += fmt.Sprintf("ReviewMaxAge: %s, ApplyRoute: %q, DiscardRoute: %q,\nApply: Apply,\n%s",
 				duration(feature.Review.MaxAge), feature.Routes.Apply, feature.Routes.Discard, optional("Discard"))
 		}
-		completion := "Poll: Poll,\n"
+		completion := "Dispatch: Dispatch,\nPoll: Poll,\n"
+		dispatch := fmt.Sprintf("Attempts: %d,\nTimeout: %s,\nWorkers: %d,\n", feature.Dispatch.Attempts, duration(feature.Dispatch.Timeout), feature.Dispatch.Workers)
 		if auth := feature.CallbackAuth; auth != nil {
-			completion = fmt.Sprintf("CallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\n",
+			completion = fmt.Sprintf("Dispatch: Dispatch,\nCallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\n",
 				feature.Routes.Callback, auth.Partner, duration(auth.MaxSkew))
 			if file := feature.CallbackFile; file != nil {
 				completion += fmt.Sprintf("CallbackFile: &factory.FlowCallbackFile{Bucket: %q, MaxBytes: %d, Types: %s},\nCompleteFile: Complete,\n",
@@ -1451,10 +1454,13 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 				completion += "Complete: factory.DecodeFlowCallback(Complete),\n"
 			}
 		}
-		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\n%s%s})\n",
+		if feature.Completion.Mode == "event" {
+			dispatch = fmt.Sprintf("Attempts: %d,\n", feature.Attempts)
+			completion = fmt.Sprintf("Topic: %q,\nEvent: factory.DecodeFlowEvent(Correlate, Complete),\n", feature.Completion.Topic)
+		}
+		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\n%s%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\n%s%s})\n",
 			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,
-			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, feature.Dispatch.Attempts,
-			duration(feature.Dispatch.Timeout), feature.Dispatch.Workers, bind(bounds), completion, optional("Transient"))
+			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, dispatch, bind(bounds), completion, optional("Transient"))
 	case "consumer":
 		handler := "Handle: Handle,\n"
 		if feature.File != nil {

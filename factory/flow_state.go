@@ -77,92 +77,109 @@ func flowMachine(read func(context.Context) (stateless.State, error), write func
 	return machine
 }
 
+// flowOutcome reports what a committed trigger did instead of the requested transition.
+type flowOutcome struct{ expiredReview, decodeFailed bool }
+
+func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature string) {
+	if outcome.decodeFailed {
+		runtime.Count((featureScope{name: feature}).context(ctx), "flow_transitions_total",
+			attribute.String("transition", flowFailed), attribute.String("reason", invalidFlowState))
+	}
+}
+
 func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
 	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) error {
 	flows := runtime.Deps.Flows
 	if flows == nil {
 		return platform.ErrUnavailable
 	}
-	var expiredReview, decodeFailed bool
+	var outcome flowOutcome
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
-		expiredReview, decodeFailed = false, false
 		run, err := flows.Lock(ctx, tx, feature, id)
 		if err != nil {
 			return err
 		}
-		if run.StateVersion > buildVersion {
-			return ErrNewerStateVersion
-		}
-		now := trackedNow(runtime)
-		event := trigger
-		if !now.Before(run.ExpiresAt) {
-			switch trigger {
-			case flowApply, flowDiscard:
-				if run.State == flowReady {
-					event, expiredReview = flowExpire, true
-				}
-			case flowComplete, flowCompleteForReview, flowOutsideFailure:
-				if run.State == flowPending || run.State == flowRunning || run.State == flowReady {
-					event = flowExpire
-				}
-			}
-		} else if trigger == flowExpire {
-			return platform.ErrConflict
-		}
-		machine := flowMachine(func(context.Context) (stateless.State, error) { return run.State, nil },
-			func(ctx context.Context, destination stateless.State) error {
-				var state S
-				if event != flowExpire && !decodeFailed {
-					if err := json.Unmarshal(run.StateData, &state); err != nil {
-						return errFlowStateDecode
-					}
-				}
-				next := destination.(string)
-				if slices.Contains(terminalFlowStates[:], next) {
-					if _, err := flows.RemoveGuard(ctx, tx, run.ID); err != nil {
-						return err
-					}
-					run.FinishedAt = now
-				}
-				switch {
-				case decodeFailed:
-					run.FailureCode = invalidFlowState
-				case event != flowExpire && mutate != nil:
-					saved := bytes.Clone(run.StateData)
-					if err := mutate(tx, &run, state); err != nil {
-						return err
-					}
-					if !bytes.Equal(saved, run.StateData) {
-						run.StateVersion = buildVersion // an older build must not read state that this build wrote
-					}
-				}
-				switch next {
-				case flowRunning:
-					run.StartedAt = now
-				case flowReady:
-					run.ExpiresAt = now.Add(reviewMaxAge)
-				}
-				run.State = next
-				return flows.Save(ctx, tx, run)
-			})
-		if err := machine.FireCtx(ctx, event); !errors.Is(err, errFlowStateDecode) {
-			return err
-		}
-		decodeFailed = true
-		return machine.FireCtx(ctx, flowOutsideFailure, flowDecodeFailure{})
+		outcome, err = fireFlow(ctx, runtime, tx, run, buildVersion, reviewMaxAge, trigger, mutate)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if expiredReview {
+	outcome.count(ctx, runtime, feature)
+	switch {
+	case outcome.expiredReview:
 		return Conflict("the flow review expired")
-	}
-	if decodeFailed {
-		runtime.Count((featureScope{name: feature}).context(ctx), "flow_transitions_total",
-			attribute.String("transition", flowFailed), attribute.String("reason", invalidFlowState))
-		if trigger == flowApply || trigger == flowDiscard {
-			return Conflict("the saved state of the flow cannot be read")
-		}
+	case outcome.decodeFailed && (trigger == flowApply || trigger == flowDiscard):
+		return Conflict("the saved state of the flow cannot be read")
 	}
 	return nil
+}
+
+// fireFlow applies one trigger to a run that the transaction has locked. No other function writes the state of a run.
+func fireFlow[S any](ctx context.Context, runtime *Runtime, tx *traced, run platform.FlowRun, buildVersion int,
+	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (flowOutcome, error) {
+	var outcome flowOutcome
+	if run.StateVersion > buildVersion {
+		return outcome, ErrNewerStateVersion
+	}
+	flows, now, event := runtime.Deps.Flows, trackedNow(runtime), trigger
+	if !now.Before(run.ExpiresAt) {
+		switch trigger {
+		case flowDispatch, flowDispatchFailed:
+			if run.State == flowPending {
+				event = flowExpire
+			}
+		case flowApply, flowDiscard:
+			if run.State == flowReady {
+				event, outcome.expiredReview = flowExpire, true
+			}
+		case flowComplete, flowCompleteForReview, flowOutsideFailure:
+			if run.State == flowPending || run.State == flowRunning || run.State == flowReady {
+				event = flowExpire
+			}
+		}
+	} else if trigger == flowExpire {
+		return outcome, platform.ErrConflict
+	}
+	machine := flowMachine(func(context.Context) (stateless.State, error) { return run.State, nil },
+		func(ctx context.Context, destination stateless.State) error {
+			var state S
+			if event != flowExpire && !outcome.decodeFailed {
+				if err := json.Unmarshal(run.StateData, &state); err != nil {
+					return errFlowStateDecode
+				}
+			}
+			next := destination.(string)
+			if slices.Contains(terminalFlowStates[:], next) {
+				if _, err := flows.RemoveGuard(ctx, tx, run.ID); err != nil {
+					return err
+				}
+				run.FinishedAt = now
+			}
+			switch {
+			case outcome.decodeFailed:
+				run.FailureCode = invalidFlowState
+			case event != flowExpire && mutate != nil:
+				saved := bytes.Clone(run.StateData)
+				if err := mutate(tx, &run, state); err != nil {
+					return err
+				}
+				if !bytes.Equal(saved, run.StateData) {
+					run.StateVersion = buildVersion // an older build must not read state that this build wrote
+				}
+			}
+			switch next {
+			case flowRunning:
+				run.StartedAt = now
+			case flowReady:
+				run.ExpiresAt = now.Add(reviewMaxAge)
+			}
+			run.State = next
+			return flows.Save(ctx, tx, run)
+		})
+	if err := machine.FireCtx(ctx, event); !errors.Is(err, errFlowStateDecode) {
+		return outcome, err
+	}
+	outcome.decodeFailed = true
+	return outcome, machine.FireCtx(ctx, flowOutsideFailure, flowDecodeFailure{})
 }

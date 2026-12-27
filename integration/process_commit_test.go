@@ -29,6 +29,8 @@ const tariffRollbackRoute = "/cities/lisbon/tariff-rollbacks"
 const privateRollbackDetail = "private revision diagnostic"
 const crashPointEnv = "SC_TRACKED_CRASH_POINT"
 const crashDBEnv = "SC_TRACKED_CRASH_DATABASE"
+const crashDBUserEnv = "SC_TRACKED_CRASH_LOGIN"
+const crashDBAuthEnv = "SC_TRACKED_CRASH_AUTH"
 
 type rollbackInput struct {
 	Revision string `json:"revision"`
@@ -294,6 +296,11 @@ func ageInterruptedJob(test *testing.T, ctx context.Context, pool *pgxpool.Pool)
 
 func crashTrackedWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, point string) {
 	test.Helper()
+	crashRiverWorker(test, ctx, pool, point, "TestProcessCrashBoundaries")
+}
+
+func crashRiverWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool, point, selector string, extraEnv ...string) {
+	test.Helper()
 	binary, err := os.Executable()
 	if err != nil {
 		test.Fatal(err)
@@ -317,8 +324,11 @@ func crashTrackedWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool
 	defer func() { _ = stderr.Close() }()
 
 	// Execute the current test image directly with a fixed test selector.
-	worker, err := os.StartProcess(binary, []string{binary, "-test.run=^TestProcessCrashBoundaries$"}, &os.ProcAttr{
-		Env:   append(os.Environ(), crashPointEnv+"="+point, crashDBEnv+"="+pool.Config().ConnConfig.Database),
+	connection := pool.Config().ConnConfig
+	env := append(os.Environ(), crashPointEnv+"="+point, crashDBEnv+"="+connection.Database,
+		crashDBUserEnv+"="+connection.User, crashDBAuthEnv+"="+connection.Password)
+	worker, err := os.StartProcess(binary, []string{binary, "-test.run=^" + selector + "$"}, &os.ProcAttr{
+		Env:   append(env, extraEnv...),
 		Files: []*os.File{childInput, childOutput, stderr},
 	})
 	if err != nil {
@@ -350,7 +360,7 @@ func crashTrackedWorker(test *testing.T, ctx context.Context, pool *pgxpool.Pool
 	killError := worker.Kill()
 	state, waitError := worker.Wait()
 	if readError != nil || line != "crash boundary reached\n" || killError != nil || waitError != nil || state.Success() {
-		test.Fatalf("worker did not crash at %q: %v / %v / %v", point, readError, killError, waitError)
+		test.Fatalf("worker output at %q = %q, want crash marker: %v / %v / %v", point, line, readError, killError, waitError)
 	}
 }
 
@@ -387,12 +397,15 @@ func (store *crashStore) Transaction(ctx context.Context, options platform.TxOpt
 	return err
 }
 
-func runCrashWorker(test *testing.T, point string) {
+func crashWorkerPool(test *testing.T) *pgxpool.Pool {
+	test.Helper()
 	config, err := pgxpool.ParseConfig(os.Getenv("STORETEST_DATABASE_URL"))
 	if err != nil {
 		test.Fatal("invalid fixture connection configuration")
 	}
 	config.ConnConfig.Database = os.Getenv(crashDBEnv)
+	config.ConnConfig.User = os.Getenv(crashDBUserEnv)
+	config.ConnConfig.Password = os.Getenv(crashDBAuthEnv)
 	config.AfterConnect = func(ctx context.Context, connection *pgx.Conn) error {
 		_, roleError := connection.Exec(ctx, "SET ROLE service_contracts_app")
 		return roleError
@@ -401,7 +414,12 @@ func runCrashWorker(test *testing.T, point string) {
 	if err != nil {
 		test.Fatal("cannot create crash worker pool")
 	}
-	defer pool.Close()
+	test.Cleanup(pool.Close)
+	return pool
+}
+
+func runCrashWorker(test *testing.T, point string) {
+	pool := crashWorkerPool(test)
 	jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
 	store := &crashStore{Store: postgres.New(pool), point: point}
 	trackedService(test, test.Context(), store, jobs, 3, func(ctx context.Context, env factory.Env, input rollbackInput) error {

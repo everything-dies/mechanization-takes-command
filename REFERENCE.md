@@ -1156,8 +1156,9 @@ func Transient(err error) bool // optional
 `Begin` returns the initial `State` to save. It runs in the submission's transaction, so
 `env.Services` holds the clock and no outside service. `Dispatch` sends one outside attempt per
 job using the supplied key. Declare the start operation without `repeatable` in the service
-catalogue. `Poll` observes pending, successful or failed outside work. Starting an active flow
-requires `Dependencies.Flows`.
+catalogue. Submission commits the run and its tracked job together. The queue is named for the
+flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
+outside work. Starting an active flow requires `Dependencies.Flows` and `platform.TrackedJobs`.
 
 | Runtime contract | Behavior |
 |---|---|
@@ -1193,11 +1194,12 @@ Each destination names the next state. `ignore` keeps the row and its result. `c
 | `failed` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
 | `timed_out` | `ignore` | `ignore` | `ignore` | `ignore` | `ignore` | `conflict` | `conflict` | `conflict` |
 
-The runtime checks expiry under the run lock. Completions at or after expiry fire `expired` on open runs. A run entering `ready` gets a new expiry based on `review.maxAge` and keeps its guard. Apply and discard at or after the review expiry commit `timed_out` before returning HTTP 409. Apply and discard on a run whose saved state cannot be decoded commit `failed` before returning HTTP 409. Every transition into a terminal state removes the guard in the same transaction.
+The runtime checks expiry under the run lock. Completions and outside failures at or after expiry fire `expired` on open runs. A dispatch result does the same on a `pending` run. A run entering `ready` gets a new expiry based on `review.maxAge` and keeps its guard. Apply and discard at or after the review expiry commit `timed_out` before returning HTTP 409. Apply and discard on a run whose saved state cannot be decoded commit `failed` before returning HTTP 409. Every transition into a terminal state removes the guard in the same transaction.
 
 | Runtime contract | Meaning |
 | --- | --- |
 | `ErrNewerStateVersion` | The build returns HTTP 503 and leaves a run written by a higher state version untouched. |
+| `ErrDeferJob` | The worker returns a job for newer flow state to the queue for 10 seconds without consuming an attempt. |
 | `invalid_state_data` | When a transition cannot decode saved state, the run moves to `failed` with this safe code. |
 | `flow_transitions_total` | A committed state decode failure counts as a `failed` transition with reason `invalid_state_data`. |
 

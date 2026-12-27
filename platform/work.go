@@ -55,7 +55,7 @@ type TrackedJobs interface {
 	RegisterTracked(queue string, workers int, timeout time.Duration, work func(ctx context.Context, job JobRef, tenant, recordID string, attempt int) error, prune func(context.Context) error) error
 }
 
-// TrackedJobKind is shared by tracked processes, which have separate queues.
+// TrackedJobKind is shared by tracked processes and flows, which have separate queues.
 const TrackedJobKind = "tracked_process"
 
 // Operation is the internal record of an accepted background operation.

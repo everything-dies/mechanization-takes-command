@@ -228,6 +228,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `SC_SHUTDOWN_TIMEOUT` |", "host contract SC_SHUTDOWN_TIMEOUT"},
 		{"| `flow_runs.state_version` |", "flow store contract flow_runs.state_version"},
 		{"| `ErrNewerStateVersion` |", "flow state contract ErrNewerStateVersion"},
+		{"| `ErrDeferJob` |", "flow state contract ErrDeferJob"},
 		{"| `Item` |", "type Item"},
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},

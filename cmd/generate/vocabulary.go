@@ -154,7 +154,7 @@ var flowStoreContracts = []string{
 	"Flows.InsertGuard", "Flows.GuardRun", "Flows.RemoveGuard", "Flows.ListOpen", "Flows.ListExpired", "Flows.PruneEnded",
 }
 
-var flowStateContracts = []string{"ErrNewerStateVersion", "invalid_state_data", "flow_transitions_total"}
+var flowStateContracts = []string{"ErrNewerStateVersion", "ErrDeferJob", "invalid_state_data", "flow_transitions_total"}
 
 func transient() contract {
 	return contract{name: "Transient", params: []param{p("err", "error")}, results: []string{"bool"},

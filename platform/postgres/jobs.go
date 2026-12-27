@@ -53,7 +53,9 @@ func (jobs *Jobs) RegisterTracked(queue string, workers int, timeout time.Durati
 	}
 	jobs.config.Queues[queue] = river.QueueConfig{MaxWorkers: workers}
 	jobs.tracked[queue] = work
-	jobs.prune[queue] = prune
+	if prune != nil {
+		jobs.prune[queue] = prune
+	}
 	if (jobs.config.RescueStuckJobsAfter == 0 && timeout >= time.Hour) ||
 		(jobs.config.RescueStuckJobsAfter > 0 && timeout >= jobs.config.RescueStuckJobsAfter) {
 		jobs.config.RescueStuckJobsAfter = timeout + time.Minute
@@ -144,8 +146,10 @@ func (jobs *Jobs) Start(ctx context.Context) error {
 			if err := jobs.registerRiverWorker(); err != nil {
 				return err
 			}
-			if err := jobs.registerRetentionWorker(); err != nil {
-				return err
+			if len(jobs.prune) != 0 {
+				if err := jobs.registerRetentionWorker(); err != nil {
+					return err
+				}
 			}
 		}
 		client, err := river.NewClient(riverpgxv5.New(jobs.pool), jobs.config)
@@ -218,6 +222,8 @@ func (worker *trackedWorker) Work(ctx context.Context, job *river.Job[trackedJob
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, platform.ErrDeferJob):
+		return river.JobSnooze(10 * time.Second)
 	case errors.Is(err, platform.ErrRejected):
 		return river.JobCancel(platform.ErrRejected)
 	default:

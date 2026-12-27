@@ -148,18 +148,7 @@ func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *R
 }
 
 func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runtime *Runtime, tenant string, id string, attempt int, failure error) error {
-	code := "failed"
-	transient := endpoint.Transient
-	if transient == nil {
-		transient = DefaultTransient
-	}
-	switch {
-	case DefaultPoison(failure):
-		code = "refused"
-	case errors.Is(failure, context.Canceled), errors.Is(failure, context.DeadlineExceeded), errors.Is(failure, platform.ErrRetryTransaction), transient(failure):
-		code = "retryable"
-	}
-
+	code := jobFailureCode(failure, endpoint.Transient)
 	outcome := platform.ErrUnavailable
 	operations := runtime.Deps.Operations
 	if err := runtime.transaction(ctx, tenant, func(tx *traced) error {
@@ -197,6 +186,20 @@ func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runt
 		return platform.ErrUnavailable
 	}
 	return outcome
+}
+
+func jobFailureCode(failure error, transient Transient) string {
+	if transient == nil {
+		transient = DefaultTransient
+	}
+	switch {
+	case DefaultPoison(failure):
+		return "refused"
+	case errors.Is(failure, context.Canceled), errors.Is(failure, context.DeadlineExceeded), errors.Is(failure, platform.ErrRetryTransaction), transient(failure):
+		return "retryable"
+	default:
+		return "failed"
+	}
 }
 
 func trackedNow(runtime *Runtime) time.Time {

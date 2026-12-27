@@ -294,6 +294,9 @@ func TestFlowExpiry(test *testing.T) {
 	}{
 		{"before", "pending", "completed", "completed", time.Microsecond, 200},
 		{"boundary", "pending", "completed", "timed_out", 0, 200},
+		{"dispatch", "pending", "dispatched", "timed_out", 0, 200},
+		{"dispatch failure", "pending", "dispatch_failed", "timed_out", 0, 200},
+		{"late dispatch", "running", "dispatched", "running", 0, 200},
 		{"apply", "ready", "applied", "timed_out", -time.Microsecond, 409},
 		{"discard", "ready", "discarded", "timed_out", -time.Microsecond, 409},
 		{"sweep", "ready", "expired", "timed_out", 0, 200},

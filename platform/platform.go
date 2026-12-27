@@ -21,6 +21,8 @@ var (
 	ErrTimeout = errors.New("downstream timeout")
 	// ErrRejected: a downstream service refused the request. A retry never helps.
 	ErrRejected = errors.New("downstream rejected")
+	// ErrDeferJob returns work to the queue without consuming an attempt.
+	ErrDeferJob = errors.New("defer job")
 	// ErrConflict: a write expected a version that is not the current one.
 	ErrConflict = errors.New("version conflict")
 	// ErrRetryTransaction reports a transaction that PostgreSQL requires the caller to rerun.

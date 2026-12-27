@@ -56,6 +56,8 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
+	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	observe := func(handler func(http.ResponseWriter, *http.Request, *platform.Identity) int) http.HandlerFunc {
 		return func(writer http.ResponseWriter, request *http.Request) {
 			started := time.Now()
@@ -73,6 +75,16 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 		mount: func(active *Service) error {
 			if runtime.Deps.Flows == nil {
 				return fmt.Errorf("flow %q requires Dependencies.Flows", endpoint.Name)
+			}
+			jobs, ok := runtime.Deps.Jobs.(platform.TrackedJobs)
+			if !ok {
+				return fmt.Errorf("flow %q requires a tracked job adapter", endpoint.Name)
+			}
+			if err := jobs.RegisterTracked(endpoint.Name, endpoint.Workers, endpoint.Timeout,
+				func(ctx context.Context, job platform.JobRef, tenant, id string, attempt int) error {
+					return endpoint.runDispatch(ctx, runtime, services, job, tenant, id, attempt)
+				}, nil); err != nil {
+				return err
 			}
 			if err := active.route(endpoint.Route, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 				return endpoint.submit(runtime, limiter, writer, request, caller)
@@ -135,11 +147,17 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		if err != nil {
 			return 0, nil, err
 		}
+		job, err := runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
+			Kind: platform.TrackedJobKind, Queue: endpoint.Name, RecordID: id, Attempts: endpoint.Attempts, Timeout: endpoint.Timeout,
+		})
+		if err != nil {
+			return 0, nil, err
+		}
 		now := trackedNow(runtime)
 		run := platform.FlowRun{
 			ID: id, Tenant: caller.Tenant, Feature: endpoint.Name, Region: runtime.Deps.Region,
 			RequestKey: key, Principal: trackedPrincipal(*caller), TraceID: platform.TraceID(ctx),
-			State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
+			Job: job, State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}
 		if err := runtime.Deps.Flows.Insert(ctx, tx, run); err != nil {

@@ -16,7 +16,6 @@ import (
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"golang.org/x/oauth2"
 )
@@ -25,9 +24,7 @@ const sampleSizeSubmit = "/cities/lisbon/price-pilots/central/sample-size"
 
 func TestPilotSampleSizeSubmissionAndStatus(test *testing.T) {
 	pool := storetest.New(test)
-	deps := check.Dependencies(pool)
-	deps.Region = "eu-central"
-	deps.Flows = postgres.Flows{}
+	deps := sampleSizeDependencies(pool, false)
 	service := check.Start(test, deps, pilot.NewService)
 	const body = `{"minimumEffect":0.05}`
 	key := [2]string{"Idempotency-Key", "central-size"}
@@ -64,19 +61,30 @@ func TestPilotSampleSizeSubmissionAndStatus(test *testing.T) {
 			return err
 		}
 		var state pilot.State
-		if err := json.Unmarshal(run.StateData, &state); err != nil {
+		if err = json.Unmarshal(run.StateData, &state); err != nil {
 			return err
 		}
-		if run.Job != (platform.JobRef{}) || run.State != "pending" || run.StateVersion != 1 || state.City != "lisbon" || state.PilotID != "central" || state.MinimumEffect != 0.05 {
-			test.Errorf("stored run = %+v, state = %+v, want pending version 1 for Lisbon central pilot with effect 0.05 and no job", run, state)
+		if run.State != "pending" || run.StateVersion != 1 || state.City != "lisbon" || state.PilotID != "central" || state.MinimumEffect != 0.05 {
+			test.Errorf("stored run = %+v, state = %+v, want pending version 1 for Lisbon central pilot with effect 0.05", run, state)
 		}
 		if run.RequestKey != "central-size" || run.Principal != "user:ana" || run.TraceID != "trace-central" || run.Region != "eu-central" {
 			test.Errorf("stored request = key %q, principal %q, trace %q, region %q, want central-size, user:ana, trace-central and eu-central",
 				run.RequestKey, run.Principal, run.TraceID, run.Region)
 		}
-		run.State, run.Result, run.FinishedAt = "completed", json.RawMessage(`{"sampleSize":410}`), deps.Clock.Now()
+		job, err := deps.Jobs.State(ctx, tx, run.Job)
+		if err != nil {
+			return err
+		}
+		if run.Job.Queue != sampleSizeQueue || job.State != "available" || job.MaxAttempts != 3 {
+			test.Errorf("dispatch job = %+v, state = %+v, want 3 available attempts on %s", run.Job, job, sampleSizeQueue)
+		}
+		completeSampleSizeRun(deps, &run)
 		return deps.Flows.Save(ctx, tx, run)
 	})
+	var jobs int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM public.river_job").Scan(&jobs); err != nil || jobs != 1 {
+		test.Fatalf("River holds %d jobs after a replay and four refusals, error %v, want 1", jobs, err)
+	}
 	status := func(path, token string, want int) *httptest.ResponseRecorder {
 		test.Helper()
 		response := check.Request(ctx, service, http.MethodGet, path, token, "")
@@ -110,8 +118,7 @@ func TestPilotSampleSizeSubmissionAndStatus(test *testing.T) {
 
 func TestFlowBeginRollback(test *testing.T) {
 	pool := storetest.New(test)
-	deps := check.Dependencies(pool)
-	deps.Flows = postgres.Flows{}
+	deps := sampleSizeDependencies(pool, false)
 	endpoint := sampleSizeFlow()
 	endpoint.Begin = func(_ context.Context, env factory.Env, _ string, input pilot.Input) (pilot.State, error) {
 		if _, err := env.Tx.Put("pilot-drafts", input.PilotID, input.MinimumEffect, platform.Absent); err != nil {
@@ -137,8 +144,7 @@ func TestFlowBeginRollback(test *testing.T) {
 }
 
 func TestFlowSubmissionSettings(test *testing.T) {
-	deps := check.Dependencies(storetest.New(test))
-	deps.Flows = postgres.Flows{}
+	deps := sampleSizeDependencies(storetest.New(test), false)
 	deps.Credentials = platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"})
 	deps.Services = map[string]string{"experimentation": "https://experimentation.parking.example"}
 	endpoint := sampleSizeFlow()

@@ -102,6 +102,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "poll"}, Review: &FlowReview{MaxAge: "72h"}, Audit: AuditDeclaration{Action: "pilot.sample-size"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}},
+	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}, CallbackFile: &FlowCallbackFile{Bucket: "results", MaxBytes: 1024, Types: []string{"application/json"}}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
 	{Kind: "consumer", File: &FileImport{}},
@@ -234,6 +235,11 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"| `callbackAuth.kind` |", "field callbackAuth.kind"},
 		{"| `callbackAuth.partner` |", "field callbackAuth.partner"},
 		{"| `callbackAuth.maxSkew` |", "field callbackAuth.maxSkew"},
+		{"| `callbackFile` |", "field callbackFile"},
+		{"| `callbackFile.bucket` |", "field callbackFile.bucket"},
+		{"| `callbackFile.maxBytes` |", "field callbackFile.maxBytes"},
+		{"| `callbackFile.types` |", "field callbackFile.types"},
+		{"| `StoredFile` |", "type factory.StoredFile"},
 		{"| `Callback` |", "type Callback"},
 		{"func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error)", "signature func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error)"},
 		{"| `ErrNewerStateVersion` |", "flow state contract ErrNewerStateVersion"},
@@ -328,6 +334,9 @@ func missingReferenceEntries(reference string) []string {
 		if !rows[contract] {
 			missing = append(missing, "flow guard contract "+contract)
 		}
+	}
+	if !rows["StoredFile"] {
+		missing = append(missing, "type factory.StoredFile")
 	}
 	for _, contract := range scheduleOutcomeContracts {
 		if !rows[contract] {

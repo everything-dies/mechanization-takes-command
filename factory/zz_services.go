@@ -539,6 +539,44 @@ func (handle *Optimizer) EstimateRates(ctx context.Context, argument1 *optimizer
 	}, handle.transient)
 }
 
+// OptimizeZoneRates calls Optimizer.OptimizeZoneRates with the client.
+func (handle *Optimizer) OptimizeZoneRates(ctx context.Context, argument1 *optimizer.OptimizeZoneRatesRequest) (optimizer.OptimizeZoneRatesRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (optimizer.OptimizeZoneRatesRes, error) {
+		var zeroResult optimizer.OptimizeZoneRatesRes
+		result, err := handle.client.OptimizeZoneRates(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *optimizer.OptimizeZoneRatesBadGateway:
+			return nil, MapServiceStatus(502)
+		case *optimizer.OptimizeZoneRatesBadRequest:
+			return nil, MapServiceStatus(400)
+		case *optimizer.OptimizeZoneRatesConflict:
+			return nil, MapServiceStatus(409)
+		case *optimizer.OptimizeZoneRatesForbidden:
+			return nil, MapServiceStatus(403)
+		case *optimizer.OptimizeZoneRatesGatewayTimeout:
+			return nil, MapServiceStatus(504)
+		case *optimizer.OptimizeZoneRatesInternalServerError:
+			return nil, MapServiceStatus(500)
+		case *optimizer.OptimizeZoneRatesNotFound:
+			return nil, MapServiceStatus(404)
+		case *optimizer.OptimizeZoneRatesRequestTimeout:
+			return nil, MapServiceStatus(408)
+		case *optimizer.OptimizeZoneRatesServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		case *optimizer.OptimizeZoneRatesTooManyRequests:
+			return nil, MapServiceStatus(429)
+		case *optimizer.OptimizeZoneRatesUnauthorized:
+			return nil, MapServiceStatus(401)
+		case *optimizer.OptimizeZoneRatesUnprocessableEntity:
+			return nil, MapServiceStatus(422)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
 // UpdateRates calls Optimizer.UpdateRates with the client.
 func (handle *Optimizer) UpdateRates(ctx context.Context, argument1 *optimizer.EstimateRequest) (optimizer.UpdateRatesRes, error) {
 	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (optimizer.UpdateRatesRes, error) {

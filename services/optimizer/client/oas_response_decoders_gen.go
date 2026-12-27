@@ -99,6 +99,51 @@ func decodeEstimateRatesResponse(resp *http.Response) (res EstimateRatesRes, _ e
 	return res, validate.UnexpectedStatusCodeWithResponse(resp)
 }
 
+func decodeOptimizeZoneRatesResponse(resp *http.Response) (res OptimizeZoneRatesRes, _ error) {
+	switch resp.StatusCode {
+	case 202:
+		// Code 202.
+		return &OptimizeZoneRatesAccepted{}, nil
+	case 400:
+		// Code 400.
+		return &OptimizeZoneRatesBadRequest{}, nil
+	case 401:
+		// Code 401.
+		return &OptimizeZoneRatesUnauthorized{}, nil
+	case 403:
+		// Code 403.
+		return &OptimizeZoneRatesForbidden{}, nil
+	case 404:
+		// Code 404.
+		return &OptimizeZoneRatesNotFound{}, nil
+	case 408:
+		// Code 408.
+		return &OptimizeZoneRatesRequestTimeout{}, nil
+	case 409:
+		// Code 409.
+		return &OptimizeZoneRatesConflict{}, nil
+	case 422:
+		// Code 422.
+		return &OptimizeZoneRatesUnprocessableEntity{}, nil
+	case 429:
+		// Code 429.
+		return &OptimizeZoneRatesTooManyRequests{}, nil
+	case 500:
+		// Code 500.
+		return &OptimizeZoneRatesInternalServerError{}, nil
+	case 502:
+		// Code 502.
+		return &OptimizeZoneRatesBadGateway{}, nil
+	case 503:
+		// Code 503.
+		return &OptimizeZoneRatesServiceUnavailable{}, nil
+	case 504:
+		// Code 504.
+		return &OptimizeZoneRatesGatewayTimeout{}, nil
+	}
+	return res, validate.UnexpectedStatusCodeWithResponse(resp)
+}
+
 func decodeUpdateRatesResponse(resp *http.Response) (res UpdateRatesRes, _ error) {
 	switch resp.StatusCode {
 	case 204:

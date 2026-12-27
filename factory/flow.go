@@ -18,6 +18,7 @@ type FlowEndpoint[I, S, R any] struct {
 	ApplyRoute, DiscardRoute        string
 	CallbackRoute                   string
 	CallbackAuth                    FlowCallbackAuth
+	CallbackFile                    *FlowCallbackFile
 	Roles, Shared, Flags            []string
 	Allowance                       *Allowance
 	Tenant                          TenantSource
@@ -32,18 +33,19 @@ type FlowEndpoint[I, S, R any] struct {
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
-	Bind      func(*I, *http.Request) error
-	Validate  func(I) error
-	Authorize func(platform.Identity, I) error
-	Same      func(I) any
-	Begin     func(context.Context, Env, string, I) (S, error)
-	Dispatch  func(context.Context, Services, string, *S) error
-	Poll      func(context.Context, Services, S) (PollOutcome[R], error)
-	Complete  func(*http.Request) ([]byte, func(context.Context, Env, S) (R, error), error)
-	Apply     func(context.Context, Env, S, R) error
-	Discard   func(context.Context, Env, S, R) error
-	Transient Transient
-	Audit     func(S, R) Change
+	Bind         func(*I, *http.Request) error
+	Validate     func(I) error
+	Authorize    func(platform.Identity, I) error
+	Same         func(I) any
+	Begin        func(context.Context, Env, string, I) (S, error)
+	Dispatch     func(context.Context, Services, string, *S) error
+	Poll         func(context.Context, Services, S) (PollOutcome[R], error)
+	Complete     func(*http.Request) ([]byte, func(context.Context, Env, S) (R, error), error)
+	CompleteFile func(context.Context, Env, S, StoredFile) (R, error)
+	Apply        func(context.Context, Env, S, R) error
+	Discard      func(context.Context, Env, S, R) error
+	Transient    Transient
+	Audit        func(S, R) Change
 }
 
 // ServeFlow declares a flow's routes.
@@ -57,9 +59,15 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 		return fmt.Errorf("flow %q requires positive age, retention, version and dispatch settings with timeout shorter than maxAge", endpoint.Name)
 	case endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Same == nil || endpoint.Begin == nil || endpoint.Dispatch == nil:
 		return fmt.Errorf("flow %q requires Validate, Authorize, Same, Begin and Dispatch", endpoint.Name)
-	case callback && (endpoint.CallbackRoute == "" || strings.TrimSpace(endpoint.CallbackAuth.Partner) == "" || endpoint.CallbackAuth.MaxSkew <= 0 || endpoint.Complete == nil):
-		return fmt.Errorf("flow %q requires a callback route, partner, positive signature skew and Complete", endpoint.Name)
-	case !callback && (endpoint.Poll == nil || endpoint.CallbackRoute != "" || endpoint.CallbackAuth != (FlowCallbackAuth{}) || endpoint.Complete != nil):
+	case callback && (endpoint.CallbackRoute == "" || strings.TrimSpace(endpoint.CallbackAuth.Partner) == "" || endpoint.CallbackAuth.MaxSkew <= 0):
+		return fmt.Errorf("flow %q requires a callback route, a partner and a positive signature skew", endpoint.Name)
+	case callback && endpoint.CallbackFile == nil && (endpoint.Complete == nil || endpoint.CompleteFile != nil):
+		return fmt.Errorf("flow %q requires Complete for a JSON callback", endpoint.Name)
+	case callback && endpoint.CallbackFile != nil && (endpoint.CompleteFile == nil || endpoint.Complete != nil ||
+		strings.TrimSpace(endpoint.CallbackFile.Bucket) == "" || endpoint.CallbackFile.MaxBytes <= 0 || len(endpoint.CallbackFile.Types) == 0):
+		return fmt.Errorf("flow %q requires a callback file bucket, positive size limit, media types and CompleteFile", endpoint.Name)
+	case !callback && (endpoint.Poll == nil || endpoint.CallbackRoute != "" || endpoint.CallbackAuth != (FlowCallbackAuth{}) ||
+		endpoint.Complete != nil || endpoint.CallbackFile != nil || endpoint.CompleteFile != nil):
 		return fmt.Errorf("flow %q requires Poll and only accepts callback settings in callback mode", endpoint.Name)
 	case endpoint.ReviewMaxAge < 0 || endpoint.ReviewMaxAge > 0 && (endpoint.ApplyRoute == "" || endpoint.DiscardRoute == "" || endpoint.Apply == nil):
 		return fmt.Errorf("flow %q requires a positive review age, apply and discard routes, and Apply", endpoint.Name)
@@ -114,6 +122,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 				return err
 			}
 			active.flows[endpoint.Name] = endpoint.MaxAge
+			active.callbackFiles = active.callbackFiles || endpoint.CallbackFile != nil
 			if err := active.route(endpoint.Route, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 				return endpoint.submit(runtime, limiter, writer, request, caller)
 			})); err != nil {

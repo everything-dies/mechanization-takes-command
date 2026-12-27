@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +21,12 @@ type FlowCallbackAuth struct {
 	Kind    string `json:"kind"`
 	Partner string `json:"partner"`
 	MaxSkew string `json:"maxSkew"`
+}
+
+type FlowCallbackFile struct {
+	Bucket   string   `json:"bucket"`
+	MaxBytes int64    `json:"maxBytes"`
+	Types    []string `json:"types"`
 }
 
 type FlowReview struct {
@@ -67,6 +74,30 @@ func (feature *Feature) flowProblems(fields []string) []string {
 	}
 	if feature.Completion.Mode != "callback" && slices.Contains(fields, "callbackAuth") {
 		add("callbackAuth requires callback completion")
+	}
+	if slices.Contains(fields, "callbackFile") {
+		switch file := feature.CallbackFile; {
+		case feature.Completion.Mode != "callback":
+			add("callbackFile requires callback completion")
+		case file == nil:
+			add("callbackFile must be an object")
+		default:
+			if strings.TrimSpace(file.Bucket) == "" {
+				add("callbackFile.bucket is required")
+			}
+			if file.MaxBytes <= 0 {
+				add("callbackFile.maxBytes must be positive")
+			}
+			if len(file.Types) == 0 {
+				add("callbackFile.types must list at least one media type")
+			}
+			for _, candidate := range file.Types {
+				mediaType, _, err := mime.ParseMediaType(candidate)
+				if err != nil || !strings.Contains(mediaType, "/") || strings.Contains(mediaType, "*") {
+					add(fmt.Sprintf("callbackFile.types contains invalid media type %q", candidate))
+				}
+			}
+		}
 	}
 	if feature.Permission != "write" {
 		add("flow permission must be write")

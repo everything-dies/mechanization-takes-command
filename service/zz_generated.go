@@ -22,6 +22,7 @@ import (
 	importzones "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-zones"
 	joinparkingpromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/join-parking-promotion"
 	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
+	optimizezonerates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/optimize-zone-rates"
 	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
 	pilotsamplesize "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
@@ -60,6 +61,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		importzones.Mount,
 		joinparkingpromotion.Mount,
 		listfacilities.Mount,
+		optimizezonerates.Mount,
 		orderassignmentrules.Mount,
 		pilothistory.Mount,
 		pilotsamplesize.Mount,
@@ -82,6 +84,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 			service.OutboxRoutes["price-pilot.changed"] = nil
 			service.OutboxRoutes["tariff-rollback"] = nil
 			service.OutboxRoutes["tariff.approved"] = []string{"tariff-changes"}
+			service.OutboxRoutes["zone-rates.optimized"] = []string{"tariff-changes"}
 			service.OutboxAttempts["audit"] = 8
 			service.OutboxWorkers["audit"] = 2
 			service.OutboxAttempts["loyalty-rules"] = 8

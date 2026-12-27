@@ -117,7 +117,7 @@ func TestFlowCallbackDeclaration(test *testing.T) {
 		{"missing partner", `"partner":"optimizer",`, "", "callbackAuth.partner is required"},
 		{"auth on poll", `"mode":"callback"`, `"mode":"poll"`, "callbackAuth requires callback completion"},
 		{"route on poll", `"mode":"callback"`, `"mode":"poll"`, "routes.callback requires callback completion"},
-		{"callback file", auth, auth + `"callbackFile":{},`, `unknown field "callbackFile"`},
+		{"unknown callback file field", auth, auth + `"callbackFile":{"unexpected":true},`, `unknown field "unexpected"`},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			root := test.TempDir()
@@ -149,6 +149,56 @@ func TestFlowCallbackDeclaration(test *testing.T) {
 	}
 	feature(test, root, name, spec, strings.Replace(stub, "func Complete(", "func complete(", 1))
 	expect(test, run(test, root), "Complete is missing")
+}
+
+func TestFlowCallbackFileDeclaration(test *testing.T) {
+	const file = `"callbackFile":{"bucket":"results","maxBytes":1024,"types":["text/csv"]},`
+	const auth = `"callbackAuth":{"kind":"hmac","partner":"optimizer","maxSkew":"5m"},`
+	const route = `"callback":"POST /cities/{city}/sample-size/{runId}/complete",`
+	const name = "sample-size"
+	spec := strings.NewReplacer(`"routes":{`, file+auth+`"routes":{`+route, `"poll"`, `"callback"`).Replace(flowDeclaration)
+	root := test.TempDir()
+	copyFixture(test, "../../buckets.json", filepath.Join(root, "buckets.json"))
+	for _, fixture := range []struct{ name, from, to, want string }{
+		{"poll", `"mode":"callback"`, `"mode":"poll"`, "callbackFile requires callback completion"},
+		{"event", `"mode":"callback"`, `"mode":"event"`, "callbackFile requires callback completion"},
+		{"zero limit", "1024", "0", "callbackFile.maxBytes must be positive"},
+		{"negative limit", "1024", "-1", "callbackFile.maxBytes must be positive"},
+		{"empty types", `["text/csv"]`, `[]`, "callbackFile.types must list at least one media type"},
+		{"invalid type", "text/csv", "csv", `callbackFile.types contains invalid media type "csv"`},
+		{"wildcard type", "text/csv", "text/*", `callbackFile.types contains invalid media type "text/*"`},
+		{"empty bucket", `"results"`, `""`, "callbackFile.bucket is required"},
+		{"unknown bucket", "results", "unknown", `callbackFile.bucket "unknown" is not declared in buckets.json`},
+		{"null declaration", file, `"callbackFile":null,`, "callbackFile must be an object"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			feature(test, root, name, strings.Replace(spec, fixture.from, fixture.to, 1), "")
+			expect(test, run(test, root), fixture.want)
+		})
+	}
+	test.Run("http", func(test *testing.T) {
+		other := test.TempDir()
+		feature(test, other, "show-payment", `{"route":"GET /payments/{id}",`+file+`"permission":"read"}`, "")
+		expect(test, run(test, other), `field "callbackFile" does not apply to kind "http"`)
+	})
+	feature(test, root, name, spec, "")
+	if err := run(test, root); err != nil {
+		test.Fatalf("valid callbackFile declaration returned %v", err)
+	}
+	dir := filepath.Join(root, "features", name)
+	stub := string(readFixture(test, filepath.Join(dir, "contracts.go")))
+	if !strings.Contains(stub, "type Callback = factory.StoredFile") {
+		test.Fatalf("file callback stub = %s, want a StoredFile alias", stub)
+	}
+	wiring := string(readFixture(test, filepath.Join(dir, "zz_generated.go")))
+	if !strings.Contains(wiring, `&factory.FlowCallbackFile{Bucket: "results", MaxBytes: 1024, Types: []string{"text/csv"}}`) ||
+		!strings.Contains(strings.Join(strings.Fields(wiring), " "), "CompleteFile: Complete") {
+		test.Fatalf("file callback wiring = %s, want the bucket, limits and CompleteFile", wiring)
+	}
+	for _, other := range []string{"type Callback factory.StoredFile", "type Callback = factory.File"} {
+		feature(test, root, name, spec, strings.Replace(stub, "type Callback = factory.StoredFile", other, 1))
+		expect(test, run(test, root), "callbackFile requires type Callback = factory.StoredFile")
+	}
 }
 
 func TestFlowCallbackRouteCollision(test *testing.T) {

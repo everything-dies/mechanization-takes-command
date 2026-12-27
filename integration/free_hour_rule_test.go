@@ -51,10 +51,12 @@ func TestFreeHourRulePublication(test *testing.T) {
 	sent := freeHourRelayLog{loyaltySink: make(chan struct{}, 1), relaySinkName: make(chan struct{}, 1)}
 	discard := relaySink(func(context.Context, platform.Outbound, platform.Delivery) error { return nil })
 	deps := check.Dependencies(pool)
+	deps.Files, _ = callbackResults(test)
 	deps.Clock = fake.NewControlledClock()
 	deps.Deployment = platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 		"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
 		"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
+		"optimize-zone-rates.sweep": time.Hour,
 	}}
 	deps.Tenants = postgres.NewTenants(pool, deps.Deployment)
 	deps.Schedules = postgres.NewScheduleStore(pool)

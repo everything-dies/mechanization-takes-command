@@ -81,8 +81,56 @@ paths:
           description: Temporarily unavailable
         '504':
           description: Optimizer timeout
+  /zone-rates:
+    post:
+      operationId: OptimizeZoneRates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptimizeZoneRatesRequest'
+      responses:
+        '202':
+          description: Zone rate optimization accepted
+        '400':
+          description: Invalid input
+        '401':
+          description: Authentication required
+        '403':
+          description: Permission denied
+        '404':
+          description: Zone not found
+        '409':
+          description: Conflicting rate plan
+        '422':
+          description: Invalid request
+        '408':
+          description: Optimizer timeout
+        '429':
+          description: Rate limit exceeded
+        '500':
+          description: Optimizer failure
+        '502':
+          description: Upstream failure
+        '503':
+          description: Temporarily unavailable
+        '504':
+          description: Optimizer timeout
 components:
   schemas:
+    OptimizeZoneRatesRequest:
+      type: object
+      required: [key, runId, city, zoneId]
+      properties:
+        key:
+          type: string
+        runId:
+          type: string
+        city:
+          type: string
+        zoneId:
+          type: string
     EstimateRequest:
       type: object
       required: [facilityId, days]

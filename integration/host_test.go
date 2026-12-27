@@ -81,11 +81,11 @@ func TestHostBinaryLifecycle(test *testing.T) {
 		"SC_PUSH_JWKS_URL=" + issuer + "/jwks", "SC_PUSH_ISSUER=" + issuer, "SC_PUSH_AUDIENCE=parking-push", "SC_PUSH_ORIGINS=parking",
 		fmt.Sprintf(`SC_SERVICES={"parking-audit":%q,"loyalty-rules":%q,"optimizer":%q}`, issuer, issuer, issuer),
 		"SC_CLIENT_ID=parking", "SC_CLIENT_SECRET=local-secret", "SC_TOKEN_URL=" + issuer + "/token",
-		fmt.Sprintf(`SC_BUCKETS={"flags":{"url":%q,"scope":"region"}}`, flagsURL),
+		fmt.Sprintf(`SC_BUCKETS={"flags":{"url":%q,"scope":"region"},"results":{"url":"mem://","scope":"tenant"}}`, flagsURL),
 		"SC_PUBSUB_PROJECT=parking", "SC_DEAD_LETTER_TOPIC=parking-dead", "PUBSUB_EMULATOR_HOST=" + pubsub.Addr,
 		"SC_KAFKA_BROKERS=" + broker.Addr(), `SC_TOPICS={"tariffChanges":"tariff-changes"}`,
 		`SC_PARTNERS={}`, `SC_FEATURES={}`, `SC_CRON={}`,
-		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h"}`,
+		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h","optimize-zone-rates.sweep":"1h"}`,
 		"SC_JOB_TIMEOUT=20s", "SC_SHUTDOWN_TIMEOUT=10s",
 	}
 	first := startHost(test, ctx, binary, env, "parking-first")

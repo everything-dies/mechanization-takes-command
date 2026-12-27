@@ -20,6 +20,13 @@ func (UnimplementedHandler) EstimateRates(ctx context.Context, req *EstimateRequ
 	return r, ht.ErrNotImplemented
 }
 
+// OptimizeZoneRates implements OptimizeZoneRates operation.
+//
+// POST /zone-rates
+func (UnimplementedHandler) OptimizeZoneRates(ctx context.Context, req *OptimizeZoneRatesRequest) (r OptimizeZoneRatesRes, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
 // UpdateRates implements UpdateRates operation.
 //
 // PUT /rates

@@ -12,6 +12,10 @@ type Handler interface {
 	//
 	// POST /rates/estimate
 	EstimateRates(ctx context.Context, req *EstimateRequest) (EstimateRatesRes, error)
+	// OptimizeZoneRates implements OptimizeZoneRates operation.
+	//
+	// POST /zone-rates
+	OptimizeZoneRates(ctx context.Context, req *OptimizeZoneRatesRequest) (OptimizeZoneRatesRes, error)
 	// UpdateRates implements UpdateRates operation.
 	//
 	// PUT /rates

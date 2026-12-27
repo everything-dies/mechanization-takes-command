@@ -17,6 +17,7 @@ import (
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
@@ -380,14 +381,25 @@ func TestServiceLifecycle(test *testing.T) {
 		})
 		pool := storetest.New(test)
 		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
+		files, err := blobfiles.Open(test.Context(), map[string]blobfiles.Config{"results": {URL: "mem://", Scope: "tenant"}})
+		if err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(func() {
+			if closeError := files.Close(); closeError != nil {
+				test.Error(closeError)
+			}
+		})
 		instance, err := service.NewService(platform.Dependencies{
 			Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 				"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
+				"optimize-zone-rates.sweep": time.Hour,
 			}},
 			Clock: fake.NewControlledClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
 			Tenants:    postgres.NewTenants(pool, platform.Deployment{Region: "eu-central"}),
 			Schedules:  postgres.NewScheduleStore(pool),
 			Partners:   fake.Partners{},
+			Files:      files,
 			Operations: postgres.Operations{},
 			Flows:      postgres.Flows{},
 			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},

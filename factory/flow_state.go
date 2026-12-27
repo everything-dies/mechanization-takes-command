@@ -87,6 +87,15 @@ func (outcome flowOutcome) count(ctx context.Context, runtime *Runtime, feature 
 	}
 }
 
+func checkFlowVersion(run platform.FlowRun, buildVersion int) error {
+	if run.StateVersion > buildVersion {
+		return ErrNewerStateVersion
+	}
+	return nil
+}
+
+func flowExpired(run platform.FlowRun, now time.Time) bool { return !now.Before(run.ExpiresAt) }
+
 // transitionFlow applies the request of a caller to one run. After the run is locked, needed can answer that it needs no change.
 func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, feature, id string, buildVersion int,
 	reviewMaxAge time.Duration, trigger string, needed func(platform.FlowRun) (bool, error),
@@ -103,8 +112,8 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 		if err != nil {
 			return err
 		}
-		if run.StateVersion > buildVersion {
-			return ErrNewerStateVersion
+		if versionError := checkFlowVersion(run, buildVersion); versionError != nil {
+			return versionError
 		}
 		if needed != nil {
 			if change, neededError := needed(run); neededError != nil || !change {
@@ -135,11 +144,11 @@ func transitionFlow[S any](ctx context.Context, runtime *Runtime, tenant, featur
 func fireFlow[S any](ctx context.Context, runtime *Runtime, tx *traced, run platform.FlowRun, buildVersion int,
 	reviewMaxAge time.Duration, trigger string, mutate func(*traced, *platform.FlowRun, S) error) (flowOutcome, error) {
 	var outcome flowOutcome
-	if run.StateVersion > buildVersion {
-		return outcome, ErrNewerStateVersion
+	if err := checkFlowVersion(run, buildVersion); err != nil {
+		return outcome, err
 	}
 	flows, now, event := runtime.Deps.Flows, trackedNow(runtime), trigger
-	if !now.Before(run.ExpiresAt) {
+	if flowExpired(run, now) {
 		switch trigger {
 		case flowDispatch, flowDispatchFailed:
 			if run.State == flowPending {

@@ -94,6 +94,82 @@ func encodeEstimateRatesResponse(response EstimateRatesRes, w http.ResponseWrite
 	}
 }
 
+func encodeOptimizeZoneRatesResponse(response OptimizeZoneRatesRes, w http.ResponseWriter, span trace.Span) error {
+	switch response := response.(type) {
+	case *OptimizeZoneRatesAccepted:
+		w.WriteHeader(202)
+
+		return nil
+
+	case *OptimizeZoneRatesBadRequest:
+		w.WriteHeader(400)
+
+		return nil
+
+	case *OptimizeZoneRatesUnauthorized:
+		w.WriteHeader(401)
+
+		return nil
+
+	case *OptimizeZoneRatesForbidden:
+		w.WriteHeader(403)
+
+		return nil
+
+	case *OptimizeZoneRatesNotFound:
+		w.WriteHeader(404)
+
+		return nil
+
+	case *OptimizeZoneRatesRequestTimeout:
+		w.WriteHeader(408)
+
+		return nil
+
+	case *OptimizeZoneRatesConflict:
+		w.WriteHeader(409)
+
+		return nil
+
+	case *OptimizeZoneRatesUnprocessableEntity:
+		w.WriteHeader(422)
+
+		return nil
+
+	case *OptimizeZoneRatesTooManyRequests:
+		w.WriteHeader(429)
+
+		return nil
+
+	case *OptimizeZoneRatesInternalServerError:
+		w.WriteHeader(500)
+		span.SetStatus(codes.Error, http.StatusText(500))
+
+		return nil
+
+	case *OptimizeZoneRatesBadGateway:
+		w.WriteHeader(502)
+		span.SetStatus(codes.Error, http.StatusText(502))
+
+		return nil
+
+	case *OptimizeZoneRatesServiceUnavailable:
+		w.WriteHeader(503)
+		span.SetStatus(codes.Error, http.StatusText(503))
+
+		return nil
+
+	case *OptimizeZoneRatesGatewayTimeout:
+		w.WriteHeader(504)
+		span.SetStatus(codes.Error, http.StatusText(504))
+
+		return nil
+
+	default:
+		return errors.Errorf("unexpected response type: %T", response)
+	}
+}
+
 func encodeUpdateRatesResponse(response UpdateRatesRes, w http.ResponseWriter, span trace.Span) error {
 	switch response := response.(type) {
 	case *UpdateRatesNoContent:

@@ -116,6 +116,119 @@ func (s *EstimateResponse) SetOccupancy(val float64) {
 
 func (*EstimateResponse) estimateRatesRes() {}
 
+// OptimizeZoneRatesAccepted is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesAccepted struct{}
+
+func (*OptimizeZoneRatesAccepted) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesBadGateway is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesBadGateway struct{}
+
+func (*OptimizeZoneRatesBadGateway) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesBadRequest is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesBadRequest struct{}
+
+func (*OptimizeZoneRatesBadRequest) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesConflict is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesConflict struct{}
+
+func (*OptimizeZoneRatesConflict) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesForbidden is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesForbidden struct{}
+
+func (*OptimizeZoneRatesForbidden) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesGatewayTimeout is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesGatewayTimeout struct{}
+
+func (*OptimizeZoneRatesGatewayTimeout) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesInternalServerError is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesInternalServerError struct{}
+
+func (*OptimizeZoneRatesInternalServerError) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesNotFound is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesNotFound struct{}
+
+func (*OptimizeZoneRatesNotFound) optimizeZoneRatesRes() {}
+
+// Ref: #/components/schemas/OptimizeZoneRatesRequest
+type OptimizeZoneRatesRequest struct {
+	Key    string `json:"key"`
+	RunId  string `json:"runId"`
+	City   string `json:"city"`
+	ZoneId string `json:"zoneId"`
+}
+
+// GetKey returns the value of Key.
+func (s *OptimizeZoneRatesRequest) GetKey() string {
+	return s.Key
+}
+
+// GetRunId returns the value of RunId.
+func (s *OptimizeZoneRatesRequest) GetRunId() string {
+	return s.RunId
+}
+
+// GetCity returns the value of City.
+func (s *OptimizeZoneRatesRequest) GetCity() string {
+	return s.City
+}
+
+// GetZoneId returns the value of ZoneId.
+func (s *OptimizeZoneRatesRequest) GetZoneId() string {
+	return s.ZoneId
+}
+
+// SetKey sets the value of Key.
+func (s *OptimizeZoneRatesRequest) SetKey(val string) {
+	s.Key = val
+}
+
+// SetRunId sets the value of RunId.
+func (s *OptimizeZoneRatesRequest) SetRunId(val string) {
+	s.RunId = val
+}
+
+// SetCity sets the value of City.
+func (s *OptimizeZoneRatesRequest) SetCity(val string) {
+	s.City = val
+}
+
+// SetZoneId sets the value of ZoneId.
+func (s *OptimizeZoneRatesRequest) SetZoneId(val string) {
+	s.ZoneId = val
+}
+
+// OptimizeZoneRatesRequestTimeout is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesRequestTimeout struct{}
+
+func (*OptimizeZoneRatesRequestTimeout) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesServiceUnavailable is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesServiceUnavailable struct{}
+
+func (*OptimizeZoneRatesServiceUnavailable) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesTooManyRequests is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesTooManyRequests struct{}
+
+func (*OptimizeZoneRatesTooManyRequests) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesUnauthorized is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesUnauthorized struct{}
+
+func (*OptimizeZoneRatesUnauthorized) optimizeZoneRatesRes() {}
+
+// OptimizeZoneRatesUnprocessableEntity is response for OptimizeZoneRates operation.
+type OptimizeZoneRatesUnprocessableEntity struct{}
+
+func (*OptimizeZoneRatesUnprocessableEntity) optimizeZoneRatesRes() {}
+
 // UpdateRatesBadGateway is response for UpdateRates operation.
 type UpdateRatesBadGateway struct{}
 

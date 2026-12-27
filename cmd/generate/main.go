@@ -130,6 +130,7 @@ type Feature struct {
 	Routes           FlowRoutes          `json:"routes"`
 	Completion       FlowCompletion      `json:"completion"`
 	CallbackAuth     *FlowCallbackAuth   `json:"callbackAuth"`
+	CallbackFile     *FlowCallbackFile   `json:"callbackFile"`
 	MaxAge           string              `json:"maxAge"`
 	Dispatch         FlowDispatch        `json:"dispatch"`
 	Retain           string              `json:"retain"`
@@ -275,6 +276,19 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		problems = append(problems, "publish must be an object")
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	if file := feature.CallbackFile; feature.Kind == "flow" && feature.Completion.Mode == "callback" && file != nil && strings.TrimSpace(file.Bucket) != "" {
+		catalogPath := filepath.Join(root, "buckets.json")
+		var buckets map[string]json.RawMessage
+		catalog, err := os.ReadFile(filepath.Clean(catalogPath))
+		if err == nil {
+			err = json.Unmarshal(catalog, &buckets)
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("callbackFile.bucket requires a valid buckets.json: %v", err))
+		} else if _, found := buckets[file.Bucket]; !found {
+			problems = append(problems, fmt.Sprintf("callbackFile.bucket %q is not declared in buckets.json", file.Bucket))
+		}
+	}
 	for dependency := range feature.Calls {
 		if !slices.Contains(serviceNames(root), dependency) {
 			problems = append(problems, fmt.Sprintf("calls names %q, which is not a dependency", dependency))
@@ -1189,6 +1203,10 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 	if problem := feature.checkSweepItem(found.types["Item"]); problem != "" {
 		problems = append(problems, problem)
 	}
+	if callback := found.types["Callback"]; feature.CallbackFile != nil && callback != nil &&
+		(!callback.Assign.IsValid() || callback.TypeParams != nil || types.ExprString(callback.Type) != "factory.StoredFile") {
+		problems = append(problems, "callbackFile requires type Callback = factory.StoredFile")
+	}
 	if file := feature.File; file != nil {
 		file.field = eventStringField(found.types["Event"], file.Name)
 		if file.field == "" {
@@ -1424,8 +1442,14 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		completion := "Poll: Poll,\n"
 		if auth := feature.CallbackAuth; auth != nil {
-			completion = fmt.Sprintf("CallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\nComplete: factory.DecodeFlowCallback(Complete),\n",
+			completion = fmt.Sprintf("CallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\n",
 				feature.Routes.Callback, auth.Partner, duration(auth.MaxSkew))
+			if file := feature.CallbackFile; file != nil {
+				completion += fmt.Sprintf("CallbackFile: &factory.FlowCallbackFile{Bucket: %q, MaxBytes: %d, Types: %s},\nCompleteFile: Complete,\n",
+					file.Bucket, file.MaxBytes, stringList(file.Types, "string"))
+			} else {
+				completion += "Complete: factory.DecodeFlowCallback(Complete),\n"
+			}
 		}
 		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\n%s%s})\n",
 			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,
@@ -1573,6 +1597,10 @@ func stub(pkg string, feature *Feature, kinds []kind, contracts []contract) stri
 		if each.name == "Item" {
 			_, model := tableNames(feature.Source.name())
 			code = fmt.Appendf(code, "// %s\ntype Item = tables.%s\n\n", each.doc, model)
+			continue
+		}
+		if each.name == "Callback" && feature.CallbackFile != nil {
+			code = fmt.Appendf(code, "// %s\ntype Callback = factory.StoredFile\n\n", each.doc)
 			continue
 		}
 		code = fmt.Appendf(code, "// %s\ntype %s struct{}\n\n", each.doc, each.name)

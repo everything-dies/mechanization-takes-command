@@ -11,10 +11,13 @@ import (
 )
 
 var (
-	rn2AllowedHeaders = map[string]string{
+	rn4AllowedHeaders = map[string]string{
 		"PUT": "Content-Type",
 	}
 	rn1AllowedHeaders = map[string]string{
+		"POST": "Content-Type",
+	}
+	rn3AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
 )
@@ -57,33 +60,72 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		switch elem[0] {
-		case '/': // Prefix: "/rates"
+		case '/': // Prefix: "/"
 
-			if l := len("/rates"); len(elem) >= l && elem[0:l] == "/rates" {
+			if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 				elem = elem[l:]
 			} else {
 				break
 			}
 
 			if len(elem) == 0 {
-				switch r.Method {
-				case "PUT":
-					s.handleUpdateRatesRequest([0]string{}, elemIsEscaped, w, r)
-				default:
-					s.notAllowed(w, r, notAllowedParams{
-						allowedMethods: "PUT",
-						allowedHeaders: rn2AllowedHeaders,
-						acceptPost:     "",
-						acceptPatch:    "",
-					})
-				}
-
-				return
+				break
 			}
 			switch elem[0] {
-			case '/': // Prefix: "/estimate"
+			case 'r': // Prefix: "rates"
 
-				if l := len("/estimate"); len(elem) >= l && elem[0:l] == "/estimate" {
+				if l := len("rates"); len(elem) >= l && elem[0:l] == "rates" {
+					elem = elem[l:]
+				} else {
+					break
+				}
+
+				if len(elem) == 0 {
+					switch r.Method {
+					case "PUT":
+						s.handleUpdateRatesRequest([0]string{}, elemIsEscaped, w, r)
+					default:
+						s.notAllowed(w, r, notAllowedParams{
+							allowedMethods: "PUT",
+							allowedHeaders: rn4AllowedHeaders,
+							acceptPost:     "",
+							acceptPatch:    "",
+						})
+					}
+
+					return
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/estimate"
+
+					if l := len("/estimate"); len(elem) >= l && elem[0:l] == "/estimate" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch r.Method {
+						case "POST":
+							s.handleEstimateRatesRequest([0]string{}, elemIsEscaped, w, r)
+						default:
+							s.notAllowed(w, r, notAllowedParams{
+								allowedMethods: "POST",
+								allowedHeaders: rn1AllowedHeaders,
+								acceptPost:     "application/json",
+								acceptPatch:    "",
+							})
+						}
+
+						return
+					}
+
+				}
+
+			case 'z': // Prefix: "zone-rates"
+
+				if l := len("zone-rates"); len(elem) >= l && elem[0:l] == "zone-rates" {
 					elem = elem[l:]
 				} else {
 					break
@@ -93,11 +135,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					// Leaf node.
 					switch r.Method {
 					case "POST":
-						s.handleEstimateRatesRequest([0]string{}, elemIsEscaped, w, r)
+						s.handleOptimizeZoneRatesRequest([0]string{}, elemIsEscaped, w, r)
 					default:
 						s.notAllowed(w, r, notAllowedParams{
 							allowedMethods: "POST",
-							allowedHeaders: rn1AllowedHeaders,
+							allowedHeaders: rn3AllowedHeaders,
 							acceptPost:     "application/json",
 							acceptPatch:    "",
 						})
@@ -194,33 +236,72 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 			break
 		}
 		switch elem[0] {
-		case '/': // Prefix: "/rates"
+		case '/': // Prefix: "/"
 
-			if l := len("/rates"); len(elem) >= l && elem[0:l] == "/rates" {
+			if l := len("/"); len(elem) >= l && elem[0:l] == "/" {
 				elem = elem[l:]
 			} else {
 				break
 			}
 
 			if len(elem) == 0 {
-				switch method {
-				case "PUT":
-					r.name = UpdateRatesOperation
-					r.summary = ""
-					r.operationID = "UpdateRates"
-					r.operationGroup = ""
-					r.pathPattern = "/rates"
-					r.args = args
-					r.count = 0
-					return r, true
-				default:
-					return
-				}
+				break
 			}
 			switch elem[0] {
-			case '/': // Prefix: "/estimate"
+			case 'r': // Prefix: "rates"
 
-				if l := len("/estimate"); len(elem) >= l && elem[0:l] == "/estimate" {
+				if l := len("rates"); len(elem) >= l && elem[0:l] == "rates" {
+					elem = elem[l:]
+				} else {
+					break
+				}
+
+				if len(elem) == 0 {
+					switch method {
+					case "PUT":
+						r.name = UpdateRatesOperation
+						r.summary = ""
+						r.operationID = "UpdateRates"
+						r.operationGroup = ""
+						r.pathPattern = "/rates"
+						r.args = args
+						r.count = 0
+						return r, true
+					default:
+						return
+					}
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/estimate"
+
+					if l := len("/estimate"); len(elem) >= l && elem[0:l] == "/estimate" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch method {
+						case "POST":
+							r.name = EstimateRatesOperation
+							r.summary = ""
+							r.operationID = "EstimateRates"
+							r.operationGroup = ""
+							r.pathPattern = "/rates/estimate"
+							r.args = args
+							r.count = 0
+							return r, true
+						default:
+							return
+						}
+					}
+
+				}
+
+			case 'z': // Prefix: "zone-rates"
+
+				if l := len("zone-rates"); len(elem) >= l && elem[0:l] == "zone-rates" {
 					elem = elem[l:]
 				} else {
 					break
@@ -230,11 +311,11 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 					// Leaf node.
 					switch method {
 					case "POST":
-						r.name = EstimateRatesOperation
+						r.name = OptimizeZoneRatesOperation
 						r.summary = ""
-						r.operationID = "EstimateRates"
+						r.operationID = "OptimizeZoneRates"
 						r.operationGroup = ""
-						r.pathPattern = "/rates/estimate"
+						r.pathPattern = "/zone-rates"
 						r.args = args
 						r.count = 0
 						return r, true

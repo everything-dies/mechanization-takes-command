@@ -7,6 +7,10 @@ type EstimateRatesRes interface {
 	estimateRatesRes()
 }
 
+type OptimizeZoneRatesRes interface {
+	optimizeZoneRatesRes()
+}
+
 type UpdateRatesRes interface {
 	updateRatesRes()
 }

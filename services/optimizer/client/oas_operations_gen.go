@@ -6,6 +6,7 @@ package optimizer
 type OperationName = string
 
 const (
-	EstimateRatesOperation OperationName = "EstimateRates"
-	UpdateRatesOperation   OperationName = "UpdateRates"
+	EstimateRatesOperation     OperationName = "EstimateRates"
+	OptimizeZoneRatesOperation OperationName = "OptimizeZoneRates"
+	UpdateRatesOperation       OperationName = "UpdateRates"
 )

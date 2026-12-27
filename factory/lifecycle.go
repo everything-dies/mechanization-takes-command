@@ -44,15 +44,16 @@ type Service struct {
 	// Stop closes background admission and waits for accepted work within the context.
 	Stop func(context.Context) error
 
-	mux         *http.ServeMux
-	workers     []serviceWorkers
-	features    []featureMount
-	hasFlags    bool
-	partnerAuth bool
-	pushIngress bool
-	consumer    bool
-	schedules   []ScheduleTask
-	flows       map[string]time.Duration
+	mux           *http.ServeMux
+	workers       []serviceWorkers
+	features      []featureMount
+	hasFlags      bool
+	partnerAuth   bool
+	pushIngress   bool
+	consumer      bool
+	callbackFiles bool
+	schedules     []ScheduleTask
+	flows         map[string]time.Duration
 }
 
 type serviceWorkers interface {
@@ -147,6 +148,9 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		active, skippedTopics, err := activateFeatures(startContext, deps, service.features)
 		if err != nil {
 			return err
+		}
+		if active.callbackFiles && deps.Files == nil {
+			return errors.New("flow callback files require Dependencies.Files")
 		}
 		if active.partnerAuth {
 			if deps.Partners == nil {

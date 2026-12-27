@@ -177,7 +177,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Row` | HTTP `list` | an alias for the model selected by `list.row` |
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
 | `State` | saga, flow | what the work knows and remembers |
-| `Callback` | callback flow | the decoded signed JSON body |
+| `Callback` | callback flow | the decoded signed JSON body or an alias of `factory.StoredFile` for a file callback |
 | `Result` | flow | the public result of the outside work |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
@@ -1132,11 +1132,15 @@ value gets 422 and a missing key gets 400.
 | `routes.apply` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `routes.discard` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `completion` | Required completion settings. |
-| `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends signed JSON. |
+| `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends a signed body. |
 | `callbackAuth` | Required in callback mode only. Configures the partner signature check. |
 | `callbackAuth.kind` | Must be `hmac`. |
 | `callbackAuth.partner` | The nonempty ID of the partner allowed to complete the run. |
 | `callbackAuth.maxSkew` | Required positive duration for the signature time window. |
+| `callbackFile` | Optional in callback mode. The signed request body is a raw file and `Callback` must be an alias of `factory.StoredFile`. |
+| `callbackFile.bucket` | Required bucket declared in `buckets.json`. |
+| `callbackFile.maxBytes` | Required positive limit on the raw body in bytes. |
+| `callbackFile.types` | Required list of accepted media types from the request's `Content-Type`. |
 | `maxAge` | Positive duration that determines `expiresAt` at submission. |
 | `dispatch` | Required dispatch settings. Each value is explicit. |
 | `dispatch.attempts` | The maximum job attempts, at least 1. |
@@ -1183,9 +1187,14 @@ for used signatures and the cleanup job of that store.
 The partner must sign each attempt again. An invalid, stale or previously used signature gets 401.
 A valid signature must identify the configured partner with a write grant for the run's city.
 A mismatched partner, feature, region or city gets the same 404 as an unknown run.
-Send JSON up to 1 MiB. An oversized body gets 413 and invalid JSON gets 400.
+The default callback body is JSON up to 1 MiB. An oversized body gets 413 and invalid JSON gets 400.
+A file callback requires `Dependencies.Files`. Its body uses raw upload format and an unlisted media type gets 415.
+The runtime checks the run in a read-only city transaction, then conditionally creates `<runId>-<sha256>` outside
+the completion transaction. It can reuse an existing object when its checksum and size match. `factory.StoredFile`
+carries the bucket, object name, content type, size and SHA-256 checksum. `Complete` gets this reference when the
+runtime locks the run and commits the result, completion hash and any notification together.
 `Complete` runs in the city transaction with the saved state. Its `env.Services` contains only the clock.
-An error of `Complete` changes nothing, so the partner can send the callback again.
+An error of `Complete` rolls back the transaction. The partner can sign a retry to reuse any saved file.
 A callback can complete a pending run before dispatch finishes. A successful callback saves the result and moves the run to `completed`, or to `ready` with review.
 The same body bytes with a fresh signature return the current stored status for a completed or reviewed run.
 A different body, a failed run or a timed-out run gets 409. At expiry a pending or running run times out and releases its guard.
@@ -1209,6 +1218,7 @@ protection.
 
 | Runtime contract | Behavior |
 |---|---|
+| `StoredFile` | The bucket, object name, content type, size and SHA-256 checksum of an uploaded callback file. |
 | `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
 | `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
 | `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |

@@ -109,7 +109,7 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 	if err != nil {
 		return 0, nil, "", err
 	}
-	return status, body, statusLocation(endpoint.Tracked.Route, request, id), nil
+	return status, body, statusLocation(endpoint.Tracked.Route, request, "operation", id), nil
 }
 
 func acceptedOperationID(body json.RawMessage) (string, error) {
@@ -122,7 +122,7 @@ func acceptedOperationID(body json.RawMessage) (string, error) {
 	return answer.Operation, nil
 }
 
-func statusLocation(route string, request *http.Request, operation string) string {
+func statusLocation(route string, request *http.Request, idParam, id string) string {
 	_, path, _ := strings.Cut(route, " ")
 	segments := strings.Split(path, "/")
 	for index, segment := range segments {
@@ -130,8 +130,8 @@ func statusLocation(route string, request *http.Request, operation string) strin
 			continue
 		}
 		name := segment[1 : len(segment)-1]
-		value := operation
-		if name != "operation" {
+		value := id
+		if name != idParam {
 			value = request.PathValue(name)
 		}
 		segments[index] = url.PathEscape(value)

@@ -169,13 +169,14 @@ Declare the types that the build names, with these exact names. Their fields are
 
 | Type | For | What it is |
 |---|---|---|
-| `Input` | HTTP, saga | the request: the JSON body, and the path and query parameters |
+| `Input` | HTTP, saga, flow | the request: the JSON body, and the path and query parameters |
 | `Output` | HTTP (not `process`), saga | the answer, as JSON |
 | `File` | HTTP upload | the sanitized filename, media type and bounded upload bytes |
 | `Download` | HTTP file response | the filename, media type and bounded response bytes |
 | `Row` | HTTP `list` | an alias for the model selected by `list.row` |
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
-| `State` | saga | what the steps know and remember |
+| `State` | saga, flow | what the work knows and remembers |
+| `Result` | flow | the public result of the outside work |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
 | `Tick` | schedule | the invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff |
@@ -346,7 +347,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 
 | Field | Meaning |
 |---|---|
-| `kind` | `http` (the default), `saga`, `consumer`, `projection` or `schedule`. |
+| `kind` | `http` (the default), `saga`, `consumer`, `projection`, `schedule` or `flow`. |
 | `route` | the method and the path. `{name}` is a path parameter. |
 | `ingress.kind` | For consumers and projections, `queue` (default) or `push`. |
 | `ingress.route` | Required POST route for push ingress. The build reserves both POST and OPTIONS at that path. |
@@ -468,6 +469,7 @@ A saga uses its persisted state at `Finish`. A consumer or projection uses the d
 
 ```go
 func Audit(state State, output Output) factory.Change
+func Audit(state State, result Result) factory.Change
 func Audit(event Event) factory.Change
 func Audit(tick factory.Tick) factory.Change
 func Audit(item Item, tick factory.Tick) factory.Change
@@ -1112,6 +1114,50 @@ When the task needs something that no contract in this reference covers, do thes
 A human reads the request, adds the contract to the build and to this reference, and gives the task back to you.
 
 ### Flow storage
+
+Declare a flow with `"kind": "flow"`. The submission requires a city write grant and an
+`Idempotency-Key`. `Begin`, the pending run and its stored 202 answer share a transaction.
+The `Location` header names the run's status route. An equivalent submission by the same
+principal replays the original answer. A different principal gets 409, a different `Same`
+value gets 422 and a missing key gets 400.
+
+| Field | Meaning |
+|---|---|
+| `routes` | The submission and status routes. Both are required. |
+| `routes.submit` | A `POST`, `PUT`, `PATCH` or `DELETE` route. Path parameters can bind to `Input`. |
+| `routes.status` | A `GET` route with `{runId}` in the same city scope. Its other parameters must appear in `routes.submit`. |
+| `completion` | Required completion settings. |
+| `completion.mode` | `poll`: the runtime asks the outside service for the outcome. |
+| `maxAge` | Positive duration that determines `expiresAt` at submission. |
+| `dispatch` | Required dispatch settings. Each value is explicit. |
+| `dispatch.attempts` | The maximum job attempts, at least 1. |
+| `dispatch.timeout` | Positive attempt timeout shorter than `maxAge`. |
+| `dispatch.workers` | The worker count, at least 1. |
+| `retain` | Positive duration measured from the end of the run. |
+| `stateVersion` | The saved state version, at least 1. |
+
+Flows also accept `roles`, `allowance`, `calls`, `auth`, `tenant`, `permission`, `shared`,
+`environments`, `regionSwitch`, `flags`, `publish` and `audit`. The `permission` must be
+`write` and `tenant.from` may be `token`, `path` or `partner`.
+The status route accepts any caller with a read grant for that city and returns 404 for a missing
+run or a run in another city. It returns 503 for a newer saved state version. Its envelope includes
+`expiresAt` and any saved `result`. Only the public envelope is serialized.
+
+```go
+func Validate(input Input) error
+func Authorize(caller platform.Identity, input Input) error
+func Same(input Input) any
+func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
+func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error
+func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error)
+func Transient(err error) bool // optional
+```
+
+`Begin` returns the initial `State` to save. It runs in the submission's transaction, so
+`env.Services` holds the clock and no outside service. `Dispatch` sends one outside attempt per
+job using the supplied key. Declare the start operation without `repeatable` in the service
+catalogue. `Poll` observes pending, successful or failed outside work. Starting an active flow
+requires `Dependencies.Flows`.
 
 | Runtime contract | Behavior |
 |---|---|

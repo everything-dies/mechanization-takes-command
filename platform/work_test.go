@@ -39,3 +39,21 @@ func TestStatusEnvelope(test *testing.T) {
 		test.Errorf("status response = %d %q", response.Code, response.Header().Get("Content-Type"))
 	}
 }
+
+func TestStatusTimesAreUTC(test *testing.T) {
+	lisbon := time.Date(2026, 7, 15, 9, 30, 0, 0, time.FixedZone("Lisbon", 3600))
+	response := httptest.NewRecorder()
+	platform.WriteStatus(response, platform.Status{ID: "op-83c9", State: "completed", AcceptedAt: lisbon, StartedAt: &lisbon, FinishedAt: &lisbon, ExpiresAt: &lisbon})
+	var body map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		test.Fatal(err)
+	}
+	for _, key := range []string{"acceptedAt", "startedAt", "finishedAt", "expiresAt"} {
+		if body[key] != "2026-07-15T08:30:00Z" {
+			test.Errorf("%s = %q, want 2026-07-15T08:30:00Z", key, body[key])
+		}
+	}
+	if _, offset := lisbon.Zone(); offset != 3600 {
+		test.Errorf("the caller's time has the offset %d, want 3600", offset)
+	}
+}

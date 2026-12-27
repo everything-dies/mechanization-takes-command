@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // ---- Errors ----------------------------------------------------------------------------------------------------
@@ -79,6 +80,14 @@ func WriteJSON(writer http.ResponseWriter, status int, body any) {
 
 // WriteStatus writes the safe public status envelope for tracked work.
 func WriteStatus(writer http.ResponseWriter, status Status) {
+	// A stored time comes back in the time zone of the process. The answer must not depend on it.
+	status.AcceptedAt = status.AcceptedAt.UTC()
+	for _, moment := range []**time.Time{&status.StartedAt, &status.FinishedAt, &status.ExpiresAt} {
+		if *moment != nil {
+			utc := (*moment).UTC()
+			*moment = &utc
+		}
+	}
 	WriteJSON(writer, http.StatusOK, status)
 }
 

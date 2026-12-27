@@ -78,7 +78,7 @@ func main() {
 
 // Feature is one feature.json.
 type Feature struct {
-	Kind             string              `json:"kind"`  // http (the default), saga, consumer, projection, schedule
+	Kind             string              `json:"kind"`  // http (the default), saga, consumer, projection, schedule, flow
 	Route            string              `json:"route"` // "POST /tariff-approvals/{id}"
 	Roles            []string            `json:"roles"`
 	Status           int                 `json:"status"`
@@ -127,6 +127,12 @@ type Feature struct {
 	Age              string              `json:"age"`
 	Publish          map[string][]string `json:"publish"`
 	Audit            AuditDeclaration    `json:"audit"`
+	Routes           FlowRoutes          `json:"routes"`
+	Completion       FlowCompletion      `json:"completion"`
+	MaxAge           string              `json:"maxAge"`
+	Dispatch         FlowDispatch        `json:"dispatch"`
+	Retain           string              `json:"retain"`
+	StateVersion     int                 `json:"stateVersion"`
 
 	Files     map[string]FileGrant `json:"files"`
 	File      *FileImport          `json:"file"`
@@ -245,6 +251,11 @@ func read(path string, sharedTables []string) (*Feature, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	for _, field := range []string{"guard", "review"} {
+		if slices.Contains(fields, field) {
+			return nil, fmt.Errorf("%s: flow field %q is not supported yet", path, field)
+		}
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	feature := &Feature{}
@@ -343,14 +354,19 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	}
 	params := map[string]bool{}
 	switch feature.Kind {
-	case "http", "saga":
-		match := routePattern.FindStringSubmatch(feature.Route)
+	case "http", "saga", "flow":
+		match := routePattern.FindStringSubmatch(feature.submitRoute())
 		if match == nil {
-			add(`route must be a method and a path, like "POST /tariff-approvals/{id}"`)
+			if feature.Kind != "flow" {
+				add(`route must be a method and a path, like "POST /tariff-approvals/{id}"`)
+			}
 		} else {
 			for _, each := range paramPattern.FindAllStringSubmatch(match[2], -1) {
 				params[each[1]] = true
 			}
+		}
+		if feature.Kind == "flow" {
+			problems = append(problems, feature.flowProblems()...)
 		}
 	case "consumer", "projection":
 		if feature.Kind == "consumer" {
@@ -484,7 +500,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			}
 		}
 	default:
-		add("kind must be http, saga, consumer, projection or schedule, not %q", feature.Kind)
+		add("kind must be http, saga, consumer, projection, schedule or flow, not %q", feature.Kind)
 	}
 	for _, problem := range feature.tenantProblems(params) {
 		add("%s", problem)
@@ -676,7 +692,7 @@ func (feature *Feature) writes() bool {
 		return !feature.readOnly()
 	case "schedule":
 		return feature.Task != "export"
-	case "consumer", "projection", "saga":
+	case "consumer", "projection", "saga", "flow":
 		return true
 	default:
 		return false
@@ -720,7 +736,7 @@ func (feature *Feature) tenantProblems(params map[string]bool) []string {
 		if source.From != "envelope" && source.From != "payload" {
 			problems = append(problems, fmt.Sprintf("field %q does not apply to kind %q with tenant.from %q", "tenant", feature.Kind, source.From))
 		}
-	case "http", "saga":
+	case "http", "saga", "flow":
 		switch source.From {
 		case "token", "partner":
 			if source.From == "partner" && authKind != "hmac" {
@@ -730,7 +746,7 @@ func (feature *Feature) tenantProblems(params map[string]bool) []string {
 				problems = append(problems, fmt.Sprintf("tenant.from %s requires permission", source.From))
 			}
 		case "path":
-			if !params[source.Param] || !slices.Contains(strings.Split(feature.Route, "/"), "{"+source.Param+"}") {
+			if !params[source.Param] || !slices.Contains(strings.Split(feature.submitRoute(), "/"), "{"+source.Param+"}") {
 				problems = append(problems, fmt.Sprintf("tenant.param %q is not a parameter of the route", source.Param))
 			}
 			if feature.Permission == "" {
@@ -1070,8 +1086,10 @@ func checkRouteCollisions(features []*Feature) []string {
 
 func featureRouteProblems(routes map[string]string, feature *Feature) []string {
 	var problems []string
-	if owner := routeOwner(routes, feature.Route, feature.name); owner != "" {
-		problems = append(problems, fmt.Sprintf("%s already answers %s", owner, feature.Route))
+	for _, route := range []string{feature.submitRoute(), feature.Routes.Status} {
+		if owner := routeOwner(routes, route, feature.name); owner != "" {
+			problems = append(problems, fmt.Sprintf("%s already answers %s", owner, route))
+		}
 	}
 	if feature.Ingress.Kind == "push" {
 		for _, route := range []string{feature.Ingress.Route, "OPTIONS " + strings.TrimPrefix(feature.Ingress.Route, "POST ")} {
@@ -1160,7 +1178,7 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 	var bounds []bound
 	if input := found.types["Input"]; input != nil {
 		params := map[string]bool{}
-		for _, each := range paramPattern.FindAllStringSubmatch(feature.Route, -1) {
+		for _, each := range paramPattern.FindAllStringSubmatch(feature.submitRoute(), -1) {
 			params[each[1]] = true
 		}
 		var more []string
@@ -1279,7 +1297,7 @@ func bind(bounds []bound) string {
 }
 
 func common(feature *Feature) string {
-	text := fmt.Sprintf("Name: %q,\nRoute: %q,\nRoles: %s,\n", feature.name, feature.Route, stringList(feature.Roles, "string"))
+	text := fmt.Sprintf("Name: %q,\nRoute: %q,\nRoles: %s,\n", feature.name, feature.submitRoute(), stringList(feature.Roles, "string"))
 	if feature.Environments != nil {
 		text += "Environments: " + stringList(feature.Environments, "platform.Environment") + ",\n"
 	}
@@ -1343,6 +1361,11 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		settings += "Flags: " + stringList(feature.Flags, "string") + ",\n"
 	}
 	switch feature.Kind {
+	case "flow":
+		body = fmt.Sprintf("return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{\n%s%sStatusRoute: %q,\nMode: %q,\nMaxAge: %s,\nRetain: %s,\nStateVersion: %d,\nAttempts: %d,\nTimeout: %s,\nWorkers: %d,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nDispatch: Dispatch,\nPoll: Poll,\n%s})\n",
+			common(feature)+settings, policies(feature.Calls), feature.Routes.Status, feature.Completion.Mode,
+			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, feature.Dispatch.Attempts,
+			duration(feature.Dispatch.Timeout), feature.Dispatch.Workers, bind(bounds), optional("Transient"))
 	case "consumer":
 		handler := "Handle: Handle,\n"
 		if feature.File != nil {

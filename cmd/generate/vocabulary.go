@@ -190,6 +190,8 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 		}
 	case "saga":
 		params = []param{p("state", "State"), p("output", "Output")}
+	case "flow":
+		params = []param{p("state", "State"), p("result", "Result")}
 	case "consumer":
 		params = []param{p("event", "Event")}
 	case "projection":
@@ -212,6 +214,23 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 
 func (feature *Feature) workContracts() ([]kind, []contract) {
 	switch feature.Kind {
+	case "flow":
+		return []kind{{"Input", "Input is the flow submission."}, {"State", "State is the saved data of the flow."},
+			{"Result", "Result is the public result of the flow."}}, []contract{
+			{name: "Validate", params: []param{inputParam}, results: []string{"error"}, required: true,
+				doc: "Validate checks the submitted input.", stub: "return nil"},
+			{name: "Authorize", params: []param{callerParam, inputParam}, results: []string{"error"}, required: true,
+				doc: "Authorize may impose a narrower rule than the city's write grant.", stub: "return nil"},
+			{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
+				doc: "Same identifies equivalent submissions for the same idempotency key.", stub: "return input"},
+			{name: "Begin", params: []param{ctxParam, envParam, p("id", "string"), inputParam}, results: []string{"State", "error"}, required: true,
+				doc: "Begin creates the initial state inside the submission transaction.", stub: "return State{}, errors.New(\"not decided yet\")"},
+			{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
+				doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided},
+			{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
+				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"},
+			transient(),
+		}
 	case "schedule":
 		var task contract
 		switch feature.Task {
@@ -392,4 +411,5 @@ var fieldsByKind = map[string][]string{
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},
 	"schedule":   {"kind", "trigger", "cron", "interval", "scope", "task", "lock", "deadline", "calls", "flags", "shared", "regionSwitch", "source", "pageSize", "age", "publish", "audit"},
+	"flow":       {"kind", "routes", "completion", "maxAge", "dispatch", "retain", "stateVersion", "roles", "allowance", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "flags", "publish", "audit"},
 }

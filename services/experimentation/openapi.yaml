@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: City parking pilot experimentation
+  version: 1.0.0
+servers:
+  - url: http://localhost
+paths:
+  /sample-size-jobs:
+    post:
+      operationId: StartSampleSize
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SampleSizeRequest'
+      responses:
+        '202':
+          description: Sample size job accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SampleSizeJob'
+        '400':
+          description: Invalid pilot inputs
+        '503':
+          description: Temporarily unavailable
+  /sample-size-jobs/{jobId}:
+    get:
+      operationId: PollSampleSize
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Current job outcome
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SampleSizeOutcome'
+        '404':
+          description: Job not found
+        '503':
+          description: Temporarily unavailable
+components:
+  schemas:
+    SampleSizeRequest:
+      type: object
+      required: [key, city, pilotId, minimumEffect]
+      properties:
+        key:
+          type: string
+          description: Repeating this key returns the existing job
+        city:
+          type: string
+        pilotId:
+          type: string
+        minimumEffect:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+    SampleSizeJob:
+      type: object
+      required: [jobId]
+      properties:
+        jobId:
+          type: string
+          minLength: 1
+    SampleSizeOutcome:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [pending, done, failed]
+        sampleSize:
+          type: integer
+          format: int32
+          minimum: 1

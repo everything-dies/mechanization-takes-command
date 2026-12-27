@@ -381,6 +381,7 @@ func TestServiceLifecycle(test *testing.T) {
 			Clock:      fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
 			Partners:   fake.Partners{},
 			Operations: postgres.Operations{},
+			Flows:      postgres.Flows{},
 			Queue:      &fake.Queue{Topics: map[string]bool{"promotion.events": true, "pilot.promotion-history": true}},
 			Jobs: lifecycleJobs{
 				TrackedJobs:      jobs,

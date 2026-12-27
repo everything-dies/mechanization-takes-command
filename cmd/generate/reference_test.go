@@ -100,6 +100,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "steps", Request: &RequestSettings{Format: "multipart", MaxBytes: 1024}},
 	{Kind: "http", Work: "steps", Response: &ResponseSettings{Format: "file", MaxBytes: 1024}},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
+	{Kind: "flow", Completion: FlowCompletion{Mode: "poll"}, Audit: AuditDeclaration{Action: "pilot.sample-size"}},
 	{Kind: "consumer", Tenant: &TenantSource{From: "payload"}},
 	{Kind: "consumer"},
 	{Kind: "consumer", File: &FileImport{}},

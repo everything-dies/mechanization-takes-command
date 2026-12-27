@@ -24,6 +24,7 @@ import (
 	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
 	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
+	pilotsamplesize "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
 	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
 	receivezonesearchtime "github.com/fernandocamargo/contracts-experiment/service-contracts/features/receive-zone-search-time"
 	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
@@ -61,6 +62,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		listfacilities.Mount,
 		orderassignmentrules.Mount,
 		pilothistory.Mount,
+		pilotsamplesize.Mount,
 		promotionevents.Mount,
 		receivezonesearchtime.Mount,
 		refreshdrivergroups.Mount,

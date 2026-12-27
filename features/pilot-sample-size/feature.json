@@ -1,0 +1,15 @@
+{
+  "kind": "flow",
+  "routes": {
+    "submit": "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
+    "status": "GET /cities/{city}/pilot-sample-size-runs/{runId}"
+  },
+  "completion": {"mode": "poll"},
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "maxAge": "24h",
+  "dispatch": {"attempts": 3, "timeout": "30s", "workers": 2},
+  "retain": "720h",
+  "stateVersion": 1,
+  "audit": false
+}

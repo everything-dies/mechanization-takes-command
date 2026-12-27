@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
+	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
 	loyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/services/loyalty-rules/client"
 	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
@@ -29,6 +30,8 @@ type Services struct {
 	transient Transient
 	// DriverSchema is the generated handle for DriverSchema.
 	DriverSchema *DriverSchema
+	// Experimentation is the generated handle for Experimentation.
+	Experimentation *Experimentation
 	// LoyaltyRules is the generated handle for LoyaltyRules.
 	LoyaltyRules *LoyaltyRules
 	// Occupancy is the generated handle for Occupancy.
@@ -45,6 +48,9 @@ type Services struct {
 func (services Services) WithPolicies(policies map[string]Policy) Services {
 	if services.DriverSchema != nil {
 		services.DriverSchema = services.DriverSchema.WithDriverSchemaPolicy(policies["driver-schema"])
+	}
+	if services.Experimentation != nil {
+		services.Experimentation = services.Experimentation.WithExperimentationPolicy(policies["experimentation"])
 	}
 	if services.LoyaltyRules != nil {
 		services.LoyaltyRules = services.LoyaltyRules.WithLoyaltyRulesPolicy(policies["loyalty-rules"])
@@ -69,6 +75,8 @@ func (services Services) Has(name string) bool {
 	switch name {
 	case "driver-schema":
 		return services.DriverSchema != nil
+	case "experimentation":
+		return services.Experimentation != nil
 	case "loyalty-rules":
 		return services.LoyaltyRules != nil
 	case "occupancy":
@@ -109,6 +117,13 @@ func ConfiguredServices(deps platform.Dependencies) (Services, error) {
 			return Services{}, fmt.Errorf("configure driver-schema: %w", err)
 		}
 	}
+	if endpoint := deps.Deployment.Services["experimentation"]; endpoint != "" {
+		var err error
+		services.Experimentation, err = NewExperimentation(endpoint, deps.Credentials)
+		if err != nil {
+			return Services{}, fmt.Errorf("configure experimentation: %w", err)
+		}
+	}
 	if endpoint := deps.Deployment.Services["loyalty-rules"]; endpoint != "" {
 		var err error
 		services.LoyaltyRules, err = NewLoyaltyRules(endpoint, deps.Credentials)
@@ -140,6 +155,11 @@ func (services Services) WithTransient(transient Transient) Services {
 		copy := *services.DriverSchema
 		copy.transient = transient
 		services.DriverSchema = &copy
+	}
+	if services.Experimentation != nil {
+		copy := *services.Experimentation
+		copy.transient = transient
+		services.Experimentation = &copy
 	}
 	if services.LoyaltyRules != nil {
 		copy := *services.LoyaltyRules
@@ -257,6 +277,75 @@ func (handle *DriverSchema) PutGroup(ctx context.Context, argument1 *driverschem
 			return nil, MapServiceStatus(503)
 		case *driverschema.PutGroupTooManyRequests:
 			return nil, MapServiceStatus(429)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// Experimentation calls the Experimentation service with its client.
+type Experimentation struct {
+	client    *experimentation.Client
+	breakers  *breakerSet
+	breaker   *Breaker
+	policy    Policy
+	transient Transient
+}
+
+// NewExperimentation creates the typed handle for Experimentation.
+func NewExperimentation(serverURL string, credentials ...platform.Credentials) (*Experimentation, error) {
+	if len(credentials) == 0 || credentials[0] == nil {
+		return nil, errors.New("experimentation requires credentials")
+	}
+	serviceHTTPClient := newAuthenticatedHTTPClient(credentials[0], "experimentation")
+	client, err := experimentation.NewClient(serverURL, experimentation.WithClient(serviceHTTPClient))
+	if err != nil {
+		return nil, err
+	}
+	policy := Policy{Dependency: "experimentation", Attempts: 3, Base: time.Duration(10000000), Max: time.Duration(100000000), Timeout: time.Duration(1000000000), Failures: 5, Cooldown: time.Duration(30000000000)}
+	breakers := newBreakerSet()
+	return &Experimentation{client: client, breakers: breakers, breaker: breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown}), policy: policy}, nil
+}
+
+// WithExperimentationPolicy returns a handle that uses the feature's call policy.
+func (handle *Experimentation) WithExperimentationPolicy(policy Policy) *Experimentation {
+	copy := *handle
+	policy.Dependency = "experimentation"
+	copy.policy = mergePolicy(handle.policy, policy)
+	copy.breaker = handle.breakers.get(breakerSettings{copy.policy.Dependency, copy.policy.Failures, copy.policy.Cooldown})
+	return &copy
+}
+
+// PollSampleSize calls Experimentation.PollSampleSize with the client.
+func (handle *Experimentation) PollSampleSize(ctx context.Context, argument1 experimentation.PollSampleSizeParams) (experimentation.PollSampleSizeRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, true, func(executionContext context.Context) (experimentation.PollSampleSizeRes, error) {
+		var zeroResult experimentation.PollSampleSizeRes
+		result, err := handle.client.PollSampleSize(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *experimentation.PollSampleSizeNotFound:
+			return nil, MapServiceStatus(404)
+		case *experimentation.PollSampleSizeServiceUnavailable:
+			return nil, MapServiceStatus(503)
+		}
+		return result, nil
+	}, handle.transient)
+}
+
+// StartSampleSize calls Experimentation.StartSampleSize with the client.
+func (handle *Experimentation) StartSampleSize(ctx context.Context, argument1 *experimentation.SampleSizeRequest) (experimentation.StartSampleSizeRes, error) {
+	return RunService(ctx, handle.policy, handle.breaker, false, func(executionContext context.Context) (experimentation.StartSampleSizeRes, error) {
+		var zeroResult experimentation.StartSampleSizeRes
+		result, err := handle.client.StartSampleSize(executionContext, argument1)
+		if err != nil {
+			return zeroResult, err
+		}
+		switch result.(type) {
+		case *experimentation.StartSampleSizeBadRequest:
+			return nil, MapServiceStatus(400)
+		case *experimentation.StartSampleSizeServiceUnavailable:
+			return nil, MapServiceStatus(503)
 		}
 		return result, nil
 	}, handle.transient)

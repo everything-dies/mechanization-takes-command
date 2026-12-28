@@ -161,3 +161,59 @@ func TestFlowRouteCollisions(test *testing.T) {
 		test.Fatalf("collisions = %v, want conflicts for %s and %s", problems, otherRoutes.Routes.Submit, otherRoutes.Routes.Status)
 	}
 }
+
+func TestFlowCallbackWithoutDispatch(test *testing.T) {
+	const spec = `{
+		"kind":"flow","routes":{"submit":"POST /cities/{city}/reviews","callback":"POST /reviews/complete",
+			"apply":"POST /cities/{city}/reviews/{runId}/apply"},
+		"completion":{"mode":"callback"},"callbackAuth":{"kind":"hmac","partner":"optimizer","maxSkew":"5m"},
+		"review":{"maxAge":"1h"},"guard":{"row":"price-pilots","from":"contract","columns":["starts_at"]},
+		"maxAge":"24h","retain":"720h","stateVersion":1,
+		"tenant":{"from":"path","param":"city"},"permission":"write","audit":false
+	}`
+	root := test.TempDir()
+	for _, name := range []string{"zz_tables.go", "zz_catalog.json", "zz_guards.json"} {
+		copyFixture(test, filepath.Join(fixtureRoot, "store", "tables", name), filepath.Join(root, "store", "tables", name))
+	}
+	const name = "pilot-review"
+	feature(test, root, name, spec, "")
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	dir := filepath.Join(root, "features", name)
+	stub := string(readFixture(test, filepath.Join(dir, "contracts.go")))
+	const hook = "\nfunc OnTerminal(ctx context.Context, env factory.Env, run platform.FlowRunSummary, state State) error { return nil }\n"
+	feature(test, root, name, spec, stub+hook)
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	wiring := strings.Join(strings.Fields(string(readFixture(test, filepath.Join(dir, "zz_generated.go")))), " ")
+	for _, contract := range []string{"GuardKey", "CallbackRunID", "OnTerminal", "Apply"} {
+		if !strings.Contains(wiring, contract+": "+contract) {
+			test.Errorf("missing %s in %s", contract, wiring)
+		}
+	}
+	for _, contract := range []string{"Dispatch", "Poll", "Transient", "Discard"} {
+		if strings.Contains(wiring, contract+":") || strings.Contains(stub, "func "+contract+"(") {
+			test.Errorf("unexpected %s in wiring or stub", contract)
+		}
+		feature(test, root, name, spec, stub+"\nfunc "+contract+"() {}\n")
+		expect(test, run(test, root), "unknown contract "+contract)
+	}
+	for _, contract := range []string{"GuardKey", "CallbackRunID"} {
+		feature(test, root, name, spec, strings.Replace(stub, "func "+contract, "func unused", 1))
+		expect(test, run(test, root), contract+" is missing")
+	}
+	for _, contract := range []string{"GuardKey", "CallbackRunID", "OnTerminal"} {
+		feature(test, root, name, spec, strings.Replace(stub+hook, "func "+contract+"(", "func "+contract+"(extra int, ", 1))
+		expect(test, run(test, root), contract+" has the wrong signature")
+	}
+	for field, want := range map[string]string{
+		`"dispatch":{}`:   "dispatch.attempts must be at least 1",
+		`"dispatch":null`: "dispatch.timeout must be a positive duration",
+		`"calls":{}`:      "calls requires dispatch",
+	} {
+		feature(test, root, name, strings.Replace(spec, `"audit":false`, field+`,"audit":false`, 1), stub)
+		expect(test, run(test, root), want)
+	}
+}

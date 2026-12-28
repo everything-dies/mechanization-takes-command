@@ -16,6 +16,7 @@ import (
 type Flows struct{}
 
 var _ platform.Flows = Flows{}
+var _ platform.FlowHistory = Flows{}
 
 func flowTransaction(tx platform.Tx) (*transaction, error) {
 	backend, ok := relational.Open(tx, relational.Key()).(relationalTransaction)
@@ -197,22 +198,75 @@ func listFlows(ctx context.Context, tx platform.Tx, feature string, stateVersion
 	return runs, mapError(err)
 }
 
+func (Flows) List(ctx context.Context, tx platform.Tx, feature string, filter platform.FlowRunFilter) ([]platform.FlowRunSummary, error) {
+	backend, err := flowTransaction(tx)
+	if err != nil {
+		return nil, err
+	}
+	if filter.Limit < 0 || filter.Limit > backend.scan {
+		return nil, platform.ErrRejected
+	}
+	if filter.Limit == 0 {
+		filter.Limit = backend.scan
+	}
+	rows, err := backend.native.Query(ctx, `SELECT id, feature, state, COALESCE(failure_code, ''), accepted_at, started_at, finished_at, expires_at
+		FROM public.flow_runs WHERE tenant = $1 AND feature = $2 AND ($3 = '' OR state = $3) AND id > $4
+		ORDER BY id LIMIT $5`, backend.tenant, feature, filter.State, filter.AfterID, filter.Limit)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (platform.FlowRunSummary, error) {
+		var run platform.FlowRunSummary
+		var started, finished pgtype.Timestamptz
+		scanErr := row.Scan(&run.ID, &run.Feature, &run.State, &run.FailureCode, &run.AcceptedAt, &started, &finished, &run.ExpiresAt)
+		run.StartedAt, run.FinishedAt = started.Time, finished.Time
+		return run, scanErr
+	})
+	return runs, mapError(err)
+}
+
+const deleteEnded = `WITH ended AS (
+		DELETE FROM public.flow_runs WHERE tenant = $1 AND feature = $2
+			AND state IN ('completed', 'applied', 'discarded', 'failed', 'timed_out') `
+
+const deleteFlowReferences = ` RETURNING id, region, request_key
+	), unmapped AS (
+		DELETE FROM public.flow_run_tenants AS mapping USING ended
+		WHERE mapping.run_id = ended.id AND mapping.city = $1 AND mapping.feature = $2 AND mapping.region = ended.region
+	), forgotten AS (
+		DELETE FROM public.documents AS acceptance USING ended
+		WHERE acceptance.tenant = $1 AND acceptance.name = $3 AND acceptance.key = $2 || '/' || ended.request_key
+			AND (acceptance.doc->>'bodyJSON')::jsonb->>'id' = ended.id
+	)
+	SELECT 1 FROM ended LIMIT 1`
+
+func (Flows) Retire(ctx context.Context, tx platform.Tx, feature, id string) error {
+	backend, err := flowTransaction(tx)
+	if err != nil {
+		return err
+	}
+	tag, err := backend.native.Exec(ctx, deleteEnded+"AND id = $4"+deleteFlowReferences, backend.tenant, feature, documents.Idempotency, id)
+	if err != nil || tag.RowsAffected() != 0 {
+		return mapError(err)
+	}
+	var exists bool
+	err = backend.native.QueryRow(ctx, `SELECT EXISTS (SELECT FROM public.flow_runs WHERE tenant = $1 AND feature = $2 AND id = $3)`,
+		backend.tenant, feature, id).Scan(&exists)
+	if err != nil {
+		return mapError(err)
+	}
+	if exists {
+		return platform.ErrConflict
+	}
+	return platform.ErrNotFound
+}
+
 func (Flows) PruneEnded(ctx context.Context, tx platform.Tx, feature string, cutoff time.Time, stateVersion int) error {
 	backend, err := flowTransaction(tx)
 	if err != nil {
 		return err
 	}
-	_, err = backend.native.Exec(ctx, `WITH ended AS (
-		DELETE FROM public.flow_runs WHERE tenant = $1 AND feature = $2 AND finished_at <= $3
-			AND state_version <= $4
-			AND state IN ('completed', 'applied', 'discarded', 'failed', 'timed_out') RETURNING id, region, request_key
-	), unmapped AS (
-		DELETE FROM public.flow_run_tenants AS mapping USING ended
-		WHERE mapping.run_id = ended.id AND mapping.city = $1 AND mapping.feature = $2 AND mapping.region = ended.region
-	)
-	DELETE FROM public.documents AS acceptance USING ended
-	WHERE acceptance.tenant = $1 AND acceptance.name = $5 AND acceptance.key = $2 || '/' || ended.request_key
-		AND (acceptance.doc->>'bodyJSON')::jsonb->>'id' = ended.id`,
-		backend.tenant, feature, cutoff, stateVersion, documents.Idempotency)
+	_, err = backend.native.Exec(ctx, deleteEnded+"AND finished_at <= $4 AND state_version <= $5"+deleteFlowReferences,
+		backend.tenant, feature, documents.Idempotency, cutoff, stateVersion)
 	return mapError(err)
 }

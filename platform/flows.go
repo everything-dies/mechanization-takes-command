@@ -32,6 +32,39 @@ type FlowRun struct {
 	UpdatedAt      time.Time
 }
 
+// FlowRunSummary exposes lifecycle data without the stored state, result or caller details.
+type FlowRunSummary struct {
+	ID          string    `json:"id"`
+	Feature     string    `json:"feature"`
+	State       string    `json:"state"`
+	FailureCode string    `json:"failureCode,omitempty"`
+	AcceptedAt  time.Time `json:"acceptedAt"`
+	StartedAt   time.Time `json:"startedAt,omitzero"`
+	FinishedAt  time.Time `json:"finishedAt,omitzero"`
+	ExpiresAt   time.Time `json:"expiresAt"`
+}
+
+// Summary returns the public lifecycle fields of the run.
+func (run FlowRun) Summary() FlowRunSummary {
+	return FlowRunSummary{
+		ID: run.ID, Feature: run.Feature, State: run.State, FailureCode: run.FailureCode,
+		AcceptedAt: run.AcceptedAt, StartedAt: run.StartedAt, FinishedAt: run.FinishedAt, ExpiresAt: run.ExpiresAt,
+	}
+}
+
+// FlowRunFilter selects a page in ascending ID order, optionally restricted to one state.
+type FlowRunFilter struct {
+	State   string
+	AfterID string
+	Limit   int
+}
+
+// FlowHistory extends a flow store with tenant-scoped listing and terminal run removal.
+type FlowHistory interface {
+	List(ctx context.Context, tx Tx, feature string, filter FlowRunFilter) ([]FlowRunSummary, error)
+	Retire(ctx context.Context, tx Tx, feature, id string) error
+}
+
 // FlowGuard associates a protected row with the flow that holds it.
 type FlowGuard struct {
 	Tenant    string

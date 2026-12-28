@@ -168,7 +168,7 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		}
 		tasks := make([]ScheduleTask, 0, len(service.schedules))
 		for _, task := range service.schedules {
-			if task.flow == "" || active.flows[task.flow] > 0 {
+			if _, mounted := active.flows[task.flow]; task.flow == "" || mounted {
 				tasks = append(tasks, task)
 			}
 		}
@@ -176,17 +176,18 @@ func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
 		if err != nil {
 			return err
 		}
-		if len(active.flows) > 0 {
+		var maxAge time.Duration
+		for _, age := range active.flows {
+			maxAge = max(maxAge, age)
+		}
+		if maxAge > 0 {
 			jobs, ok := deps.Jobs.(interface{ RetainDiscarded(time.Duration) error })
 			if !ok {
 				return errors.New("active flows require a discarded job retention adapter")
 			}
 			// The sweep reads why a dispatch job ended, so River must keep the job longer than the run can wait.
 			const day = 24 * time.Hour
-			retention := 7 * day
-			for _, age := range active.flows {
-				retention = max(retention, age+day)
-			}
+			retention := max(7*day, maxAge+day)
 			if err = jobs.RetainDiscarded(retention); err != nil {
 				return fmt.Errorf("configure flow dispatch job retention: %w", err)
 			}

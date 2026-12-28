@@ -34,36 +34,46 @@ type FlowEndpoint[I, S, R any] struct {
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
-	Bind         func(*I, *http.Request) error
-	Validate     func(I) error
-	Authorize    func(platform.Identity, I) error
-	Same         func(I) any
-	Begin        func(context.Context, Env, string, I) (S, error)
-	Dispatch     func(context.Context, string, *S) error
-	Poll         func(context.Context, S) (PollOutcome[R], error)
-	Complete     func(*http.Request) ([]byte, func(context.Context, Env, S) (R, error), error)
-	CompleteFile func(context.Context, Env, S, StoredFile) (R, error)
-	Event        func(platform.Message) (string, func(context.Context, Env, S) (R, error), error)
-	Apply        func(context.Context, Env, S, R) error
-	Discard      func(context.Context, Env, S, R) error
-	Transient    Transient
-	Audit        func(S, R) Change
+	Bind          func(*I, *http.Request) error
+	Validate      func(I) error
+	Authorize     func(platform.Identity, I) error
+	Same          func(I) any
+	GuardKey      func(I) string
+	CallbackRunID func([]byte) (string, error)
+	OnTerminal    func(context.Context, Env, platform.FlowRunSummary, S) error
+	Begin         func(context.Context, Env, string, I) (S, error)
+	Dispatch      func(context.Context, string, *S) error
+	Poll          func(context.Context, S) (PollOutcome[R], error)
+	Complete      func(*http.Request) ([]byte, func(context.Context, Env, S) (R, error), error)
+	CompleteFile  func(context.Context, Env, S, StoredFile) (R, error)
+	Event         func(platform.Message) (string, func(context.Context, Env, S) (R, error), error)
+	Apply         func(context.Context, Env, S, R) error
+	Discard       func(context.Context, Env, S, R) error
+	Transient     Transient
+	Audit         func(S, R) Change
 }
 
 // ServeFlow declares a flow's routes.
 func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEndpoint[I, S, R]) error {
 	callback := endpoint.Mode == "callback"
 	event := endpoint.Mode == "event"
+	waitOnly := callback && endpoint.Dispatch == nil
 	switch {
 	case endpoint.Mode != "poll" && !callback && !event || endpoint.Permission != "write" || endpoint.Tenant.From == "none":
 		return fmt.Errorf("flow %q requires poll, callback or event completion and a city write grant", endpoint.Name)
-	case endpoint.MaxAge <= 0 || endpoint.Retain <= 0 || endpoint.StateVersion < 1 || endpoint.Attempts < 1:
+	case endpoint.MaxAge <= 0 || endpoint.Retain <= 0 || endpoint.StateVersion < 1 || !waitOnly && endpoint.Attempts < 1:
 		return fmt.Errorf("flow %q requires positive age, retention, version and attempts", endpoint.Name)
 	case endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Same == nil || endpoint.Begin == nil:
 		return fmt.Errorf("flow %q requires Validate, Authorize, Same and Begin", endpoint.Name)
 	case endpoint.AuditSettings.Action != "" && endpoint.Audit == nil:
 		return fmt.Errorf("flow %q requires Audit when an audit action is configured", endpoint.Name)
-	case !event && (endpoint.Dispatch == nil || endpoint.Workers < 1 || endpoint.Timeout <= 0 || endpoint.Timeout >= endpoint.MaxAge):
+	case endpoint.GuardRow == "" && (endpoint.GuardParam != "" || endpoint.GuardKey != nil):
+		return fmt.Errorf("flow %q requires GuardRow for a guard key", endpoint.Name)
+	case endpoint.GuardRow != "" && (endpoint.GuardParam != "") == (endpoint.GuardKey != nil):
+		return fmt.Errorf("flow %q requires a guard row with exactly one of GuardParam or GuardKey", endpoint.Name)
+	case waitOnly && (endpoint.Workers != 0 || endpoint.Timeout != 0 || endpoint.Attempts != 0 || len(endpoint.Policies) != 0 || endpoint.Transient != nil):
+		return fmt.Errorf("flow %q requires Dispatch for dispatch or outside service settings", endpoint.Name)
+	case !event && !waitOnly && (endpoint.Dispatch == nil || endpoint.Workers < 1 || endpoint.Timeout <= 0 || endpoint.Timeout >= endpoint.MaxAge):
 		return fmt.Errorf("flow %q requires Dispatch and positive dispatch settings with timeout shorter than maxAge", endpoint.Name)
 	case event && (strings.TrimSpace(endpoint.Topic) == "" || endpoint.Event == nil):
 		return fmt.Errorf("flow %q requires Topic and Event for event completion", endpoint.Name)
@@ -74,18 +84,22 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 		return fmt.Errorf("flow %q only accepts Topic and Event with event completion", endpoint.Name)
 	case callback && (endpoint.CallbackRoute == "" || strings.TrimSpace(endpoint.CallbackAuth.Partner) == "" || endpoint.CallbackAuth.MaxSkew <= 0):
 		return fmt.Errorf("flow %q requires a callback route, a partner and a positive signature skew", endpoint.Name)
+	case callback && strings.Contains(endpoint.CallbackRoute, "{runId}") == (endpoint.CallbackRunID != nil):
+		return fmt.Errorf("flow %q requires exactly one of {runId} or CallbackRunID", endpoint.Name)
 	case callback && endpoint.CallbackFile == nil && (endpoint.Complete == nil || endpoint.CompleteFile != nil):
 		return fmt.Errorf("flow %q requires Complete for a JSON callback", endpoint.Name)
 	case callback && endpoint.CallbackFile != nil && (endpoint.CompleteFile == nil || endpoint.Complete != nil ||
 		strings.TrimSpace(endpoint.CallbackFile.Bucket) == "" || endpoint.CallbackFile.MaxBytes <= 0 || len(endpoint.CallbackFile.Types) == 0):
 		return fmt.Errorf("flow %q requires a callback file bucket, positive size limit, media types and CompleteFile", endpoint.Name)
-	case !callback && (endpoint.CallbackRoute != "" || endpoint.CallbackAuth != (FlowCallbackAuth{}) ||
+	case !callback && (endpoint.CallbackRunID != nil || endpoint.CallbackRoute != "" || endpoint.CallbackAuth != (FlowCallbackAuth{}) ||
 		endpoint.Complete != nil || endpoint.CallbackFile != nil || endpoint.CompleteFile != nil):
 		return fmt.Errorf("flow %q only accepts callback settings in callback mode", endpoint.Name)
 	case endpoint.Mode == "poll" && endpoint.Poll == nil:
 		return fmt.Errorf("flow %q requires Poll for poll completion", endpoint.Name)
-	case endpoint.ReviewMaxAge < 0 || endpoint.ReviewMaxAge > 0 && (endpoint.ApplyRoute == "" || endpoint.DiscardRoute == "" || endpoint.Apply == nil):
-		return fmt.Errorf("flow %q requires a positive review age, apply and discard routes, and Apply", endpoint.Name)
+	case endpoint.ReviewMaxAge < 0 || endpoint.ReviewMaxAge > 0 && (endpoint.ApplyRoute == "" || endpoint.Apply == nil):
+		return fmt.Errorf("flow %q requires a positive review age, an apply route and Apply", endpoint.Name)
+	case endpoint.Discard != nil && endpoint.DiscardRoute == "":
+		return fmt.Errorf("flow %q requires a discard route for Discard", endpoint.Name)
 	case endpoint.ReviewMaxAge == 0 && (endpoint.ApplyRoute != "" || endpoint.DiscardRoute != "" || endpoint.Apply != nil || endpoint.Discard != nil):
 		return fmt.Errorf("flow %q requires review for apply and discard", endpoint.Name)
 	}
@@ -111,12 +125,11 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 			runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		}
 	}
-	routes := []string{endpoint.Route, endpoint.StatusRoute}
-	if callback {
-		routes = append(routes, endpoint.CallbackRoute)
-	}
-	if endpoint.ReviewMaxAge > 0 {
-		routes = append(routes, endpoint.ApplyRoute, endpoint.DiscardRoute)
+	routes := []string{endpoint.Route}
+	for _, route := range []string{endpoint.StatusRoute, endpoint.CallbackRoute, endpoint.ApplyRoute, endpoint.DiscardRoute} {
+		if route != "" {
+			routes = append(routes, route)
+		}
 	}
 	feature := featureMount{
 		name: endpoint.Name, environments: endpoint.Environments, regionSwitch: endpoint.RegionSwitch,
@@ -129,7 +142,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 				if runtime.Deps.Deliveries == nil {
 					return fmt.Errorf("flow %q requires Dependencies.Deliveries", endpoint.Name)
 				}
-			} else {
+			} else if !waitOnly {
 				jobs, ok := runtime.Deps.Jobs.(platform.TrackedJobs)
 				if !ok {
 					return fmt.Errorf("flow %q requires a tracked job adapter", endpoint.Name)
@@ -141,17 +154,23 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 					return err
 				}
 			}
-			active.flows[endpoint.Name] = endpoint.MaxAge
+			if waitOnly {
+				active.flows[endpoint.Name] = 0 // keep the sweep without requiring dispatch job retention
+			} else {
+				active.flows[endpoint.Name] = endpoint.MaxAge
+			}
 			active.callbackFiles = active.callbackFiles || endpoint.CallbackFile != nil
 			if err := active.route(endpoint.Route, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 				return endpoint.submit(runtime, limiter, writer, request, caller)
 			})); err != nil {
 				return err
 			}
-			if err := active.route(endpoint.StatusRoute, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
-				return endpoint.status(runtime, writer, request, caller)
-			})); err != nil {
-				return err
+			if endpoint.StatusRoute != "" {
+				if err := active.route(endpoint.StatusRoute, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
+					return endpoint.status(runtime, writer, request, caller)
+				})); err != nil {
+					return err
+				}
 			}
 			if callback {
 				if err := active.route(endpoint.CallbackRoute, observe(func(writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
@@ -170,6 +189,9 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 			}
 			if err := active.route(endpoint.ApplyRoute, decision(flowApply, endpoint.Apply)); err != nil {
 				return err
+			}
+			if endpoint.DiscardRoute == "" {
+				return nil
 			}
 			return active.route(endpoint.DiscardRoute, decision(flowDiscard, endpoint.Discard))
 		},
@@ -220,12 +242,18 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if err := endpoint.Authorize(*caller, input); err != nil {
 		return Fail(writer, err)
 	}
+	rowID := request.PathValue(endpoint.GuardParam)
+	if endpoint.GuardKey != nil {
+		rowID = endpoint.GuardKey(input)
+		if strings.TrimSpace(rowID) == "" {
+			return Fail(writer, platform.FieldError{Field: "guard", Message: "requires a row ID"})
+		}
+	}
 	work := func(tx platform.Tx) (int, any, error) {
 		flows := runtime.Deps.Flows
 		id := NewID()
 		if endpoint.GuardRow != "" {
 			// The guard comes before the row, as in Apply. The opposite order can cause a deadlock between the two.
-			rowID := request.PathValue(endpoint.GuardParam)
 			err := flows.InsertGuard(ctx, tx, platform.FlowGuard{Tenant: caller.Tenant, RowTable: endpoint.GuardRow, RowID: rowID, RunID: id})
 			if errors.Is(err, platform.ErrConflict) && !errors.Is(err, platform.ErrRetryTransaction) {
 				err = platform.ErrGuarded // an open run holds the row
@@ -254,7 +282,8 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 			State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}
-		if endpoint.Mode == "event" {
+		switch {
+		case endpoint.Mode == "event":
 			staged := tx.(*traced)
 			staged.publishMutex.Lock()
 			count := len(staged.deliveryIDs)
@@ -265,13 +294,15 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 			if count != 1 {
 				return 0, nil, Status{http.StatusInternalServerError, fmt.Sprintf("flow Begin staged %d deliveries, want exactly one", count)}
 			}
-		} else {
+		case endpoint.Dispatch != nil:
 			run.Job, err = runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
 				Kind: platform.TrackedJobKind, Queue: endpoint.Name, RecordID: id, Attempts: endpoint.Attempts, Timeout: endpoint.Timeout,
 			})
 			if err != nil {
 				return 0, nil, err
 			}
+		default:
+			run.State, run.StartedAt = flowRunning, now
 		}
 		if err := flows.Insert(ctx, tx, run); err != nil {
 			return 0, nil, err
@@ -290,7 +321,9 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if err := json.Unmarshal(body, &answer); err != nil || answer.ID == "" {
 		return Fail(writer, errors.Join(errors.New("stored flow acceptance is invalid"), err))
 	}
-	writer.Header().Set("Location", statusLocation(endpoint.StatusRoute, request, "runId", answer.ID))
+	if endpoint.StatusRoute != "" {
+		writer.Header().Set("Location", statusLocation(endpoint.StatusRoute, request, "runId", answer.ID))
+	}
 	Reply(writer, status, body)
 	return status
 }

@@ -1243,19 +1243,19 @@ A human reads the request, adds the contract to the build and to this reference,
 ### Flow storage
 
 Declare a flow with `"kind": "flow"`. The submission requires a city write grant and an
-`Idempotency-Key`. `Begin`, the pending run, the configured submission audit and its stored 202 answer share a transaction.
-The `Location` header names the run's status route. An equivalent submission by the same
+`Idempotency-Key`. `Begin`, the initial run, the configured submission audit and its stored 202 answer share a transaction.
+The `Location` header is present only when the flow declares a status route and points to that run. An equivalent submission by the same
 principal replays the original answer. A different principal gets 409, a different `Same`
 value gets 422 and a missing key gets 400.
 
 | Field | Meaning |
 |---|---|
-| `routes` | Submission and status routes, the callback route in callback mode, and both decision routes with review. |
+| `routes` | The submission route and the routes enabled for this flow. |
 | `routes.submit` | A `POST`, `PUT`, `PATCH` or `DELETE` route. Path parameters can bind to `Input`. |
-| `routes.status` | A `GET` route with `{runId}` in the same city scope. Its other parameters must appear in `routes.submit`. |
-| `routes.callback` | Required in callback mode only. A `POST` route with `{runId}` one time. It can also have the path parameter of the city, and that city must match the run. |
+| `routes.status` | Optional. A `GET` route with `{runId}` in the same city scope. Its other parameters must appear in `routes.submit`. |
+| `routes.callback` | Required in callback mode only. A `POST` route with one `{runId}` or a path without it when `CallbackRunID` is defined. It can also have the path parameter of the city, and that city must match the run. |
 | `routes.apply` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
-| `routes.discard` | Required with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
+| `routes.discard` | Optional with review. A `POST` route with `{runId}` and the city parameter when the city comes from the path. |
 | `completion` | Required completion settings. |
 | `completion.mode` | In `poll` the runtime asks the outside service for the outcome. In `callback` the partner sends a signed body. In `event` a topic carries the completion. |
 | `completion.topic` | Required in event mode only. A single consumer, projection or flow can consume the topic. |
@@ -1269,7 +1269,7 @@ value gets 422 and a missing key gets 400.
 | `callbackFile.maxBytes` | Required positive limit on the raw body in bytes. |
 | `callbackFile.types` | Required list of accepted media types from the request's `Content-Type`. |
 | `maxAge` | Positive duration that determines `expiresAt` at submission. |
-| `dispatch` | Required in poll and callback modes. Each value is explicit. |
+| `dispatch` | Required in poll mode and optional in callback mode. If present, supply all three settings. |
 | `dispatch.attempts` | The maximum job attempts, at least 1. |
 | `dispatch.timeout` | Positive attempt timeout shorter than `maxAge`. |
 | `dispatch.workers` | The worker count, at least 1. |
@@ -1277,14 +1277,15 @@ value gets 422 and a missing key gets 400.
 | `stateVersion` | The saved state version, at least 1. |
 | `guard` | Optional protection for one row while the run is open. |
 | `guard.row` | A city table in `store/tables`. Use hyphens in the declaration, as in `price-pilots`. |
-| `guard.param` | The path parameter in `routes.submit` containing the row ID. |
+| `guard.param` | The path parameter in `routes.submit` containing the row ID. Choose exactly one of `param` and `from`. |
+| `guard.from` | Set to `"contract"` to get the guarded ID from `GuardKey(input)`. |
 | `guard.columns` | A nonempty list of distinct columns registered for the table in `store/tables/zz_guards.json`. |
 | `review` | Optional settings for a caller to review a successful result before it is applied. |
 | `review.maxAge` | Required positive duration measured from the transition to `ready`. |
 
 Flows also accept `roles`, `allowance`, `calls`, `auth`, `tenant`, `permission`, `shared`,
 `environments`, `regionSwitch`, `flags`, `publish` and `audit`. The `permission` must be
-`write` and `tenant.from` may be `token`, `path` or `partner`. The `calls` setting applies only to poll and callback modes.
+`write` and `tenant.from` may be `token`, `path` or `partner`. The `calls` setting requires `dispatch`.
 The status route accepts any caller with a read grant for that city and returns 404 for a missing
 run or a run in another city. It returns 503 for a newer saved state version. Its envelope includes
 `expiresAt` and any saved `result`. Only the public envelope is serialized.
@@ -1294,26 +1295,38 @@ func Validate(input Input) error
 func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
-func Dispatch(ctx context.Context, services app.Services, key string, state *State) error // modes poll and callback
+func GuardKey(input Input) string // required for guard.from "contract"
+func OnTerminal(ctx context.Context, env factory.Env, run platform.FlowRunSummary, state State) error // optional
+func Dispatch(ctx context.Context, services app.Services, key string, state *State) error // required with dispatch
 func Poll(ctx context.Context, services app.Services, state State) (factory.PollOutcome[Result], error) // mode poll
+func CallbackRunID(body []byte) (string, error) // required for a callback route without {runId}
 func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error) // mode callback
 func Correlate(event Event) string // mode event
 func Complete(ctx context.Context, env factory.Env, state State, event Event) (Result, error) // mode event
 func Apply(ctx context.Context, env factory.Env, state State, result Result) error // required with review
-func Discard(ctx context.Context, env factory.Env, state State, result Result) error // optional with review
-func Transient(err error) bool // optional in poll and callback modes
+func Discard(ctx context.Context, env factory.Env, state State, result Result) error // optional with routes.discard
+func Transient(err error) bool // optional with dispatch
 ```
 
 `Begin` returns the initial `State` to save. It runs in the submission's transaction
-with access to `env.Clock`. In poll and callback modes, `Dispatch` sends one
+with access to `env.Clock`. With `dispatch`, the run starts in `pending` and `Dispatch` sends one
 outside attempt per job using the supplied key. Declare the start operation without `repeatable` in the service
 catalogue. Submission commits the run and its tracked job together. The queue is named for the
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
-outside work. Both modes require `Dependencies.Flows` and `platform.TrackedJobs` at startup.
+outside work. All flows require `Dependencies.Flows`. Dispatch also requires `platform.TrackedJobs` at startup.
+
+Omit `dispatch`, `Dispatch`, `Transient` and `calls` to wait directly for a callback. The 202 response
+contains the run ID and state `running`, with `startedAt` equal to `acceptedAt`. The runtime registers
+no dispatch worker and inserts no job for this run. The sweep still enforces `maxAge`.
 
 A flow with the mode `callback` has `Complete` and no `Poll`. At startup it requires `Dependencies.Partners`, a store
 for used signatures and the cleanup job of that store.
 The partner must sign each attempt again. An invalid, stale or previously used signature gets 401.
+For a route such as `POST /reviews/complete`, the runtime verifies the signature and claims it
+against replay before calling `CallbackRunID` with a copy of the signed body. Extract the ID
+from the payload and return a `platform.FieldError` for malformed input. A blank ID gets 400.
+The runtime uses the original bytes for decoding, storage and repeat detection. A route with
+`{runId}` takes the ID from the path and skips this contract.
 A valid signature must identify the partner saved at submission and carry a write grant for the run's city.
 Runs with an empty saved partner use the current declaration.
 A mismatched partner, feature, region or city gets the same 404 as an unknown run.
@@ -1344,7 +1357,9 @@ for an open run after expiry commits `timed_out` and is acknowledged. A run in `
 acknowledges repeats. The result of `Complete` and any publications
 commit together, or roll back on error.
 
-A successful poll saves the result and moves a reviewed run to `ready`. The decision routes
+With review, a successful completion saves the result and moves the run to `ready`.
+Without `routes.discard`, the only decision is apply. An unapplied run expires at the review deadline.
+The decision routes
 require the declared roles and a city write grant. They return 404 for an unknown run in that
 city and 503 for a newer saved state version. The first valid decision ends the run. Repeating
 that decision returns 200 with the saved status. The opposite decision and decisions on other
@@ -1353,17 +1368,45 @@ returns 409. `Apply` or `Discard` runs in the city transaction with the saved
 state and result after guard removal. A contract
 error rolls back the decision, the guard removal and any business writes.
 
-A flow with a `guard` protects one row while its run is open. The submission first saves the
+A flow with a `guard` protects one row while its run is open. For example, a submission to
+`POST /cities/{city}/reviews` can declare
+`"guard":{"row":"price-pilots","from":"contract","columns":["starts_at"]}` and
+return `input.PilotID` from `GuardKey`. The contract receives the decoded, bound, validated
+and authorized input. A blank key gets 400. Include the row ID in `Same` so a changed ID cannot
+replay an earlier acceptance. Both sources use the same lock. The submission first saves the
 guard. Then it updates the row without a change of its values, so `Begin` reads the current row. A missing row gives 404.
 A second run for the same row gets 409. PostgreSQL refuses to delete the row and to change its
 key or its guarded columns, on each write path. One open run also refuses the full bulk
 replacement of the table for its city, and all old rows stay. Each terminal state removes the
 protection.
 
+### Flow access in a contract
+
+`env.Flows()` uses `env.Tx` and its city under forced row-level security. A regional transaction
+or a caller whose city differs from the transaction gets `platform.ErrRejected`. Flow tables remain
+closed to author SQL. A contract exposing these operations must authorize its caller.
+
+| Method | Behavior |
+|---|---|
+| `Lookup(ctx, flowName, runID)` | Returns a `platform.FlowRunSummary` and an error. A missing run or a different city or flow gives `platform.ErrNotFound`. |
+| `List(ctx, flowName, filter)` | Returns a page of summaries and an error. Use `platform.FlowRunFilter{}` for the first page. |
+| `IsGuarded(ctx, table, rowID)` | Returns a boolean and an error. Accepts the declared table name or its SQL spelling. This check observes the current guard and acquires no lock. |
+| `Retire(ctx, flowName, runID)` | Removes a terminal run, its city mapping and matching stored 202 answer. Status then returns 404 and the submission key can be reused. Open runs give `platform.ErrConflict` (409), missing runs give `platform.ErrNotFound` and read-only transactions give `platform.ErrRejected`. |
+
+`OnTerminal` runs only on a transition to `failed` or `timed_out`. The runtime saves the new
+state and releases the guard before the hook, within the same transaction. Use `run.ID` to update
+a mirror row through `env.Tx`. If saved data cannot be decoded, the hook receives the zero value
+of `State`. Returning an error rolls back the transition, guard removal and mirror writes together.
+Ignored triggers and repeated completions skip the hook.
+
 | Runtime contract | Behavior |
 |---|---|
 | `StoredFile` | The bucket, object name, content type, size and SHA-256 checksum of an uploaded callback file. |
 | `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
+| `FlowRunSummary` | Contains only ID, feature, state, failure code and acceptance, start, finish and expiry times. It excludes payloads, results, principal, trace, job and delivery details. |
+| `FlowRunFilter` | Optional exact `State`, exclusive `AfterID` and `Limit`. Pages use ascending ID order. Zero uses the transaction scan limit (default 1000). Negative or higher limits are rejected. |
+| `FlowHistory.List` | The PostgreSQL adapter selects only summary columns for the current city and feature. |
+| `FlowHistory.Retire` | The adapter deletes only terminal runs. Custom stores implement `platform.FlowHistory` for listing and retirement. Without it these operations return `platform.ErrUnavailable`. |
 | `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
 | `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |
 | `flow_runs.state_version` | A build that changes state data or writes a completion result saves its own version. Poll and timeout scans skip rows written by a higher version. |
@@ -1424,7 +1467,7 @@ A tick has a deadline of one minute, or of one interval when the interval is sho
 
 | Runtime contract | Meaning |
 | --- | --- |
-| `Jobs.RetainDiscarded` | Required from the job adapter of an active flow. River keeps discarded and cancelled jobs for the longest active `maxAge` plus one day, and for at least seven days. |
+| `Jobs.RetainDiscarded` | Required for active flows with dispatch or event completion. River keeps discarded and cancelled jobs for the longest active `maxAge` plus one day, and for at least seven days. |
 
 ## Part 7. Schedules (`"kind": "schedule"`)
 

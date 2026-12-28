@@ -135,10 +135,10 @@ func (endpoint FlowEndpoint[I, S, R]) changeFlow(ctx context.Context, runtime *R
 				return checkError
 			}
 		}
-		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, trigger, mutate)
-		if trigger == flowExpire && errors.Is(err, platform.ErrConflict) {
-			return nil // the run ended, or it still has time
+		if trigger == flowExpire && (slices.Contains(terminalFlowStates[:], run.State) || !flowExpired(run, trackedNow(runtime))) {
+			return nil
 		}
+		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, trigger, mutate)
 		worked = err == nil
 		return err
 	})

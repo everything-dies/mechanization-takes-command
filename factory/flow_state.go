@@ -191,9 +191,14 @@ func (endpoint FlowEndpoint[I, S, R]) fireFlow(ctx context.Context, runtime *Run
 	machine := flowMachine(func(context.Context) (stateless.State, error) { return run.State, nil },
 		func(ctx context.Context, destination stateless.State) error {
 			var state S
-			if event != flowExpire && !outcome.decodeFailed {
+			if !outcome.decodeFailed && (event != flowExpire || endpoint.OnTerminal != nil) {
 				if err := json.Unmarshal(run.StateData, &state); err != nil {
-					return errFlowStateDecode
+					if event != flowExpire {
+						return errFlowStateDecode
+					}
+					// Expiry still wins when the stored state cannot be decoded.
+					var zero S
+					state = zero
 				}
 			}
 			next := destination.(string)
@@ -225,6 +230,16 @@ func (endpoint FlowEndpoint[I, S, R]) fireFlow(ctx context.Context, runtime *Run
 			run.State = next
 			if err := flows.Save(ctx, tx, run); err != nil {
 				return err
+			}
+			if endpoint.OnTerminal != nil && (next == flowFailed || next == flowTimedOut) {
+				// Sweeps and relays run under their own feature scope.
+				feature, shared := tx.feature, tx.shared
+				tx.feature, tx.shared = endpoint.Name, endpoint.Shared
+				defer func() { tx.feature, tx.shared = feature, shared }()
+				env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: runtime.flags(ctx, run.Tenant, endpoint.Flags)}
+				if err := endpoint.OnTerminal(ctx, env, run.Summary(), state); err != nil {
+					return err
+				}
 			}
 			outcome.from, outcome.to = from, next
 			return endpoint.auditTransition(tx, caller, run, state)

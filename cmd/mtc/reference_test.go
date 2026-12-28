@@ -104,7 +104,7 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "steps", Request: &RequestSettings{Format: "multipart", MaxBytes: 1024}},
 	{Kind: "http", Work: "steps", Response: &ResponseSettings{Format: "file", MaxBytes: 1024}},
 	{Kind: "saga", Steps: []SagaStep{{Name: "reserve", Undo: true}}},
-	{Kind: "flow", Completion: FlowCompletion{Mode: "poll"}, Review: &FlowReview{MaxAge: "72h"}, Audit: AuditDeclaration{Action: "pilot.sample-size"}},
+	{Kind: "flow", Completion: FlowCompletion{Mode: "poll"}, Routes: FlowRoutes{Discard: "POST /runs/{runId}/discard"}, Guard: &Guard{From: "contract"}, Review: &FlowReview{MaxAge: "72h"}, Audit: AuditDeclaration{Action: "pilot.sample-size"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "event"}, Review: &FlowReview{MaxAge: "72h"}},
 	{Kind: "flow", Completion: FlowCompletion{Mode: "callback"}, CallbackFile: &FlowCallbackFile{Bucket: "results", MaxBytes: 1024, Types: []string{"application/json"}}},

@@ -53,7 +53,7 @@ func objectFields(decoder *json.Decoder) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if key == "replay" || key == "routes" || key == "review" || key == "callbackAuth" || key == "callbackFile" || key == "completion" {
+		if key == "replay" || key == "routes" || key == "guard" || key == "review" || key == "callbackAuth" || key == "callbackFile" || key == "completion" {
 			for _, child := range children {
 				fields = append(fields, key+"."+child)
 			}

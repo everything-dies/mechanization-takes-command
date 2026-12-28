@@ -67,6 +67,21 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	}
 	*caller = identity
 	id := request.PathValue("runId")
+	if endpoint.CallbackRunID != nil {
+		// Authentication has bounded and verified the body. Keep the signed bytes intact for completion.
+		body, readErr := io.ReadAll(request.Body)
+		if readErr != nil {
+			return Fail(writer, Status{http.StatusBadRequest, "the body cannot be read"})
+		}
+		request.Body = io.NopCloser(bytes.NewReader(body))
+		id, err = endpoint.CallbackRunID(bytes.Clone(body))
+		if err != nil {
+			return Fail(writer, err)
+		}
+		if strings.TrimSpace(id) == "" {
+			return Fail(writer, platform.FieldError{Field: "runId", Message: "is required"})
+		}
+	}
 	city, err := runtime.findFlowTenant(request.Context(), endpoint.Name, id)
 	if err != nil {
 		return Fail(writer, err)

@@ -321,3 +321,73 @@ func TestFlowCallbackPreemptsDispatchAndRepeats(test *testing.T) {
 		})
 	}
 }
+
+func TestFlowSignedBodyCorrelation(test *testing.T) {
+	deps := sampleSizeDependencies(sampleSizePool(test), false)
+	deps.Partners = sampleSizeCallbackPartners()
+	endpoint := sampleSizeCallbackFlow(test, deps, sampleSizeReviewFlow())
+	endpoint.Dispatch, endpoint.Attempts, endpoint.Timeout, endpoint.Workers = nil, 0, 0, 0
+	endpoint.StatusRoute, endpoint.DiscardRoute = "", ""
+	const path = "/pilot-results"
+	endpoint.CallbackRoute = "POST " + path
+	correlations := 0
+	endpoint.CallbackRunID = func(body []byte) (string, error) {
+		correlations++
+		var message struct{ RunID string }
+		if err := json.Unmarshal(body, &message); err != nil {
+			return "", platform.FieldError{Field: "body", Message: "invalid callback"}
+		}
+		clear(body) // the decoder and replay hash must still see the signed bytes
+		return message.RunID, nil
+	}
+	service := startSampleSizeFlow(test, deps, endpoint)
+	ctx := test.Context()
+	submission := requestSampleSize(ctx, service, sampleSizeSubmit, "central")
+	status := check.Decode[platform.Status](test, submission)
+	if submission.Code != http.StatusAccepted || submission.Header().Get("Location") != "" || status.State != "running" ||
+		status.StartedAt == nil || !status.StartedAt.Equal(status.AcceptedAt) {
+		test.Fatalf("submission = %d %v %s", submission.Code, submission.Header(), submission.Body)
+	}
+	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
+		run, err := deps.Flows.Lookup(ctx, tx, sampleSizeQueue, status.ID)
+		if run.Job != (platform.JobRef{}) {
+			test.Errorf("unexpected dispatch job %+v", run.Job)
+		}
+		return err
+	})
+	location := "/cities/lisbon/pilot-sample-size-runs/" + status.ID
+	if got := check.Request(ctx, service, http.MethodGet, location, "officer", ""); got.Code != http.StatusNotFound {
+		test.Fatalf("undeclared status returned %d", got.Code)
+	}
+	expectPartnerReply(test, service, signedFlowCallback(test, path, "{", callbackPartner, strings.Repeat("x", 32)), http.StatusUnauthorized)
+	if correlations != 0 {
+		test.Fatal("invalid signature reached correlation")
+	}
+	send := func(body string, want int) *httptest.ResponseRecorder {
+		test.Helper()
+		return expectPartnerReply(test, service, signedFlowCallback(test, path, body, callbackPartner, callbackSecret), want)
+	}
+	send("{", http.StatusBadRequest)
+	send(callbackBody, http.StatusBadRequest)
+	send(`{"runId":"missing"}`, http.StatusNotFound)
+	body := `{"runId":"` + status.ID + `","sampleSize":410}`
+	for range 2 {
+		ready := check.Decode[platform.Status](test, send(body, http.StatusOK))
+		if ready.ID != status.ID || ready.State != "ready" || string(ready.Result) != sampleSizeResult {
+			test.Fatalf("callback result = %+v", ready)
+		}
+	}
+	send(body+" ", http.StatusConflict)
+	decideSampleSize(test, service, location, "discard", "officer", http.StatusNotFound)
+	reviewPilot(test, deps, status.ID)
+	deps.Clock.(*fake.Clock).Advance(sampleSizeReviewAge)
+	decideSampleSize(test, service, location, "apply", "officer", http.StatusConflict)
+	reviewPilot(test, deps, "")
+	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
+		run, err := deps.Flows.Lookup(ctx, tx, sampleSizeQueue, status.ID)
+		if run.State != "timed_out" {
+			test.Errorf("expired review = %s", run.State)
+		}
+		return err
+	})
+}

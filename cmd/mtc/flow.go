@@ -51,6 +51,10 @@ func (feature *Feature) submitRoute() string {
 	return feature.Route
 }
 
+func (feature *Feature) hasDispatch() bool {
+	return feature.Completion.Mode == "poll" || feature.Completion.Mode == "callback" && feature.Dispatch != (FlowDispatch{})
+}
+
 func (feature *Feature) flowProblems(fields []string) []string {
 	var problems []string
 	add := func(message string) { problems = append(problems, message) }
@@ -139,7 +143,11 @@ func (feature *Feature) flowProblems(fields []string) []string {
 	if feature.StateVersion < 1 {
 		add("stateVersion must be at least 1")
 	}
-	if feature.Completion.Mode != "event" {
+	if feature.Completion.Mode == "callback" && !slices.Contains(fields, "dispatch") {
+		if slices.Contains(fields, "calls") {
+			add("calls requires dispatch for callback completion")
+		}
+	} else if feature.Completion.Mode != "event" {
 		if feature.Dispatch.Attempts < 1 {
 			add("dispatch.attempts must be at least 1")
 		}
@@ -163,13 +171,13 @@ func (feature *Feature) flowRouteProblems(fields []string) []string {
 		problems = append(problems, "routes.submit must be a write route")
 	}
 	statusSegments := strings.Split(status, "/")
-	if !validFlowRoute(status) || !strings.HasPrefix(status, "GET ") || !slices.Contains(statusSegments, "{runId}") {
+	if slices.Contains(fields, "routes.status") && (!validFlowRoute(status) || !strings.HasPrefix(status, "GET ") || !slices.Contains(statusSegments, "{runId}")) {
 		problems = append(problems, "routes.status must be a GET route containing {runId}")
 	}
 	callback := feature.Routes.Callback
 	if feature.Completion.Mode == "callback" {
-		if !validFlowRoute(callback) || !strings.HasPrefix(callback, "POST ") || !slices.Contains(strings.Split(callback, "/"), "{runId}") {
-			problems = append(problems, `completion.mode "callback" requires routes.callback as a POST route containing {runId} once`)
+		if !validFlowRoute(callback) || !strings.HasPrefix(callback, "POST ") {
+			problems = append(problems, `completion.mode "callback" requires routes.callback as a POST route containing {runId} once or using CallbackRunID`)
 		}
 		for _, param := range paramPattern.FindAllString(callback, -1) {
 			city := feature.Tenant != nil && feature.Tenant.From == "path" && param == "{"+feature.Tenant.Param+"}"
@@ -184,7 +192,7 @@ func (feature *Feature) flowRouteProblems(fields []string) []string {
 		switch {
 		case tenant.From == "none":
 			problems = append(problems, `a flow requires a city: tenant.from cannot be "none"`)
-		case tenant.From == "path" && (tenant.Param == "runId" || !slices.Contains(statusSegments, "{"+tenant.Param+"}")):
+		case tenant.From == "path" && (tenant.Param == "runId" || status != "" && !slices.Contains(statusSegments, "{"+tenant.Param+"}")):
 			problems = append(problems, "routes.status must use the same city path parameter as routes.submit")
 		}
 	}
@@ -209,6 +217,9 @@ func (feature *Feature) flowRouteProblems(fields []string) []string {
 			if slices.Contains(fields, decision.field) {
 				problems = append(problems, decision.field+" requires review")
 			}
+			continue
+		}
+		if decision.field == "routes.discard" && !slices.Contains(fields, decision.field) {
 			continue
 		}
 		segments := strings.Split(decision.route, "/")

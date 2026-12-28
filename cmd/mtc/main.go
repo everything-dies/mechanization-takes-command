@@ -439,6 +439,10 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("tenant must be an object with a from field")
 		case field == "guard" && (feature.Guard == nil || feature.Guard.Row == ""):
 			add("guard.row is required")
+		case field == "guard.from" && feature.Guard.From != "contract":
+			add(`guard.from must be "contract"`)
+		case field == "guard.param" && slices.Contains(fields, "guard.from"):
+			add("guard.param and guard.from are mutually exclusive")
 		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
@@ -1089,7 +1093,7 @@ func (feature *Feature) checkGuard(root string, shared []string) error {
 	if err := checkTableHandle(root, "guard.row", table); err != nil {
 		return err
 	}
-	if guard.Param == "" || !slices.Contains(strings.Split(feature.Routes.Submit, "/"), "{"+guard.Param+"}") {
+	if guard.From == "" && (guard.Param == "" || !slices.Contains(strings.Split(feature.Routes.Submit, "/"), "{"+guard.Param+"}")) {
 		return fmt.Errorf("guard.param %q must appear in routes.submit", guard.Param)
 	}
 	if len(guard.Columns) == 0 {
@@ -1588,6 +1592,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "flow":
+		settings += optional("OnTerminal") + optional("GuardKey") + optional("CallbackRunID")
 		if feature.Guard != nil {
 			settings += fmt.Sprintf("GuardRow: %q, GuardParam: %q,\n", feature.Guard.name(), feature.Guard.Param)
 		}
@@ -1595,9 +1600,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			settings += fmt.Sprintf("ReviewMaxAge: %s, ApplyRoute: %q, DiscardRoute: %q,\nApply: Apply,\n%s",
 				duration(feature.Review.MaxAge), feature.Routes.Apply, feature.Routes.Discard, optional("Discard"))
 		}
-		dispatchCall := "Dispatch: func(ctx context.Context, key string, state *State) error { return Dispatch(ctx, services, key, state) },\n"
+		var dispatch, dispatchCall string
+		if feature.hasDispatch() {
+			dispatch = fmt.Sprintf("Attempts: %d,\nTimeout: %s,\nWorkers: %d,\n", feature.Dispatch.Attempts, duration(feature.Dispatch.Timeout), feature.Dispatch.Workers)
+			dispatchCall = "Dispatch: func(ctx context.Context, key string, state *State) error { return Dispatch(ctx, services, key, state) },\n"
+		}
 		completion := dispatchCall + "Poll: func(ctx context.Context, state State) (factory.PollOutcome[Result], error) { return Poll(ctx, services, state) },\n"
-		dispatch := fmt.Sprintf("Attempts: %d,\nTimeout: %s,\nWorkers: %d,\n", feature.Dispatch.Attempts, duration(feature.Dispatch.Timeout), feature.Dispatch.Workers)
 		if auth := feature.CallbackAuth; auth != nil {
 			completion = dispatchCall + fmt.Sprintf("CallbackRoute: %q,\nCallbackAuth: factory.FlowCallbackAuth{Partner: %q, MaxSkew: %s},\n",
 				feature.Routes.Callback, auth.Partner, duration(auth.MaxSkew))

@@ -86,9 +86,9 @@ Each module checks generation, builds, runs vet and tests with the race detector
 
 ## Merzbow — *Mechanization Takes Command*
 
-[![Merzbow — Mechanization Takes Command (1983 ZSF Produkt cassette cover)](docs/mechanization-takes-command-1983-cover.jpg)](https://www.discogs.com/master/772350-Merzbow-Mechanization-Takes-Command)
+[![Merzbow — Mechanization Takes Command (1983 ZSF Produkt ZSFM 02 C-90 cassette J-card)](docs/mechanization-takes-command-1983-cover.jpg)](https://www.youtube.com/watch?v=QXr6IFam7Ec)
 
-The project takes its name from **Merzbow** (Masami Akita)’s 1983 cassette album ***Mechanization Takes Command***, originally released on his own Tokyo imprint **ZSF Produkt** (original cassette cover shown above) and later [reissued as a 2CD edition by Old Europa Cafe (OECD 336, 2024)](https://www.soundohm.com/product/mechanization-takes-comma).
+The project takes its name from **Merzbow** (Masami Akita)’s 1983 C-90 cassette album ***Mechanization Takes Command*** (`ZSFM 02`, click the J-card above to listen on YouTube), originally released on his Tokyo imprint **ZSF Produkt** and later [reissued as a 2CD edition by Old Europa Cafe (OECD 336, 2024)](https://www.soundohm.com/product/mechanization-takes-comma).
 
 Recorded before Merzbow’s later harsh-noise-wall era, the tape sits in his early industrial period — constructed from mechanical tape loops, scraped metal percussion, processed radio fragments, and churning analog feedback. Akita borrowed the title from architectural historian Sigfried Giedion’s 1948 book *Mechanization Takes Command: A Contribution to Anonymous History*, a study of how standardized machinery quietly took over repetitive craft and assembly work.
 

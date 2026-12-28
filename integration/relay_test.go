@@ -202,8 +202,7 @@ func TestRelayChangedJobCannotCommitOldAttempt(test *testing.T) {
 }
 
 func TestRelayRescuedJobRejectsOldFailure(test *testing.T) {
-	// River's rescuer runs every 30 seconds and its scheduler every 5 seconds.
-	ctx, cancel := context.WithTimeout(test.Context(), 65*time.Second)
+	ctx, cancel := context.WithTimeout(test.Context(), 30*time.Second)
 	defer cancel()
 	pool := storetest.New(test)
 	store := postgres.New(pool)
@@ -254,6 +253,8 @@ func TestRelayRescuedJobRejectsOldFailure(test *testing.T) {
 		test.Fatalf("first worker context = %v, want job timeout", err)
 	}
 
+	// A new leader looks for stuck jobs at once, and then every 30 seconds.
+	ageInterruptedJob(test, ctx, pool, relaySinkName)
 	replacement := make(chan relayAcceptance, 1)
 	acceptDelivery := make(chan struct{})
 	stopNew := startRelay(test, ctx, pool, store, 1, river.Config{

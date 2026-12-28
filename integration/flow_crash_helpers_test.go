@@ -257,6 +257,14 @@ func freeKilledFlowLease(test *testing.T, fixture flowHostFixture, schedule stri
 		WHERE tenant = 'lisbon' AND job_name = $1`, schedule)
 }
 
+// freeKilledRiverLeader lets the next host lead at once. River keeps the lease of a killed leader for 15 seconds.
+func freeKilledRiverLeader(test *testing.T, fixture flowHostFixture) {
+	test.Helper()
+	if _, err := fixture.admin.Exec(fixture.ctx, "DELETE FROM public.river_leader"); err != nil {
+		test.Fatalf("free the lease of the killed River leader: %v", err)
+	}
+}
+
 type experimentCall struct {
 	key      string
 	reply    chan int

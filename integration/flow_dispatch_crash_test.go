@@ -73,6 +73,7 @@ func TestFlowKillAfterDispatchBeforeRunning(test *testing.T) {
 	lock.release(test, fixture.ctx)
 	requireFlowOutcome(test, fixture.admin, id, "pending", "", 1, 1, flowMessageCount{"audit", 1})
 	ageInterruptedJob(test, fixture.ctx, fixture.pool, sampleSizeQueue)
+	freeKilledRiverLeader(test, fixture)
 
 	restart := fixture.start(test, "parking-dispatch-rescued", "", "1h", "1h")
 	second := waitRelayEvent(test, fixture.ctx, fixture.outside.dispatch)
@@ -170,6 +171,7 @@ func TestFlowLostOrDiscardedDispatchJob(test *testing.T) {
 				waitDispatchJob(test, fixture.pool, job, "running", 3)
 				first.stop(test, syscall.SIGKILL)
 				ageInterruptedJob(test, fixture.ctx, fixture.pool, sampleSizeQueue)
+				freeKilledRiverLeader(test, fixture)
 			} else {
 				flowFixtureExec(test, fixture.ctx, fixture.admin, 1, "DELETE FROM public.river_job WHERE id = $1", job.ID)
 			}

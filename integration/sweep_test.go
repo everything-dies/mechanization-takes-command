@@ -292,6 +292,7 @@ func TestSweepEventuallyVisitsEveryKey(test *testing.T) {
 func TestTwoReplicasOneOwner(test *testing.T) {
 	const (
 		replicaInterval  = 3 * time.Second
+		regionalInterval = 15 * time.Second
 		secondStartBound = 5 * time.Second
 		busyPollBound    = 5 * time.Second
 		heldTaskMargin   = 5 * time.Second
@@ -313,7 +314,7 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 		clock := fake.NewControlledClock()
 		clock.Advance(clockStart.Sub(clock.Now()))
 		deployment := platform.Deployment{Region: "west", Cron: map[string]string{"replica-cron": "* * * * *"},
-			Intervals: map[string]time.Duration{"replica-interval": replicaInterval, "regional-interval": 30 * time.Second}}
+			Intervals: map[string]time.Duration{"replica-interval": replicaInterval, "regional-interval": regionalInterval}}
 		leases := observedLeases{ScheduleStore: postgres.NewScheduleStore(replicaPool), finished: finished, decisions: newObservedDecisions()}
 		deps := platform.Dependencies{Deployment: deployment, Clock: clock, Store: postgres.New(replicaPool),
 			Tenants: postgres.NewTenants(replicaPool, deployment), Schedules: leases}
@@ -373,13 +374,13 @@ func TestTwoReplicasOneOwner(test *testing.T) {
 	// Start early enough that the current occurrence's minimum hold clears before the next boundary.
 	for {
 		readDatabaseTime()
-		sinceBoundary := databaseNow.Sub(databaseNow.UTC().Truncate(30 * time.Second))
+		sinceBoundary := databaseNow.Sub(databaseNow.UTC().Truncate(regionalInterval))
 		if sinceBoundary >= 200*time.Millisecond && sinceBoundary <= 3*time.Second {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	regionalBoundary := databaseNow.UTC().Truncate(30 * time.Second).Add(30 * time.Second)
+	regionalBoundary := databaseNow.UTC().Truncate(regionalInterval).Add(regionalInterval)
 	clockBucket := databaseNow.UTC().Truncate(replicaInterval)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	defer func() {

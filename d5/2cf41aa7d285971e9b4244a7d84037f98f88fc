@@ -1,0 +1,71 @@
+factory/files.go
+  s_2bff77e7b2150b::t_fc2e14e1930fec 7,46-50,52,56-61,126-133,223-228
+  s_2bff77e7b2150b::t_c16fb9fe636c83 51,53-55
+  s_2bff77e7b2150b::t_19c56c5b9a09f5 229
+platform/fake/files.go
+  s_2bff77e7b2150b::t_f1ed18ff9c8a19 1-18
+cmd/mtc/imports.go
+  s_2bff77e7b2150b::t_90104e6afa3a9b 27
+cmd/mtc/vocabulary.go
+  s_2bff77e7b2150b::t_90104e6afa3a9b 481-484,502
+  s_2bff77e7b2150b::t_99682b7ea11dd3 374-379,387
+factory/files_test.go
+  s_2bff77e7b2150b::t_fc2e14e1930fec 11,32-33
+  s_2bff77e7b2150b::t_465e3a250ffbf6 34-35
+platform/blobfiles/files_test.go
+  s_2bff77e7b2150b::t_99682b7ea11dd3 12,17,152-182
+  s_2bff77e7b2150b::t_2fab973c2e969e 9-10,13,100-133,135-143,145-150
+  s_2bff77e7b2150b::t_4aab19e4fd7167 134,144
+  s_2bff77e7b2150b::t_f6a6d1af0a2c81 151
+cmd/mtc/reference_test.go
+  s_2bff77e7b2150b::t_7cc6cb21675711 92-93
+factory/saga.go
+  s_2bff77e7b2150b::t_7ca5475d441e67 222,225,238-243,261-265,276-299
+factory/saga_test.go
+  s_2bff77e7b2150b::t_053d0b4123227e 21,886-1029
+  s_2bff77e7b2150b::t_7ce01fe73ef2fd 1030
+cmd/mtc/declaration_test.go
+  s_2bff77e7b2150b::t_2fab973c2e969e 175-205,207-231
+  s_2bff77e7b2150b::t_4aab19e4fd7167 4,206
+platform/blobfiles/files.go
+  s_2bff77e7b2150b::t_99682b7ea11dd3 36-37,44,62-65,73
+  s_2bff77e7b2150b::t_f1ed18ff9c8a19 7,13-14,20,24-25,49,61,66,74-82,200-201,203-208,214-226
+  s_2bff77e7b2150b::t_c16fb9fe636c83 195-199,202,209-213,227,240
+  s_2bff77e7b2150b::t_8757dfca2b9bce 228
+REFERENCE.md
+  s_2bff77e7b2150b::t_99682b7ea11dd3 894
+  s_2bff77e7b2150b::t_7cc6cb21675711 89,115,413,465,618-642,886-893,943,954-956
+  s_2bff77e7b2150b::t_2d1cf224008c5b 957
+factory/core.go
+  s_2bff77e7b2150b::t_7ca5475d441e67 436-439,494
+platform/files.go
+  s_2bff77e7b2150b::t_f1ed18ff9c8a19 9-13,16-23
+cmd/mtc/main.go
+  s_2bff77e7b2150b::t_90104e6afa3a9b 181-182,299-302,306,314-325,347,358-369,398-409,1304-1306,1633-1636,1649-1650,1720-1722
+  s_2bff77e7b2150b::t_c16fb9fe636c83 303-304
+factory/file_route_test.go
+  s_2bff77e7b2150b::t_ccb5e81ff57c84 7,11,14,16,19-20,152-246
+  s_2bff77e7b2150b::t_371a5e18a15ab2 247
+factory/endpoint.go
+  s_2bff77e7b2150b::t_99682b7ea11dd3 541-542
+  s_2bff77e7b2150b::t_c16fb9fe636c83 537-538
+  s_2bff77e7b2150b::t_7ca5475d441e67 402,441,455,847,868-869,960-964
+  s_2bff77e7b2150b::t_fc2e14e1930fec 122-123,210-213,535-536,539
+  s_2bff77e7b2150b::t_b8c1a5ded6415e 540
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d52cf41aa7d285971e9b4244a7d84037f98f88fc",
+  "prompts": {},
+  "sessions": {
+    "s_2bff77e7b2150b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be71-776b-7292-ac37-86c8d1b8ca09",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

@@ -120,13 +120,12 @@ func (Flows) LockGuardRow(ctx context.Context, tx platform.Tx, rowTable, rowID s
 		return err
 	}
 	table := pgx.Identifier{"public", rowTable}.Sanitize()
-	for {
+	for range 8 {
 		tag, err := backend.native.Exec(ctx, "UPDATE "+table+" SET id = id WHERE tenant = $1 AND id = $2", backend.tenant, rowID)
 		if err != nil || tag.RowsAffected() != 0 {
 			return mapError(err)
 		}
-		// A bulk replacement deletes the row and inserts it again. An update that waited for the old row finds nothing,
-		// but the next statement sees the new row.
+		// An update waiting on a deleted row can miss a reinsertion visible to the next statement.
 		var exists bool
 		if err := backend.native.QueryRow(ctx, "SELECT EXISTS (SELECT FROM "+table+" WHERE tenant = $1 AND id = $2)",
 			backend.tenant, rowID).Scan(&exists); err != nil {
@@ -136,6 +135,7 @@ func (Flows) LockGuardRow(ctx context.Context, tx platform.Tx, rowTable, rowID s
 			return platform.ErrNotFound
 		}
 	}
+	return platform.ErrRetryTransaction
 }
 
 func (Flows) InsertGuard(ctx context.Context, tx platform.Tx, guard platform.FlowGuard) error {

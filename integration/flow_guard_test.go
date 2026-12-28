@@ -78,9 +78,18 @@ func TestGuardedFlowSubmission(test *testing.T) {
 	}
 	before := snapshot()
 	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
-		err := tables.PricePilots.Replace(ctx, tx, store.All[tables.PricePilot](), nil)
-		if !errors.Is(err, platform.ErrGuarded) {
-			test.Errorf("Replace with an open flow returned %v, want ErrGuarded", err)
+		all := store.All[tables.PricePilot]()
+		rows, err := tables.PricePilots.Find(ctx, tx, all)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].Status = "active"
+		}
+		for _, replacement := range [][]tables.PricePilot{nil, rows} {
+			if err := tables.PricePilots.Replace(ctx, tx, all, replacement); !errors.Is(err, platform.ErrGuarded) {
+				test.Errorf("Replace with %d rows returned %v, want ErrGuarded", len(replacement), err)
+			}
 		}
 		return nil
 	})

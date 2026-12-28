@@ -40,11 +40,12 @@ func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *
 	// An attempt can time out after the outside service accepts the request.
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), endpoint.Timeout)
 	defer cancel()
+	scope.isolation = platform.RepeatableRead
+	persist = scope.context(persist)
 	if failure != nil {
 		return endpoint.recordDispatchFailure(persist, runtime, job, tenant, id, attempt, failure)
 	}
-	scope.isolation = platform.RepeatableRead
-	return endpoint.finishDispatch(scope.context(persist), runtime, job, tenant, id, attempt, dispatched)
+	return endpoint.finishDispatch(persist, runtime, job, tenant, id, attempt, dispatched)
 }
 
 func (endpoint FlowEndpoint[I, S, R]) dispatchAttempt(ctx context.Context, runtime *Runtime, tx *traced,
@@ -103,7 +104,6 @@ func (endpoint FlowEndpoint[I, S, R]) recordDispatchFailure(ctx context.Context,
 		code = "failed"
 	}
 	var outcome flowOutcome
-	// Read the River attempt after the run lock so a replaced attempt cannot cancel the job.
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		run, err := runtime.Deps.Flows.Lock(ctx, tx, endpoint.Name, id)
 		if err != nil {
@@ -111,6 +111,9 @@ func (endpoint FlowEndpoint[I, S, R]) recordDispatchFailure(ctx context.Context,
 		}
 		state, err := endpoint.dispatchAttempt(ctx, runtime, tx, run, job, attempt)
 		if err != nil || retryable && attempt < state.MaxAttempts {
+			return err
+		}
+		if err := runtime.Deps.Jobs.FenceAttempt(ctx, tx, job, attempt); err != nil {
 			return err
 		}
 		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, flowDispatchFailed,

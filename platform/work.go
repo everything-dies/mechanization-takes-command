@@ -44,6 +44,8 @@ func (state JobState) Waiting() bool {
 type Jobs interface {
 	Insert(ctx context.Context, tx Tx, spec JobSpec) (JobRef, error)
 	State(ctx context.Context, tx Tx, ref JobRef) (JobState, error)
+	// FenceAttempt locks the running attempt until the transaction ends without completing the job.
+	FenceAttempt(ctx context.Context, tx Tx, ref JobRef, attempt int) error
 	Complete(ctx context.Context, tx Tx, ref JobRef) error
 	Start(ctx context.Context) error
 	Stop(ctx context.Context) error

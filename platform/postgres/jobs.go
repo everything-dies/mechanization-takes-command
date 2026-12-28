@@ -109,6 +109,26 @@ func (jobs *Jobs) State(ctx context.Context, tx platform.Tx, reference platform.
 	return state, nil
 }
 
+func (*Jobs) FenceAttempt(ctx context.Context, tx platform.Tx, reference platform.JobRef, attempt int) error {
+	backend, err := jobTransaction(tx, reference)
+	if err != nil {
+		return err
+	}
+	client, err := transactionalJobs()
+	if err != nil {
+		return err
+	}
+	// Under repeatable read the write detects a rescue since State, leaving cancellation and discard to River.
+	row, err := client.JobUpdateTx(ctx, backend.transaction.native, reference.ID, nil)
+	if err != nil {
+		return mapError(err)
+	}
+	if row.Queue != reference.Queue || row.State != "running" || row.Attempt != attempt {
+		return platform.ErrConflict
+	}
+	return nil
+}
+
 func (jobs *Jobs) Complete(ctx context.Context, tx platform.Tx, reference platform.JobRef) error {
 	backend, err := jobTransaction(tx, reference)
 	if err != nil {

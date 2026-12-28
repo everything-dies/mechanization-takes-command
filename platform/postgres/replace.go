@@ -46,17 +46,56 @@ func (backend relationalTransaction) Replace(ctx context.Context, replacement re
 		if outside {
 			return fmt.Errorf("%w: replacement row does not match the filter", platform.ErrRejected)
 		}
-		if _, err := transaction.Exec(ctx, "DELETE FROM "+target+" WHERE "+replacement.Predicate, replacement.Arguments...); err != nil {
-			return err
+		match := "target.id = (source.item).id"
+		if replacement.TenantTable {
+			match += " AND target.tenant = (source.item).tenant"
+			// Wait for in-flight submissions before checking guards in a fresh statement snapshot.
+			if _, err := transaction.Exec(ctx, "SELECT count(*) FROM (SELECT FROM "+target+" WHERE "+replacement.Predicate+" FOR UPDATE) AS locked",
+				replacement.Arguments...); err != nil {
+				return err
+			}
+			var guarded bool
+			check := fmt.Sprintf(`SELECT EXISTS (SELECT FROM %s WHERE (%s) AND (tenant, id) IN
+				(SELECT tenant, row_id FROM public.flow_guards WHERE row_table = $%d))`,
+				target, replacement.Predicate, len(replacement.Arguments)+1)
+			if err := transaction.QueryRow(ctx, check, append(replacement.Arguments, replacement.Table)...).Scan(&guarded); err != nil {
+				return err
+			}
+			if guarded {
+				return platform.ErrGuarded
+			}
 		}
-		columnNames := make([]string, len(replacement.Columns))
-		for index, column := range replacement.Columns {
-			columnNames[index] = pgx.Identifier{column}.Sanitize()
+		var columns, values, updates []string
+		for _, column := range replacement.Columns {
+			name := pgx.Identifier{column}.Sanitize()
+			value := "(source.item)." + name
+			switch column {
+			case "tenant", "id":
+			case "version":
+				value = "1"
+				updates = append(updates, "version = target.version + 1")
+			default:
+				updates = append(updates, name+" = "+value)
+			}
+			columns = append(columns, name)
+			values = append(values, value)
 		}
-		columns := strings.Join(columnNames, ", ")
-		if _, err := transaction.Exec(ctx, "INSERT INTO "+target+" ("+columns+") SELECT "+columns+" FROM "+staging); err != nil {
-			if databaseError, ok := errors.AsType[*pgconn.PgError](err); ok && databaseError.Code == "42501" {
-				return fmt.Errorf("%w: %w", platform.ErrRejected, err)
+		// Keep the filter bound to target columns, so an existing key outside the scope conflicts on insert.
+		merge := fmt.Sprintf(`MERGE INTO %s AS target USING (SELECT staged AS item FROM %s AS staged) AS source
+			ON %s AND (%s)
+			WHEN MATCHED THEN UPDATE SET %s
+			WHEN NOT MATCHED BY TARGET THEN INSERT (%s) VALUES (%s)
+			WHEN NOT MATCHED BY SOURCE AND (%s) THEN DELETE`,
+			target, staging, match, replacement.Predicate, strings.Join(updates, ", "),
+			strings.Join(columns, ", "), strings.Join(values, ", "), replacement.Predicate)
+		if _, err := transaction.Exec(ctx, merge, replacement.Arguments...); err != nil {
+			if databaseError, ok := errors.AsType[*pgconn.PgError](err); ok {
+				switch databaseError.Code {
+				case "42501":
+					return fmt.Errorf("%w: %w", platform.ErrRejected, err)
+				case "21000": // Multiple source rows matched one target key.
+					return fmt.Errorf("%w: %w", platform.ErrConflict, err)
+				}
 			}
 			return err
 		}

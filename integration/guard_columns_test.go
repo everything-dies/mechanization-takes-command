@@ -210,6 +210,19 @@ func TestGuardedApplyKeepsVersionPreconditions(test *testing.T) {
 	if got := pilotSnapshot(test, admin); got != before {
 		test.Errorf("pilots after Apply = %s, want %s", got, before)
 	}
+	ctx := test.Context()
+	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
+		row, err := tables.PricePilots.Get(ctx, tx, "riverside")
+		if err != nil {
+			return err
+		}
+		row.Status = "active"
+		return tables.PricePilots.Replace(ctx, tx, tables.PricePilots.C.ID.Is(row.ID), []tables.PricePilot{row})
+	})
+	stale := check.Request(ctx, service, http.MethodPut, "/price-pilots/riverside", "officer", "{}", [2]string{"If-Match", `"1"`})
+	if stale.Code != http.StatusPreconditionFailed {
+		test.Errorf("stale edit after Replace returned %d %s, want 412", stale.Code, stale.Body)
+	}
 }
 
 func TestGuardedConsumerExhaustsAttempts(test *testing.T) {

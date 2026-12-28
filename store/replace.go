@@ -11,7 +11,8 @@ import (
 )
 
 // Replace exchanges the matching rows for replacement rows within the transaction.
-// Each new row must match filter. Empty tenants use the transaction's city and versions start at one.
+// Each new row must match filter. Empty tenants use the transaction's city.
+// Matched rows advance one version and new rows start at one.
 func (table Table[Row, Columns]) Replace(ctx context.Context, transaction platform.Tx, filter Filter[Row], replacements []Row) error {
 	if err := table.checkWrite(transaction); err != nil {
 		return err

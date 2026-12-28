@@ -153,13 +153,8 @@ func (transaction *transaction) FinishDelivery(ctx context.Context, job platform
 	}
 	state := "sent"
 	if code != "" {
-		// Fence the failure with a River write while leaving cancellation and discard to the worker.
-		client, clientError := transactionalJobs()
-		if clientError != nil {
-			return clientError
-		}
-		if _, updateError := client.JobUpdateTx(ctx, transaction.native, job.ID, nil); updateError != nil {
-			return mapError(updateError)
+		if err := jobs.FenceAttempt(ctx, transaction, job, attempt); err != nil {
+			return err
 		}
 		state = "failed"
 	}

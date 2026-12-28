@@ -81,6 +81,22 @@ func TestFlowRunStore(test *testing.T) {
 	})
 }
 
+func TestLockGuardRowRetryLimit(test *testing.T) {
+	database := postgres.New(storetest.New(test,
+		`INSERT INTO public.tariffs (tenant, id, name, status, updated_at) VALUES ('lisbon', 'day', 'Day', 'active', now())`,
+		`CREATE TRIGGER skip_lock BEFORE UPDATE ON public.tariffs
+		 FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger()`))
+	ctx, cancel := context.WithTimeout(test.Context(), 5*time.Second)
+	defer cancel()
+	// Suppressing the no-op update leaves the row visible on every existence check.
+	err := database.Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
+		return (postgres.Flows{}).LockGuardRow(ctx, tx, "tariffs", "day")
+	})
+	if !errors.Is(err, platform.ErrRetryTransaction) {
+		test.Fatalf("LockGuardRow returned %v, want ErrRetryTransaction", err)
+	}
+}
+
 func TestFlowGuards(test *testing.T) {
 	database := postgres.New(storetest.New(test))
 	ctx := test.Context()

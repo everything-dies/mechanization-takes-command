@@ -379,6 +379,82 @@ func TestFlowDispatchReplacedRefusal(test *testing.T) {
 	assertSampleSizeRunning(test, sampleSizeRun(test, deps, id))
 }
 
+type rescuedDispatchJobs struct {
+	*postgres.Jobs
+	reads               atomic.Int32
+	read, resume, drain chan struct{}
+	result              chan error
+}
+
+func (jobs *rescuedDispatchJobs) State(ctx context.Context, tx platform.Tx, ref platform.JobRef) (platform.JobState, error) {
+	state, err := jobs.Jobs.State(ctx, tx, ref)
+	// Attempt 1 reads once before dispatch and again inside the failure transaction.
+	if err == nil && state.Attempts == 1 && jobs.reads.Add(1) == 2 {
+		close(jobs.read)
+		err = awaitDispatch(ctx, jobs.resume)
+	}
+	return state, err
+}
+
+func (jobs *rescuedDispatchJobs) RegisterTracked(queue string, workers int, timeout time.Duration,
+	work func(context.Context, platform.JobRef, string, string, int) error, prune func(context.Context) error) error {
+	return jobs.Jobs.RegisterTracked(queue, workers, timeout, func(ctx context.Context, ref platform.JobRef, tenant, id string, attempt int) error {
+		err := work(ctx, ref, tenant, id, attempt)
+		if attempt == 1 {
+			// Hold River's error handling until the replacement worker has completed the job.
+			jobs.result <- err
+			_ = awaitDispatch(ctx, jobs.drain)
+		}
+		return err
+	}, prune)
+}
+
+func TestFlowDispatchRescuedAfterFailureRead(test *testing.T) {
+	pool := sampleSizePool(test)
+	deps := sampleSizeDependencies(pool, true)
+	jobs := &rescuedDispatchJobs{Jobs: deps.Jobs.(*postgres.Jobs), read: make(chan struct{}), resume: make(chan struct{}),
+		drain: make(chan struct{}), result: make(chan error, 1)}
+	deps.Jobs = jobs
+	endpoint := sampleSizeFlow()
+	endpoint.Workers, endpoint.Attempts = 2, 2
+	second, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	endpoint.Dispatch = func(ctx context.Context, _ factory.Services, _ string, state *pilot.State) error {
+		if calls.Add(1) == 1 {
+			return factory.Forbidden("refused")
+		}
+		close(second)
+		state.JobID = "central-job"
+		return awaitDispatch(ctx, release)
+	}
+	id, _ := submitSampleSize(test, startSampleSizeFlow(test, deps, endpoint))
+	defer close(jobs.drain)
+	awaitDispatchTest(test, jobs.read, "attempt 1 failure read")
+	pending := sampleSizeRun(test, deps, id)
+	requeueDispatch(test, pool, pending.Job, "running")
+	awaitDispatchTest(test, second, "attempt 2")
+	waitDispatchJob(test, pool, pending.Job, "running", 2)
+	close(jobs.resume)
+	ctx, cancel := context.WithTimeout(test.Context(), 15*time.Second)
+	defer cancel()
+	if err := waitRelayEvent(test, ctx, jobs.result); !errors.Is(err, platform.ErrUnavailable) {
+		test.Errorf("superseded failure returned %v, want ErrUnavailable", err)
+	}
+	if run := sampleSizeRun(test, deps, id); run.State != "pending" || run.Version != pending.Version || run.FailureCode != "" {
+		test.Errorf("after superseded failure: %+v, want unchanged pending run", run)
+	}
+	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
+		holder, err := deps.Flows.GuardRun(ctx, tx, "price_pilots", "central")
+		if holder != id || err != nil {
+			test.Errorf("guard held by %q, error %v, want %q", holder, err, id)
+		}
+		return nil
+	})
+	close(release)
+	waitDispatchJob(test, pool, pending.Job, "completed", 2)
+	assertSampleSizeRunning(test, sampleSizeRun(test, deps, id))
+}
+
 // replaceBeforeClose runs once, directly before the first statement that ends a River job.
 type replaceBeforeClose struct {
 	once    sync.Once

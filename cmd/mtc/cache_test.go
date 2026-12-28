@@ -10,7 +10,6 @@ func TestAnswerCacheDeclaration(test *testing.T) {
 	const declaration = `"cache":{"ttl":"30s","entries":20}`
 	for _, invalid := range []struct{ name, spec, message string }{
 		{"writes", `{"route":"POST /facilities",` + declaration + `}`, "cache requires a read-only HTTP"},
-		{"resource", `{"route":"GET /facilities/{id}","resource":{"table":"facilities","param":"id"},` + declaration + `}`, "without a resource"},
 		{"kind", `{"kind":"consumer","topic":"facilities.changed",` + declaration + `}`, `field "cache" does not apply`},
 		{"ttl", `{"route":"GET /facilities","cache":{"ttl":"0s","entries":20}}`, "cache.ttl must be a positive duration"},
 		{"entries", `{"route":"GET /facilities","cache":{"ttl":"30s","entries":0}}`, "cache.entries must be a positive whole number"},
@@ -95,8 +94,8 @@ func TestAnswerCacheRefusesBind(test *testing.T) {
 		name, spec, tag string
 		refused         bool
 	}{
-		{"query", `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" query:\"zone\"`", true},
-		{"path", `{"route":"GET /zones/{zone}","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" path:\"zone\"`", true},
+		{"query", `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" query:\"zone\"`", false},
+		{"path", `{"route":"GET /zones/{zone}","cache":{"ttl":"30s","entries":20}}`, "`json:\"-\" path:\"zone\"`", false},
 		{"body only", `{"route":"GET /zones","cache":{"ttl":"30s","entries":20}}`, "`json:\"zone\"`", false},
 		{"no cache", `{"route":"GET /zones/{zone}"}`, "`json:\"-\" path:\"zone\"`", false},
 	} {
@@ -167,5 +166,18 @@ func TestAnswerCacheFilter(test *testing.T) {
 				test.Errorf("generated facility list is missing its cache settings:\n%s", generated)
 			}
 		})
+	}
+}
+
+func TestStringSliceQueryBinding(test *testing.T) {
+	root := test.TempDir()
+	source := strings.Replace(cachedSteps("`json:\"-\" query:\"zone\"`", "func Steps(ctx context.Context, _ factory.Env, input Input) (Output, error) { return Output{}, nil }"), "Zone string", "Zone []string", 1)
+	feature(test, root, "list-zones", `{"route":"GET /zones"}`, source)
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	generated := readFixture(test, filepath.Join(root, "features", "list-zones", "zz_generated.go"))
+	if !strings.Contains(string(generated), `request.URL.Query()["zone"]`) || !strings.Contains(string(generated), "len(request.URL.RawQuery)") {
+		test.Fatal("missing bounded slice query binding")
 	}
 }

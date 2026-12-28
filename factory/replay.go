@@ -1,11 +1,13 @@
 package factory
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
 )
@@ -15,6 +17,7 @@ type ReplaySettings struct {
 	Sink     string
 	MaxItems int
 	Attempts int
+	MaxAge   time.Duration
 }
 
 type replayScope struct {
@@ -62,7 +65,19 @@ func (env Env) Replay(deliveryIDs []string) (err error) {
 		scope.seen[id] = true
 	}
 	for _, id := range ids {
-		delivery, lockError := outbox.LockReplay(tx.ctx, id, scope.Sink, tx.runtime.Deps.Region)
+		var delivery platform.Delivery
+		var lockError error
+		if scope.MaxAge > 0 {
+			bounded, ok := tx.raw.(interface {
+				LockReplaySince(context.Context, string, string, string, time.Time) (platform.Delivery, error)
+			})
+			if !ok || env.Clock == nil {
+				return platform.ErrRejected
+			}
+			delivery, lockError = bounded.LockReplaySince(tx.ctx, id, scope.Sink, tx.runtime.Deps.Region, env.Clock.Now().Add(-scope.MaxAge))
+		} else {
+			delivery, lockError = outbox.LockReplay(tx.ctx, id, scope.Sink, tx.runtime.Deps.Region)
+		}
 		if errors.Is(lockError, platform.ErrNotFound) {
 			return platform.ErrRejected
 		}

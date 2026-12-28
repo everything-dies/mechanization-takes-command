@@ -33,6 +33,8 @@ func (feature *Feature) checkReplay() error {
 	switch {
 	case feature.Replay == nil || !sinkName.MatchString(feature.Replay.Sink) || feature.Replay.MaxItems < 1:
 		return errors.New("replay requires a sink and positive maxItems")
+	case feature.Replay.MaxAge != nil && !positiveDuration(*feature.Replay.MaxAge):
+		return errors.New("replay.maxAge must be a positive duration")
 	case feature.Work != "process" || feature.Tracked == nil || !feature.Idempotent:
 		return errors.New("replay requires an idempotent tracked process")
 	case feature.Permission != "write" || (feature.Tenant != nil && feature.Tenant.From == "none"):
@@ -41,6 +43,11 @@ func (feature *Feature) checkReplay() error {
 		return errors.New("replay requires an audit action")
 	}
 	return nil
+}
+
+func positiveDuration(value string) bool {
+	duration, err := time.ParseDuration(value)
+	return err == nil && duration > 0
 }
 
 func (catalog sinkCatalog) checkReplay(replay *Replay) error {

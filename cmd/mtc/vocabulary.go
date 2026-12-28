@@ -53,8 +53,9 @@ func (guard Guard) name() string { return strings.ReplaceAll(guard.Row, "-", "_"
 
 // Replay selects the destination and batch limit for a resend.
 type Replay struct {
-	Sink     string `json:"sink"`
-	MaxItems int    `json:"maxItems"`
+	Sink     string  `json:"sink"`
+	MaxItems int     `json:"maxItems"`
+	MaxAge   *string `json:"maxAge"`
 }
 
 func (resource Resource) describe() string {
@@ -479,7 +480,7 @@ type Ingress struct {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay", "replay.sink", "replay.maxItems", "replay.maxAge"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},

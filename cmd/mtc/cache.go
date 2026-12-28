@@ -7,8 +7,8 @@ import (
 )
 
 func (feature *Feature) checkCache() error {
-	if !feature.readOnly() || feature.Resource != nil || feature.Idempotent || (feature.Work != "steps" && feature.Work != "list") {
-		return errors.New("cache requires a read-only HTTP steps or list route without a resource")
+	if !feature.readOnly() || feature.Idempotent || (feature.Work != "steps" && feature.Work != "list") {
+		return errors.New("cache requires a read-only HTTP steps or list route")
 	}
 	if feature.Audit.Action != "" {
 		return errors.New("cache cannot be used with audit: a cache hit skips Steps, so a cached route does not write")

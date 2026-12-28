@@ -361,6 +361,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			if err := feature.checkReplay(); err != nil {
 				add("%s", err)
 			}
+		case field == "replay.maxAge" && feature.Replay != nil && feature.Replay.MaxAge == nil:
+			add("replay.maxAge must be a positive duration")
 		case field == "list" && feature.Work != "list":
 			add("field %q only applies to work %q", field, "list")
 		case field == "cache":
@@ -982,6 +984,12 @@ func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked
 		case "string":
 		case "int", "int64":
 			each.number = types.ExprString(field.Type)
+		case "[]string":
+			if query == "" || path != "" || form != "" {
+				problems = append(problems, fmt.Sprintf("Input.%s: []string is only supported for query parameters", each.field))
+				continue
+			}
+			each.number = "[]string"
 		default:
 			problems = append(problems, fmt.Sprintf("Input.%s: a path, query or form parameter must be a string, an int or an int64", each.field))
 			continue
@@ -1293,9 +1301,6 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 		var more []string
 		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart", feature.Tracked != nil)
 		problems = append(problems, more...)
-		if feature.Cache != nil && feature.Work == "steps" && len(bounds) > 0 {
-			problems = append(problems, "cache cannot be used with Bind: a cached steps route cannot bind path, query or form fields into Input")
-		}
 	}
 	if len(problems) > 0 {
 		return "", fmt.Errorf("%s (feature %s):\n  - %s", dir, feature.name, strings.Join(problems, "\n  - "))
@@ -1389,6 +1394,10 @@ func bind(bounds []bound) string {
 	}
 	text := []byte("Bind: func(input *Input, request *http.Request) error {\n")
 	for _, each := range bounds {
+		if each.number == "[]string" {
+			text = fmt.Appendf(text, "if len(request.URL.RawQuery) > 1<<20 { return factory.Status{Code: http.StatusRequestURITooLong, Message: \"the query exceeds its size limit\"} }\ninput.%s = request.URL.Query()[%q]\n", each.field, each.query)
+			continue
+		}
 		if each.number == "" {
 			if each.form != "" {
 				text = fmt.Appendf(text, "input.%s = factory.FormText(request, %q)\n", each.field, each.form)
@@ -1584,8 +1593,11 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 				tracked.Route, tracked.Attempts, duration(tracked.Timeout), duration(tracked.Retain))
 		}
 		if replay := feature.Replay; replay != nil {
-			text += fmt.Sprintf("Replay: &factory.ReplaySettings{Sink: %q, MaxItems: %d, Attempts: %d},\n",
-				replay.Sink, replay.MaxItems, feature.replayAttempts)
+			text += fmt.Sprintf("Replay: &factory.ReplaySettings{Sink: %q, MaxItems: %d, Attempts: %d", replay.Sink, replay.MaxItems, feature.replayAttempts)
+			if replay.MaxAge != nil {
+				text += ", MaxAge: " + duration(*replay.MaxAge)
+			}
+			text += "},\n"
 		}
 		if feature.readOnly() {
 			text += "ReadOnly: true,\n"

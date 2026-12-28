@@ -84,6 +84,10 @@ func (transaction *transaction) InsertDelivery(ctx context.Context, delivery pla
 }
 
 func (transaction *transaction) LockReplay(ctx context.Context, id, sink, region string) (platform.Delivery, error) {
+	return transaction.LockReplaySince(ctx, id, sink, region, time.Time{})
+}
+
+func (transaction *transaction) LockReplaySince(ctx context.Context, id, sink, region string, cutoff time.Time) (platform.Delivery, error) {
 	delivery := platform.Delivery{Sink: sink}
 	// Lock the event before the delivery so retention cannot remove it during a replay.
 	err := transaction.native.QueryRow(ctx, `
@@ -91,8 +95,8 @@ func (transaction *transaction) LockReplay(ctx context.Context, id, sink, region
 		FROM public.outbox_deliveries AS original
 		JOIN public.outbox_messages AS event ON (event.tenant, event.id) = (original.tenant, original.message_id)
 		WHERE original.tenant = $1 AND original.id = $2 AND original.sink = $3
-		  AND original.replay_number = 0 AND event.region = $4
-		FOR KEY SHARE OF event`, transaction.tenant, id, sink, region).Scan(&delivery.MessageID)
+		  AND original.replay_number = 0 AND event.region = $4 AND original.created_at >= $5
+		FOR KEY SHARE OF event`, transaction.tenant, id, sink, region, cutoff).Scan(&delivery.MessageID)
 	if err != nil {
 		return delivery, mapError(err)
 	}

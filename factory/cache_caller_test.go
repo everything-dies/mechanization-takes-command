@@ -110,16 +110,9 @@ func TestAnswerCacheRefusesAudit(test *testing.T) {
 func TestAnswerCacheRefusesBindOnSteps(test *testing.T) {
 	endpoint := answerTestEndpoint("facilities")
 	endpoint.Bind = func(*struct{}, *http.Request) error { return nil }
-	_, err := Build(answerTestDependencies(&answerTestStore{}), func(runtime *Runtime, service *Service) error {
-		return Serve(runtime, service, endpoint)
-	})
-	if err == nil || !strings.Contains(err.Error(), "cannot use Bind") {
-		test.Fatalf("Serve = %v, want a refusal of Bind on a cached steps endpoint", err)
-	}
-	endpoint.Cache = nil
 	if _, err := Build(answerTestDependencies(&answerTestStore{}), func(runtime *Runtime, service *Service) error {
 		return Serve(runtime, service, endpoint)
 	}); err != nil {
-		test.Fatalf("an endpoint without a cache can use Bind: %v", err)
+		test.Fatal(err)
 	}
 }

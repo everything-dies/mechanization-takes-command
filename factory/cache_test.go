@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -299,5 +300,136 @@ func TestAnswerCacheKeysFacilityLists(test *testing.T) {
 	page("officer", "", "Alfama")
 	if got := database.transactions.Load(); got != 5 {
 		test.Fatalf("transactions = %d, want 5", got)
+	}
+}
+
+func TestAnswerCacheBoundPathAndTenant(test *testing.T) {
+	database := &answerTestStore{}
+	type input struct {
+		ID string `json:"-"`
+	}
+	endpoint := Endpoint[input, struct{}, string]{
+		Name: "read-zone", Route: "GET /zones/{id}", Permission: "read", ReadOnly: true,
+		Cache:    &CacheSettings{TTL: time.Minute, Entries: 20},
+		Bind:     func(value *input, request *http.Request) error { value.ID = request.PathValue("id"); return nil },
+		Validate: func(input) error { return nil }, Authorize: func(platform.Identity, struct{}, input) error { return nil },
+		Steps: func(_ context.Context, env Env, _ struct{}, value input) (string, error) {
+			return env.Caller.Tenant + "/" + value.ID, nil
+		},
+	}
+	service, err := Build(answerTestDependencies(database), func(runtime *Runtime, service *Service) error { return Serve(runtime, service, endpoint) })
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	for _, item := range []struct{ path, token, want string }{{"/zones/a", "officer", `"lisbon/a"`}, {"/zones/a", "officer", `"lisbon/a"`}, {"/zones/b", "officer", `"lisbon/b"`}, {"/zones/a", "porto", `"porto/a"`}} {
+		reply := tenantRequest(test, service, http.MethodGet, item.path, item.token)
+		if reply.Code != http.StatusOK || strings.TrimSpace(reply.Body.String()) != item.want {
+			test.Fatalf("%s: %d %s", item.path, reply.Code, reply.Body)
+		}
+	}
+	if got := database.transactions.Load(); got != 3 {
+		test.Fatalf("transactions = %d, want 3", got)
+	}
+}
+
+func TestDeleteJSONAndEmptyBody(test *testing.T) {
+	type input struct {
+		Name string `json:"name"`
+	}
+	endpoint := Endpoint[input, struct{}, string]{
+		Name: "delete-zone", Route: "DELETE /zones", Permission: "read", ReadOnly: true,
+		Validate: func(input) error { return nil }, Authorize: func(platform.Identity, struct{}, input) error { return nil },
+		Steps: func(_ context.Context, _ Env, _ struct{}, value input) (string, error) { return value.Name, nil },
+	}
+	service, err := Build(answerTestDependencies(&answerTestStore{}), func(runtime *Runtime, service *Service) error { return Serve(runtime, service, endpoint) })
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	for _, item := range []struct {
+		body, want string
+		status     int
+	}{{`{"name":"a"}`, `"a"`, 200}, {"", `""`, 200}, {`{"name":`, "", 400}} {
+		request := httptest.NewRequestWithContext(test.Context(), http.MethodDelete, "/zones", strings.NewReader(item.body))
+		request.Header.Set("Authorization", "Bearer officer")
+		reply := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(reply, request)
+		if reply.Code != item.status || item.want != "" && strings.TrimSpace(reply.Body.String()) != item.want {
+			test.Fatalf("body %q: %d %s", item.body, reply.Code, reply.Body)
+		}
+	}
+}
+
+func TestAnswerCacheResourceAuthorizesEveryRequest(test *testing.T) {
+	database := &answerTestStore{Store: newPostgresStore(test)}
+	if err := database.Store.Transaction(test.Context(), platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error { _, err := tx.Put("zones", "a", "value", platform.Absent); return err }); err != nil {
+		test.Fatal(err)
+	}
+	var calls, authorizations int
+	endpoint := Endpoint[struct{}, string, string]{
+		Name: "read-zone", Route: "GET /zones/{id}", Permission: "read", ReadOnly: true,
+		Resource: &Source{Table: "zones", Param: "id"}, Cache: &CacheSettings{TTL: time.Minute, Entries: 20},
+		Validate: func(struct{}) error { return nil },
+		Authorize: func(caller platform.Identity, _ string, _ struct{}) error {
+			authorizations++
+			if caller.UserID == "reader" {
+				return Forbidden("denied")
+			}
+			return nil
+		},
+		Steps: func(_ context.Context, _ Env, value string, _ struct{}) (string, error) { calls++; return value, nil },
+	}
+	service, err := Build(answerTestDependencies(database), func(runtime *Runtime, service *Service) error { return Serve(runtime, service, endpoint) })
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	for _, item := range []struct {
+		token  string
+		status int
+	}{{"officer", 200}, {"reader", 403}, {"officer", 200}} {
+		response := tenantRequest(test, service, http.MethodGet, "/zones/a", item.token)
+		if response.Code != item.status {
+			test.Fatalf("%s: %d %s", item.token, response.Code, response.Body)
+		}
+	}
+	if calls != 1 || authorizations != 3 {
+		test.Fatalf("steps=%d authorizations=%d", calls, authorizations)
+	}
+}
+
+func TestAnswerCacheBindIncludesHeaders(test *testing.T) {
+	type input struct {
+		Value string `json:"-"`
+	}
+	database := &answerTestStore{}
+	endpoint := Endpoint[input, struct{}, string]{
+		Name: "read-zone", Route: "GET /zones", Permission: "read", ReadOnly: true,
+		Cache: &CacheSettings{TTL: time.Minute, Entries: 20},
+		Bind: func(value *input, request *http.Request) error {
+			value.Value = request.Header.Get("X-Selection")
+			return nil
+		},
+		Validate: func(input) error { return nil }, Authorize: func(platform.Identity, struct{}, input) error { return nil },
+		Steps: func(_ context.Context, _ Env, _ struct{}, value input) (string, error) { return value.Value, nil },
+	}
+	service, err := Build(answerTestDependencies(database), func(runtime *Runtime, service *Service) error { return Serve(runtime, service, endpoint) })
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	for _, selection := range []string{"a", "b", "a"} {
+		request := httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/zones", nil)
+		request.Header.Set("Authorization", "Bearer officer")
+		request.Header.Set("X-Selection", selection)
+		reply := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(reply, request)
+		if reply.Code != http.StatusOK || strings.TrimSpace(reply.Body.String()) != `"`+selection+`"` {
+			test.Fatalf("selection %s: %d %s", selection, reply.Code, reply.Body)
+		}
+	}
+	if got := database.transactions.Load(); got != 2 {
+		test.Fatalf("transactions = %d, want 2", got)
 	}
 }

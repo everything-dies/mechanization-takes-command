@@ -198,7 +198,7 @@ Declare the types that the build names, with these exact names. Their fields are
 func WriteStatus(writer http.ResponseWriter, status Status)
 ```
 
-**Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
+**Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`; query parameters may also be `[]string`, which receives all repeated values and limits the query string to 1 MiB. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
 
 ```go
 type Input struct {
@@ -302,14 +302,14 @@ func (env Env) Publish(topic string, body any) error
 func (env Env) Replay(deliveryIDs []string) error
 ```
 
-`Replay` is available to an audited, idempotent tracked process with city write permission. It locks and verifies each original delivery in the caller's city and declared sink. Unknown, out-of-scope and duplicate IDs, and batches exceeding `replay.maxItems`, fail the operation. Each new delivery and its job commit with the operation. The original delivery, event bytes and outside delivery key remain the same. The `Audit` contract supplies a reason in `Change.Detail["reason"]`. The runtime records the initiating actor, original delivery ID and `replayNumber` for each resend. A duplicate accepted command returns the first operation.
+`Replay` is available to an audited, idempotent tracked process with city write permission. It locks and verifies each original delivery in the caller's city and declared sink. Unknown, out-of-scope, expired and duplicate IDs, and batches exceeding `replay.maxItems`, fail the operation. Each new delivery and its job commit with the operation. The original delivery, event bytes and outside delivery key remain the same. The `Audit` contract supplies a reason in `Change.Detail["reason"]`. The runtime records the initiating actor, original delivery ID and `replayNumber` for each resend. A duplicate accepted command returns the first operation.
 
 | Relay contract | Behavior |
 |---|---|
 | `OutboxWorkers` | Generated from the catalogue's `workers` setting. A deployment that supplies sinks and a job adapter uses it when starting the relay. |
 | `RelayJobs` | Registers one queue per sink. River retries transient failures within the job's attempt limit and cancels permanent refusals. Persisting a send result gets a fresh timeout from River's configured job timeout. An unset or unlimited job timeout uses River's default for persistence. |
 | `RelayTx` | Resolves the job's city, loads its event in that city's scope and records the outcome. The sink call runs outside the transaction. A successful send and job completion commit together. A sent delivery completes without repeating the call. |
-| `ReplayTx` | Locks each original delivery in its city and assigns the next replay number for its event and sink. |
+| `ReplayTx` | Locks each original delivery in its city and assigns the next replay number for its event and sink. When `replay.maxAge` is set, the transaction must also implement `LockReplaySince(context.Context, string, string, string, time.Time) (platform.Delivery, error)`, applying the supplied cutoff to the original delivery creation time. |
 | `outbox_deliveries.error_code` | Stores `refused` or `exhausted` for terminal failures. Outside error details stay out of the delivery and job records. |
 | `outbox_deliveries.attempts` | Records the attempt that committed a terminal outcome. For deliveries without a recorded count, status reads the River count when the job is available. |
 | `outbox_deliveries.updated_at` | Records when the delivery was staged or its terminal outcome was written. Deliveries predating this field use the event creation time. |
@@ -388,7 +388,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `list.size` | the default positive page size. |
 | `list.max` | the maximum permitted page size. |
 | `list.count` | set to true to include the total number of rows matching the filter. |
-| `cache` | reuses read-only HTTP `steps` or `list` answers with no resource, for example `"cache": {"ttl": "30s", "entries": 2000}`. Each request still checks identity, grants, rate limits, `Validate`, `Restrict` and `Authorize`. The answer must be safe to share across callers with the same city and input. A cached list's `Filter` must leave its caller parameter unused. A cached `steps` route gets an `env` whose `Caller` holds the city and nothing else of the caller, so every caller of the city gets the same answer. The build refuses a cached `steps` route whose `Steps` reads `env.Caller` or passes `env` on, and a cached `steps` route that binds `path`, `query` or `form` fields into `Input` (a `Bind` can fill a field that the cache key does not hold). `Authorize` still runs for each request, on a cache hit too. `Optional` and `Format` run on every request. The runtime reads from the store if it cannot restore the output those contracts receive from JSON. |
+| `cache` | reuses read-only HTTP `steps` or `list` answers, for example `"cache": {"ttl": "30s", "entries": 2000}`. Each request still checks identity, grants, rate limits, `Validate`, `Restrict` and `Authorize`. The answer must be safe to share across callers with the same city and input. A cached list's `Filter` must leave its caller parameter unused. A cached `steps` route gets an `env` whose `Caller` holds the city and nothing else of the caller, so every caller of the city gets the same answer. The build refuses a cached `steps` route whose `Steps` reads `env.Caller` or passes `env` on,; the key includes the escaped path and normalized query, and includes request headers for a `steps` route with a binding. Resource-backed routes load and authorize the resource on every request. `Authorize` still runs for each request, on a cache hit too. `Optional` and `Format` run on every request. The runtime reads from the store if it cannot restore the output those contracts receive from JSON. |
 | `cache.ttl` | a positive Go duration from the time an answer is stored. Read hits leave its expiry intact. |
 | `cache.entries` | the positive whole number of answers the feature can keep on each replica. |
 | `Runtime.Caches.Clear(feature)` | clears one feature's answers on the current replica in tests. |
@@ -406,6 +406,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `replay` | enables resend for an audited, idempotent tracked process in a city. |
 | `replay.sink` | the allowed sink name from `outbox/sinks.json`. |
 | `replay.maxItems` | the positive limit on original deliveries per operation. |
+| `replay.maxAge` | optional positive duration limiting the age of original deliveries eligible for replay, measured by the runtime clock. |
 | `calls` | the policy of each service. A service that is not named gets the default policy. |
 | `resource.table` | the document table holding the resource. |
 | `resource.row` | a relational table in `store/tables`. Declare its model as an alias, for example `type Resource = tables.Tariff`. |
@@ -451,7 +452,7 @@ For each request, the build does these steps in this order:
 4. It resolves the tenant.
 5. It checks the required grant (403).
 6. It checks the replica rate limit (429 with `Retry-After` rounded up to whole seconds). For an idempotent request, a read-only lookup rejects a key owned by another principal with 409 before the feature contracts run.
-7. It decodes the body (400) and fills the path and query parameters.
+7. It decodes the bounded JSON body for POST, PUT, PATCH and DELETE (400), accepting an empty body, and fills the path and query parameters.
 8. It calls **`Validate`** (400).
 9. It calls **`Restrict`** with the city's flag values, when declared (400).
 10. Without a resource, it calls **`Authorize`** (403). With `process`, it gives the item to a worker and answers 202 `{"accepted": true}`, or 503 when the buffer is full. The request stops here for `process`.

@@ -203,13 +203,10 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("the Validate and Authorize contracts are needed")
 	case endpoint.Cache != nil && (endpoint.Cache.TTL <= 0 || endpoint.Cache.Entries < 1):
 		return errors.New("cache requires a positive ttl and entry count")
-	case endpoint.Cache != nil && (!endpoint.ReadOnly && endpoint.Permission != "read" || endpoint.Resource != nil ||
-		endpoint.Row != nil || endpoint.Idempotent || (endpoint.Steps == nil && endpoint.list == nil)):
-		return errors.New("cache requires a read-only steps or list endpoint without a resource")
+	case endpoint.Cache != nil && (!endpoint.ReadOnly && endpoint.Permission != "read" || endpoint.Idempotent || (endpoint.Steps == nil && endpoint.list == nil)):
+		return errors.New("cache requires a read-only steps or list endpoint")
 	case endpoint.Cache != nil && (endpoint.AuditSettings.Action != "" || endpoint.Audit != nil):
 		return errors.New("a cached endpoint cannot record an audit, because a cache hit skips Steps and so skips the write")
-	case endpoint.Cache != nil && endpoint.Bind != nil && endpoint.list == nil:
-		return errors.New("a cached steps endpoint cannot use Bind, which can fill a field that the cache key does not hold")
 	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || process || endpoint.Idempotent):
 		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
@@ -224,7 +221,7 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("tracked process cannot use a Bind function")
 	case endpoint.Replay != nil && (endpoint.Tracked == nil || !endpoint.Idempotent || endpoint.Permission != "write" ||
 		endpoint.Tenant.From == "none" || endpoint.AuditSettings.Action == "" || endpoint.Audit == nil ||
-		endpoint.Replay.Sink == "" || endpoint.Replay.MaxItems < 1 || endpoint.Replay.Attempts < 1):
+		endpoint.Replay.Sink == "" || endpoint.Replay.MaxItems < 1 || endpoint.Replay.Attempts < 1 || endpoint.Replay.MaxAge < 0):
 		return errors.New("replay requires an audited, idempotent tracked process with a city write grant, sink, and positive limits")
 	case endpoint.list != nil && (endpoint.Resource != nil || endpoint.Idempotent || endpoint.Optional != nil):
 		return errors.New("a list takes no resource, idempotent or optional")
@@ -285,7 +282,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 	}
 	var input I
 	var uploaded *File
-	if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch {
+	if request.Method == http.MethodPost || request.Method == http.MethodPut || request.Method == http.MethodPatch || request.Method == http.MethodDelete {
 		format := endpoint.Request.Format
 		if format == "" {
 			format = "json"
@@ -363,6 +360,13 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			return Fail(writer, err)
 		}
 	}
+	cacheInput := any(input)
+	if endpoint.Bind != nil && endpoint.list == nil {
+		cacheInput = struct {
+			Input   any
+			Headers http.Header
+		}{input, request.Header}
+	}
 	var output O
 	var loaded R
 	var version int64
@@ -392,6 +396,38 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 		if list != nil {
 			page, listError := list(ctx, raw, identity, input)
 			return endpoint.Status, page, listError
+		}
+		if endpoint.Resource != nil && endpoint.cache != nil {
+			encoded, cacheError := runtime.loadAnswer(ctx, endpoint.cache, identity.Tenant, cacheInput, request, uploaded, func() (json.RawMessage, error) {
+				var stepsError error
+				output, stepsError = endpoint.Steps(ctx, env, loaded, input)
+				if stepsError != nil {
+					return nil, stepsError
+				}
+				encoded, encodingError := json.Marshal(output)
+				if encodingError != nil {
+					return nil, encodingError
+				}
+				if endpoint.Optional != nil || endpoint.Response.Format == "file" {
+					var restored O
+					if json.Unmarshal(encoded, &restored) != nil || !reflect.DeepEqual(output, restored) {
+						return nil, errAnswerSnapshot
+					}
+				}
+				return encoded, nil
+			})
+			if errors.Is(cacheError, errAnswerSnapshot) {
+				return endpoint.Status, output, nil
+			}
+			if cacheError != nil {
+				return 0, nil, cacheError
+			}
+			if endpoint.Optional != nil || endpoint.Response.Format == "file" {
+				if decodeError := json.Unmarshal(encoded, &output); decodeError != nil {
+					return 0, nil, decodeError
+				}
+			}
+			return endpoint.Status, encoded, nil
 		}
 		result, stepsError := endpoint.Steps(ctx, env, loaded, input)
 		if stepsError != nil {
@@ -438,7 +474,11 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			}
 			return encoded, txError
 		}
-		body, err = runtime.loadAnswer(ctx, endpoint.cache, identity.Tenant, input, request, uploaded, func() (json.RawMessage, error) {
+		cache := endpoint.cache
+		if endpoint.Resource != nil {
+			cache = nil
+		}
+		body, err = runtime.loadAnswer(ctx, cache, identity.Tenant, cacheInput, request, uploaded, func() (json.RawMessage, error) {
 			encoded, txError := transact()
 			if txError == nil && endpoint.cache != nil && postprocess {
 				var restored O

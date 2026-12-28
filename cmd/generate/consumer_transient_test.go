@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,9 +18,6 @@ func TestGeneratedConsumerUsesDeclaredTransient(test *testing.T) {
 		test.Fatal(err)
 	}
 	feature(test, root, name, declaration, string(contract))
-	if generateError := run(test, root); generateError != nil {
-		test.Fatal(generateError)
-	}
 
 	outputRoot, err := os.OpenRoot(root)
 	if err != nil {
@@ -30,10 +28,28 @@ func TestGeneratedConsumerUsesDeclaredTransient(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	moduleFile := fmt.Sprintf("module example.com/checkout\n\ngo 1.27.5\n\nrequire %s v0.0.0\nreplace %s => %q\n",
-		serviceContractsModule, serviceContractsModule, moduleRoot)
-	if writeError := outputRoot.WriteFile("go.mod", []byte(moduleFile), 0o600); writeError != nil {
-		test.Fatal(writeError)
+	const consumer = "example.com/checkout"
+	moduleFile := strings.Replace(string(readFixture(test, "../../go.mod")), serviceContractsModule, consumer, 1)
+	moduleFile += fmt.Sprintf("\nrequire %s v0.0.0\nreplace %s => %q\n", serviceContractsModule, serviceContractsModule, moduleRoot)
+	for name, data := range map[string][]byte{
+		"go.mod":                              []byte(moduleFile),
+		"go.sum":                              readFixture(test, "../../go.sum"),
+		"store/shared.json":                   readFixture(test, "../../store/shared.json"),
+		"services/driver-schema/service.json": readFixture(test, "../../services/driver-schema/service.json"),
+		"services/driver-schema/openapi.yaml": readFixture(test, "../../services/driver-schema/openapi.yaml"),
+	} {
+		if err = outputRoot.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			test.Fatal(err)
+		}
+		if err = outputRoot.WriteFile(name, data, 0o600); err != nil {
+			test.Fatal(err)
+		}
+	}
+	if err = generate(filepath.Join(root, "features"), filepath.Join(root, "service")); err != nil {
+		test.Fatal(err)
+	}
+	if _, err = outputRoot.Stat("factory/zz_services.go"); !os.IsNotExist(err) {
+		test.Fatalf("unexpected core handles: %v", err)
 	}
 	runtimeTest, err := os.ReadFile("testdata/consumer-transient/contracts_test.go")
 	if err != nil {
@@ -42,7 +58,7 @@ func TestGeneratedConsumerUsesDeclaredTransient(test *testing.T) {
 	if err := outputRoot.WriteFile(filepath.Join("features", name, "contracts_test.go"), runtimeTest, 0o600); err != nil {
 		test.Fatal(err)
 	}
-	runConsumer := exec.CommandContext(test.Context(), "go", "test", "-race", "-mod=mod", "./features/sync-driver-groups")
+	runConsumer := exec.CommandContext(test.Context(), "go", "test", "-race", "-mod=readonly", "./...")
 	runConsumer.Dir = root
 	if output, err := runConsumer.CombinedOutput(); err != nil {
 		test.Fatalf("run generated consumer: %v\n%s", err, output)

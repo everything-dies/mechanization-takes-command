@@ -26,12 +26,11 @@ func (endpoint FlowEndpoint[I, S, R]) registerSchedules(runtime *Runtime, servic
 		return err
 	}
 	task.Name, task.Interval, task.Task, task.sweep = endpoint.Name+".poll", endpoint.Name+".poll", "poll", nil
-	task.Policies, task.Transient = endpoint.Policies, endpoint.Transient
+
 	task.poll = func(ctx, parent context.Context, _ Env, tick Tick, lease platform.Lease) (bool, error) {
-		services := scheduleServices(runtime, task)
 		return endpoint.scanRuns(ctx, parent, runtime, tick, lease, flowRunning, false,
 			func(ctx, fenced context.Context, run platform.FlowRun, _ bool) (bool, error) {
-				return endpoint.pollRun(ctx, fenced, runtime, services, run)
+				return endpoint.pollRun(ctx, fenced, runtime, run)
 			})
 	}
 	return RegisterSchedule(runtime, service, task)
@@ -152,7 +151,7 @@ func (endpoint FlowEndpoint[I, S, R]) changeFlow(ctx context.Context, runtime *R
 
 var safeFlowFailure = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runtime *Runtime, services Services, found platform.FlowRun) (bool, error) {
+func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runtime *Runtime, found platform.FlowRun) (bool, error) {
 	// Without a final answer, only the expiry can end the run. The lock checks the time again after the call.
 	trigger := flowExpire
 	var answer PollOutcome[R]
@@ -162,7 +161,7 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 			trigger = flowOutsideFailure // the transition finds the unreadable state again and gives it its own code
 		} else {
 			var err error
-			if answer, err = endpoint.Poll(ctx, services, state); err != nil {
+			if answer, err = endpoint.Poll(ctx, state); err != nil {
 				return false, err
 			}
 			switch answer.Status {

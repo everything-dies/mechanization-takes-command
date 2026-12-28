@@ -1,4 +1,4 @@
-package factory
+package factory_test
 
 import (
 	"context"
@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	occupancy "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client"
@@ -54,7 +56,7 @@ func (server *occupancyRPCServer) GetOccupancy(ctx context.Context, _ *occupancy
 	return &occupancy.GetOccupancyResponse{OccupiedSpaces: 7, Capacity: 20}, nil
 }
 
-func startOccupancyRPC(test *testing.T, server *occupancyRPCServer, credentialSource platform.Credentials) *Occupancy {
+func startOccupancyRPC(test *testing.T, server *occupancyRPCServer, credentialSource platform.Credentials) *app.Occupancy {
 	test.Helper()
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -82,7 +84,7 @@ func startOccupancyRPC(test *testing.T, server *occupancyRPCServer, credentialSo
 	go func() { _ = grpcServer.Serve(listener) }()
 	test.Cleanup(func() { grpcServer.Stop(); _ = listener.Close() })
 	tlsConfig := &tls.Config{RootCAs: trust, ServerName: "localhost", MinVersion: tls.VersionTLS12}
-	handle, err := NewOccupancy("passthrough:///occupancy-test", credentialSource, tlsConfig, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+	handle, err := app.NewOccupancy("passthrough:///occupancy-test", credentialSource, tlsConfig, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 		return listener.DialContext(ctx)
 	}))
 	if err != nil {
@@ -120,7 +122,7 @@ func TestOccupancySendsCredentialsTraceAndMapsGRPCCodes(test *testing.T) {
 	} {
 		test.Run(fixture.code.String(), func(test *testing.T) {
 			server.code.Store(uint32(fixture.code))
-			service := handle.WithOccupancyPolicy(Policy{Attempts: 1})
+			service := handle.WithOccupancyPolicy(factory.Policy{Attempts: 1})
 			_, err := service.GetOccupancy(ctx, &occupancy.GetOccupancyRequest{FacilityId: "central"})
 			<-server.metadata
 			if !errors.Is(err, fixture.want) {
@@ -146,10 +148,10 @@ func TestOccupancySharesAudienceTokenAndRefreshesAfterUnauthenticated(test *test
 	handle := startOccupancyRPC(test, server, platform.ClientCredentials{
 		Context: test.Context(), TokenURL: tokenEndpoint.URL, ClientID: "occupancy-client", ClientSecret: "test-secret",
 	})
-	policy := Policy{Attempts: 1, Timeout: 10 * time.Second}
+	policy := factory.Policy{Attempts: 1, Timeout: 10 * time.Second}
 	first := handle.WithOccupancyPolicy(policy)
 	second := handle.WithOccupancyPolicy(policy)
-	call := func(service *Occupancy) {
+	call := func(service *app.Occupancy) {
 		result, err := service.GetOccupancy(test.Context(), &occupancy.GetOccupancyRequest{FacilityId: "central"})
 		if err != nil || result.GetOccupiedSpaces() != 7 {
 			test.Errorf("GetOccupancy result = %v, error = %v", result, err)
@@ -187,22 +189,22 @@ func TestOccupancySharesAudienceTokenAndRefreshesAfterUnauthenticated(test *test
 }
 
 func TestGRPCServiceDropsTokenAfterSingleAttemptUnauthenticated(test *testing.T) {
-	credentials := &rotatingCredentials{}
-	serviceCredentials := newGRPCServiceCredentials(credentials, "audience")
-	policy := Policy{Attempts: 1, Failures: 3, Cooldown: time.Second}
+	tokens := &rotatingCredentials{}
+	serviceCredentials := factory.NewGRPCServiceCredentials(tokens, "audience")
+	policy := factory.Policy{Attempts: 1, Failures: 3, Cooldown: time.Second}
 	calls := 0
 	call := func() (string, error) {
-		return RunGRPCService(context.Background(), policy, NewBreaker(3, time.Second), false, serviceCredentials, func(_ context.Context, source *grpcTokenSource) (string, error) {
+		return factory.RunGRPCService(context.Background(), factory.NewServiceHandle(policy), false, serviceCredentials, func(_ context.Context, source credentials.PerRPCCredentials) (string, error) {
 			calls++
-			token, err := source.source.Token()
+			headers, err := source.GetRequestMetadata(test.Context())
 			if err != nil {
 				return "", err
 			}
 			if calls == 1 {
 				return "", status.Error(codes.Unauthenticated, "token rejected")
 			}
-			if token.AccessToken != "credential-2" {
-				return "", fmt.Errorf("second token=%q", token.AccessToken)
+			if headers["authorization"] != "Bearer credential-2" {
+				return "", errors.New("second call did not use the refreshed token")
 			}
 			return "ok", nil
 		})
@@ -210,8 +212,8 @@ func TestGRPCServiceDropsTokenAfterSingleAttemptUnauthenticated(test *testing.T)
 	if _, err := call(); !errors.Is(err, platform.ErrRejected) || calls != 1 {
 		test.Fatalf("single attempt error=%v, calls=%d", err, calls)
 	}
-	if result, err := call(); err != nil || result != "ok" || calls != 2 || credentials.requests.Load() != 2 {
-		test.Fatalf("second result=%q, calls=%d, credential sources=%d, error=%v", result, calls, credentials.requests.Load(), err)
+	if result, err := call(); err != nil || result != "ok" || calls != 2 || tokens.requests.Load() != 2 {
+		test.Fatalf("second result=%q, calls=%d, credential sources=%d, error=%v", result, calls, tokens.requests.Load(), err)
 	}
 }
 

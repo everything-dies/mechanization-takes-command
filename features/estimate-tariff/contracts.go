@@ -4,7 +4,7 @@ package estimatetariff
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
 )
@@ -34,7 +34,7 @@ func Validate(input Input) error {
 func Authorize(platform.Identity, Input) error { return nil }
 
 // Ask gets the estimate without opening a store transaction.
-func Ask(ctx context.Context, services factory.Services, input Input) (Output, error) {
+func Ask(ctx context.Context, services app.Services, input Input) (Output, error) {
 	result, err := services.Optimizer.EstimateRates(ctx, &optimizer.EstimateRequest{FacilityId: input.FacilityID, Days: input.Days})
 	if err != nil {
 		return Output{}, err

@@ -24,8 +24,8 @@ func flowScheduleEndpoint() FlowEndpoint[struct{}, string, int] {
 		Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}) error { return nil },
 		Same:     func(input struct{}) any { return input },
 		Begin:    func(context.Context, Env, string, struct{}) (string, error) { return "day-rate", nil },
-		Dispatch: func(context.Context, Services, string, *string) error { return nil },
-		Poll: func(context.Context, Services, string) (PollOutcome[int], error) {
+		Dispatch: func(context.Context, string, *string) error { return nil },
+		Poll: func(context.Context, string) (PollOutcome[int], error) {
 			return PollOutcome[int]{Status: PollPending}, nil
 		},
 	}
@@ -98,7 +98,7 @@ func TestFlowPollOutcomes(test *testing.T) {
 			run := seedFlow(test, runtime, flowRunning, 1, scenario.initialData, clock.Now().Add(time.Second), true)
 			endpoint := flowScheduleEndpoint()
 			calls := 0
-			endpoint.Poll = func(_ context.Context, _ Services, state string) (PollOutcome[int], error) {
+			endpoint.Poll = func(_ context.Context, state string) (PollOutcome[int], error) {
 				calls++
 				if state != "day-rate" {
 					test.Errorf("Poll saved state = %q, want day-rate", state)
@@ -215,7 +215,7 @@ func TestFlowPollReplicaFence(test *testing.T) {
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var pollError error
 	var calls atomic.Int32
-	endpoint.Poll = func(ctx context.Context, _ Services, _ string) (PollOutcome[int], error) {
+	endpoint.Poll = func(ctx context.Context, _ string) (PollOutcome[int], error) {
 		if calls.Add(1) == 1 {
 			close(entered)
 		}

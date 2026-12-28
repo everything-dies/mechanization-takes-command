@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
@@ -17,7 +18,7 @@ type Observation struct {
 	Name     string
 }
 
-func Fetch(ctx context.Context, services factory.Services, _ factory.Tick, page factory.PageRequest) (factory.Page[Observation], error) {
+func Fetch(ctx context.Context, services app.Services, _ factory.Tick, page factory.PageRequest) (factory.Page[Observation], error) {
 	if page.Limit < 1 || page.Limit > 1000 {
 		return factory.Page[Observation]{}, errors.New("invalid driver-group page limit")
 	}

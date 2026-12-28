@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 )
 
@@ -18,11 +19,11 @@ func TestFetchUsesDriverSchemaHTTPPage(test *testing.T) {
 		_, _ = writer.Write([]byte(`{"items":[{"id":"resident","revision":"r2","name":"Residents"}],"next":"done"}`))
 	}))
 	defer server.Close()
-	handle, err := factory.NewDriverSchema(server.URL)
+	handle, err := app.NewDriverSchema(server.URL)
 	if err != nil {
 		test.Fatal(err)
 	}
-	page, err := Fetch(test.Context(), factory.Services{DriverSchema: handle}, factory.Tick{}, factory.PageRequest{Limit: 10})
+	page, err := Fetch(test.Context(), app.Services{DriverSchema: handle}, factory.Tick{}, factory.PageRequest{Limit: 10})
 	if err != nil {
 		test.Fatal(err)
 	}

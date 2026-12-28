@@ -381,7 +381,7 @@ func Run(ctx context.Context, env factory.Env, tick factory.Tick) error { return
 func TestScheduleStubsIncludeRunAndEnsure(test *testing.T) {
 	for _, fixture := range []struct{ name, spec, signature string }{
 		{"seed-tariff-templates", `{"kind":"schedule","trigger":"startup","scope":"tenant","task":"run","deadline":"2m"}`, "func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
-		{"ensure-pilot-layers", `{"kind":"schedule","trigger":"startup","scope":"region","task":"ensure","deadline":"2m"}`, "func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+		{"ensure-pilot-layers", `{"kind":"schedule","trigger":"startup","scope":"region","task":"ensure","deadline":"2m"}`, "func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error"},
 	} {
 		root := test.TempDir()
 		feature(test, root, fixture.name, fixture.spec, "")
@@ -572,8 +572,8 @@ func TestANewFeatureGetsAStubOfEveryContract(test *testing.T) {
 		test.Fatal(readError)
 	}
 	for _, want := range []string{"package placeorder", "type State struct{}", "func Authorize(caller platform.Identity, input Input) error",
-		"func StepAuthorize(ctx context.Context, services factory.Services, key string, state *State) error",
-		"func UndoAuthorize(ctx context.Context, services factory.Services, key string, state State) error", "func Finish("} {
+		"func StepAuthorize(ctx context.Context, services app.Services, key string, state *State) error",
+		"func UndoAuthorize(ctx context.Context, services app.Services, key string, state State) error", "func Finish("} {
 		if !strings.Contains(string(stub), want) {
 			test.Errorf("the stub lacks %q", want)
 		}

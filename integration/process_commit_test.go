@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -47,13 +48,18 @@ func trackedService(test *testing.T, ctx context.Context, store platform.Store, 
 	return mountRollback(test, ctx, store, jobs, attempts, work, nil)
 }
 
-func mountRollback(test *testing.T, ctx context.Context, store platform.Store, jobs platform.TrackedJobs, attempts int, work rollbackWork, prepare factory.Preparation[rollbackInput]) factory.Service {
+func mountRollback(test *testing.T, ctx context.Context, store platform.Store, jobs platform.TrackedJobs, attempts int, work rollbackWork, prepare func(context.Context, app.Services, rollbackInput) (string, error)) factory.Service {
 	test.Helper()
 	deps := platform.Dependencies{
 		Deployment: platform.Deployment{Region: "eu-central"}, Store: store, Jobs: jobs, Operations: postgres.Operations{}, Logger: &fake.Logger{},
 		Tokens: fake.Tokens{"member": {UserID: "ana", Grants: map[string][]string{"lisbon": {"write"}}}},
 	}
-	instance, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+	instance, err := app.Build(deps, func(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+		var preparation factory.Preparation[rollbackInput]
+		if prepare != nil {
+			services.Logger = runtime.Deps.Logger
+			preparation = factory.PrepareWork(services, prepare, processRollback)
+		}
 		service.FeatureEvents["rollback-city-tariffs"] = []string{"tariff-rollback"}
 		return factory.Serve(runtime, service, factory.Endpoint[rollbackInput, struct{}, struct{}]{
 			Name: "rollback-city-tariffs", Route: "POST /cities/{city}/tariff-rollbacks", Permission: "write",
@@ -61,7 +67,7 @@ func mountRollback(test *testing.T, ctx context.Context, store platform.Store, j
 			Tracked: &factory.TrackedSettings{Route: "GET /cities/{city}/tariff-rollbacks/{operation}", Attempts: attempts,
 				Timeout: 10 * time.Second, Retain: time.Hour},
 			Validate: func(rollbackInput) error { return nil }, Authorize: func(platform.Identity, struct{}, rollbackInput) error { return nil },
-			Process: work, Prepare: prepare,
+			Process: work, Prepare: preparation,
 		})
 	})
 	if err != nil {
@@ -172,19 +178,21 @@ func assertRollbackStatus(test *testing.T, ctx context.Context, handler http.Han
 	}
 }
 
-func prepareRollback(wantID string, calls *atomic.Int32) factory.Preparation[rollbackInput] {
-	return factory.PrepareWork(func(ctx context.Context, services factory.Services, input rollbackInput) (string, error) {
+func prepareRollback(wantID string, calls *atomic.Int32) func(context.Context, app.Services, rollbackInput) (string, error) {
+	return func(ctx context.Context, services app.Services, input rollbackInput) (string, error) {
 		if factory.OperationID(ctx) != wantID || platform.TraceID(ctx) != "tariff-rollback-trace" || input.Revision != privateRollbackDetail || services.Logger == nil {
 			return "", errors.New("Prepare lost the accepted command context")
 		}
 		calls.Add(1)
 		return factory.OperationID(ctx), nil
-	}, func(ctx context.Context, env factory.Env, input rollbackInput, prepared string) error {
-		if prepared != factory.OperationID(ctx) || prepared == "" {
-			return errors.New("Process lost its prepared operation key")
-		}
-		return writeRollback(ctx, env, input)
-	})
+	}
+}
+
+func processRollback(ctx context.Context, env factory.Env, input rollbackInput, prepared string) error {
+	if prepared != factory.OperationID(ctx) || prepared == "" {
+		return errors.New("Process lost its prepared operation key")
+	}
+	return writeRollback(ctx, env, input)
 }
 
 func TestTrackedCrashAfterPrepare(test *testing.T) {

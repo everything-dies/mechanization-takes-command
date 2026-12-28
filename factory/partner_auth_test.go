@@ -111,7 +111,7 @@ func buildPartnerAuthService(test *testing.T, deps platform.Dependencies, region
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
 		if err := RegisterSchedule(runtime, service, ScheduleTask{
 			Name: "partner-startup", Trigger: "startup", Task: "ensure", Scope: "region", Deadline: time.Second,
-			Ensure: func(context.Context, Services, Tick) error {
+			Ensure: func(context.Context, Tick) error {
 				*startupRan = true
 				return nil
 			},
@@ -128,7 +128,7 @@ func buildPartnerAuthService(test *testing.T, deps platform.Dependencies, region
 			Permission:     "read",
 			Validate:       func(struct{}) error { return nil },
 			Authorize:      func(platform.Identity, struct{}) error { return nil },
-			Ask:            func(context.Context, Services, struct{}) (struct{}, error) { return struct{}{}, nil },
+			Ask:            func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil },
 		})
 	})
 	if err != nil {

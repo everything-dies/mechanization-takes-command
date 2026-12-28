@@ -116,7 +116,7 @@ func TestVerifyJWT(test *testing.T) {
 					Name: "read-tariff", Route: "GET /tariff", Permission: "read",
 					Validate:  func(struct{}) error { return nil },
 					Authorize: func(platform.Identity, struct{}) error { return nil },
-					Ask: func(context.Context, factory.Services, struct{}) (struct{}, error) {
+					Ask: func(context.Context, struct{}) (struct{}, error) {
 						test.Error("rejected token reached the feature")
 						return struct{}{}, nil
 					},

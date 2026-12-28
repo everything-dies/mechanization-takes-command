@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
@@ -50,7 +51,7 @@ func Begin(_ context.Context, env factory.Env, id string, input Input) (State, e
 }
 
 // Dispatch requests the rate plan with the run's stable dispatch key.
-func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error {
+func Dispatch(ctx context.Context, services app.Services, key string, state *State) error {
 	if services.Optimizer == nil {
 		return platform.ErrUnavailable
 	}

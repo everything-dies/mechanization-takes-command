@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
@@ -67,7 +68,7 @@ func expectFlowAuditCount(test *testing.T, admin *pgxpool.Pool, want int) {
 	}
 }
 
-func auditedSampleSize(endpoint factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]) factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result] {
+func auditedSampleSize(endpoint sampleEndpoint) sampleEndpoint {
 	endpoint.AuditSettings, endpoint.Audit = factory.AuditSettings{Action: pilotAudit}, pilot.Audit
 	return endpoint
 }
@@ -117,7 +118,7 @@ func TestFlowAuditActors(test *testing.T) {
 		deps := sampleSizeDependencies(pool, true)
 		reader := flowMetricReader(test, &deps)
 		endpoint := auditedSampleSize(sampleSizeFlow())
-		endpoint.Dispatch = func(context.Context, factory.Services, string, *pilot.State) error { return platform.ErrRejected }
+		endpoint.Dispatch = func(context.Context, app.Services, string, *pilot.State) error { return platform.ErrRejected }
 		service := startSampleSizeFlow(test, deps, endpoint)
 		id, _ := submitSampleSize(test, service)
 		waitDispatchJob(test, pool, sampleSizeRun(test, deps, id).Job, "cancelled", 1)
@@ -158,7 +159,7 @@ func TestFlowAuditActors(test *testing.T) {
 			reader := flowMetricReader(test, &deps)
 			deps.Intervals = map[string]time.Duration{sampleSizeQueue + ".sweep": 3 * time.Second, sampleSizeQueue + ".poll": 3 * time.Second}
 			endpoint := auditedSampleSize(sampleSizeFlow())
-			endpoint.Poll = func(context.Context, factory.Services, pilot.State) (factory.PollOutcome[pilot.Result], error) {
+			endpoint.Poll = func(context.Context, app.Services, pilot.State) (factory.PollOutcome[pilot.Result], error) {
 				return factory.PollOutcome[pilot.Result]{Status: factory.PollDone, Result: pilot.Result{SampleSize: 410}}, nil
 			}
 			service := startSampleSizeFlow(test, deps, endpoint)
@@ -242,7 +243,7 @@ func TestFlowAuditCommitsWithTheTransition(test *testing.T) {
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
 		return factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
 			mountFlowAuditSink(service)
-			return factory.ServeFlow(runtime, service, endpoint)
+			return endpoint.mount(runtime, service)
 		})
 	})
 	id, location := seedSampleSizeReview(test, service, deps)
@@ -272,7 +273,7 @@ func TestFlowAuditSkipsRepeats(test *testing.T) {
 		deps := sampleSizeDependencies(pool, true)
 		deps.Partners = sampleSizeCallbackPartners()
 		endpoint := sampleSizeCallbackFlow(test, deps, auditedSampleSize(sampleSizeReviewFlow()))
-		endpoint.Dispatch = func(context.Context, factory.Services, string, *pilot.State) error { return nil }
+		endpoint.Dispatch = func(context.Context, app.Services, string, *pilot.State) error { return nil }
 		service := startSampleSizeFlow(test, deps, endpoint)
 		id, location := submitSampleSize(test, service)
 		if repeat, _ := submitSampleSize(test, service); repeat != id {

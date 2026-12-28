@@ -58,7 +58,7 @@ func TestFlowScansKeepToTheirState(test *testing.T) {
 		platform.FlowRun{ID: "market", State: flowReady, ExpiresAt: clock.Now()})
 	endpoint := flowScheduleEndpoint()
 	var traces []string
-	endpoint.Poll = func(ctx context.Context, _ Services, _ string) (PollOutcome[int], error) {
+	endpoint.Poll = func(ctx context.Context, _ string) (PollOutcome[int], error) {
 		traces = append(traces, platform.TraceID(ctx))
 		return PollOutcome[int]{Status: PollDone, Result: 410}, nil
 	}
@@ -141,7 +141,7 @@ func TestFlowPollIgnoresARunThatChanged(test *testing.T) {
 			run := seedFlow(test, runtime, flowRunning, 1, `"day-rate"`, clock.Now().Add(time.Hour), false)
 			ctx := test.Context()
 			endpoint := flowScheduleEndpoint()
-			endpoint.Poll = func(context.Context, Services, string) (PollOutcome[int], error) {
+			endpoint.Poll = func(context.Context, string) (PollOutcome[int], error) {
 				return PollOutcome[int]{Status: PollFailed, Reason: "tariff_review_failed"}, runtime.transaction(ctx, run.Tenant, func(tx *traced) error {
 					current, err := runtime.Deps.Flows.Lock(ctx, tx, run.Feature, run.ID)
 					if err != nil {
@@ -170,7 +170,7 @@ func TestFlowPollRefusesAnUnknownStatus(test *testing.T) {
 	runtime, pool, clock := flowScheduleRuntime(test)
 	run := seedFlow(test, runtime, flowRunning, 1, `"day-rate"`, clock.Now().Add(time.Hour), false)
 	endpoint := flowScheduleEndpoint()
-	endpoint.Poll = func(context.Context, Services, string) (PollOutcome[int], error) {
+	endpoint.Poll = func(context.Context, string) (PollOutcome[int], error) {
 		return PollOutcome[int]{Result: 410}, nil
 	}
 	task := flowTask(test, runtime, endpoint, "poll")

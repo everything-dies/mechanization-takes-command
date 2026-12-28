@@ -26,9 +26,9 @@ var allowedStandardImports = []string{
 
 var allowedTaskImports = []string{"crypto/sha256", "encoding/binary", "encoding/csv", "encoding/json"}
 
-var allowedModuleImports = []string{"platform", "factory", "store", "store/tables", "flags", "services/...", "lib/..."}
+var allowedModuleImports = []string{"platform", "factory", "app", "store", "store/tables", "flags", "services/...", "lib/..."}
 
-func checkHelperImports(root string, sharedTables []string, registry flagRegistry) error {
+func checkHelperImports(root, modulePath string, sharedTables []string, registry flagRegistry) error {
 	for _, name := range []string{"lib", "services"} {
 		directory := filepath.Join(root, name)
 		err := filepath.WalkDir(directory, func(filename string, entry fs.DirEntry, err error) error {
@@ -52,10 +52,10 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 			if err != nil {
 				return err
 			}
-			if err := checkContractImports(filename, file.Imports); err != nil {
+			if err := checkContractImports(filename, file.Imports, modulePath); err != nil {
 				return err
 			}
-			if err := checkDirectServiceClient(root, filename, file); err != nil {
+			if err := checkDirectServiceClient(root, filename, file, modulePath); err != nil {
 				return err
 			}
 			if err := checkRuntimeClock(positions, file); err != nil {
@@ -73,7 +73,7 @@ func checkHelperImports(root string, sharedTables []string, registry flagRegistr
 	return nil
 }
 
-func checkDirectServiceClient(root, filename string, file *ast.File) error {
+func checkDirectServiceClient(root, filename string, file *ast.File, modulePath string) error {
 	clients := map[string]bool{}
 	for _, imported := range file.Imports {
 		importPath, err := strconv.Unquote(imported.Path.Value)
@@ -81,6 +81,9 @@ func checkDirectServiceClient(root, filename string, file *ast.File) error {
 			return err
 		}
 		local, ok := strings.CutPrefix(importPath, serviceContractsModule+"/")
+		if !ok {
+			local, ok = strings.CutPrefix(importPath, modulePath+"/")
+		}
 		if !ok || !strings.HasPrefix(local, "services/") || path.Base(local) != "client" {
 			continue
 		}
@@ -124,7 +127,7 @@ func checkDirectServiceClient(root, filename string, file *ast.File) error {
 		}
 	}
 	if direct != nil {
-		return fmt.Errorf("%s: constructing an outside service client directly is not allowed; use its generated factory handle", filename)
+		return fmt.Errorf("%s: constructing an outside service client directly is not allowed; use its generated app handle", filename)
 	}
 	return nil
 }
@@ -162,13 +165,13 @@ func generatedServiceClientFile(directory, filename string) bool {
 	return readError == nil && closeError == nil && bytes.HasPrefix(generated, []byte("// Code generated "))
 }
 
-func checkContractImports(filename string, imports []*ast.ImportSpec) error {
+func checkContractImports(filename string, imports []*ast.ImportSpec, modulePath string) error {
 	for _, imported := range imports {
 		importPath, err := strconv.Unquote(imported.Path.Value)
 		if err != nil {
 			return fmt.Errorf("%s: invalid import %s: %w", filename, imported.Path.Value, err)
 		}
-		if !allowsContractImport(importPath) {
+		if !allowsContractImport(importPath, modulePath) {
 			return fmt.Errorf("%s: import %q is not allowed. Allowed imports: standard library (%s); under %s (%s)",
 				filename, importPath, strings.Join(allowedStandardImports, ", ")+"; additionally "+strings.Join(allowedTaskImports, ", "), serviceContractsModule,
 				strings.Join(allowedModuleImports, ", "))
@@ -177,7 +180,7 @@ func checkContractImports(filename string, imports []*ast.ImportSpec) error {
 	return nil
 }
 
-func allowsContractImport(importPath string) bool {
+func allowsContractImport(importPath, modulePath string) bool {
 	if slices.Contains(allowedStandardImports, importPath) {
 		return true
 	}
@@ -185,6 +188,10 @@ func allowsContractImport(importPath string) bool {
 		return true
 	}
 	local, ok := strings.CutPrefix(importPath, serviceContractsModule+"/")
+	if !ok && modulePath != "" {
+		local, ok = strings.CutPrefix(importPath, modulePath+"/")
+		return ok && path.Clean(local) == local && (local == "app" || strings.HasPrefix(local, "services/"))
+	}
 	if !ok || path.Clean(local) != local {
 		return false
 	}

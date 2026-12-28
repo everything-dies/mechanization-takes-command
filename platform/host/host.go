@@ -25,8 +25,13 @@ import (
 	"github.com/riverqueue/river"
 )
 
+// HTTPServices resolves declared HTTP sinks from the application's handles.
+type HTTPServices interface {
+	HTTPSink(string) (platform.Sink, bool)
+}
+
 // Main loads the settings and runs a service until SIGTERM or SIGINT.
-func Main(build func(platform.Dependencies) (factory.Service, error), policies func() map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error), options ...postgres.Option) {
+func Main[S HTTPServices](build func(platform.Dependencies, S) (factory.Service, error), policies func() map[string]factory.SinkPolicy, configure func(platform.Dependencies) (S, error), options ...postgres.Option) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	settings, err := FromEnv()
 	if err == nil {
@@ -40,7 +45,7 @@ func Main(build func(platform.Dependencies) (factory.Service, error), policies f
 }
 
 // Run serves the configured application until ctx is canceled or a component fails.
-func Run(ctx context.Context, settings Settings, build func(platform.Dependencies) (factory.Service, error), policies map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error), options ...postgres.Option) (err error) {
+func Run[S HTTPServices](ctx context.Context, settings Settings, build func(platform.Dependencies, S) (factory.Service, error), policies map[string]factory.SinkPolicy, configure func(platform.Dependencies) (S, error), options ...postgres.Option) (err error) {
 	ctx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	var routes atomic.Pointer[http.Handler]
@@ -187,7 +192,7 @@ func Run(ctx context.Context, settings Settings, build func(platform.Dependencie
 		closeResources = append(closeResources, sink.Close)
 	}
 	deps.Sinks = destinations
-	service, err = build(deps)
+	service, err = build(deps, services)
 	if err != nil {
 		return err
 	}

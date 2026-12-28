@@ -7,7 +7,8 @@ import (
 	"github.com/ogen-go/ogen/validate"
 )
 
-func outboxHTTPError(err error) error {
+// OutboxHTTPError maps unexpected status codes to delivery failures.
+func OutboxHTTPError(err error) error {
 	var response *validate.UnexpectedStatusCodeError
 	if errors.As(err, &response) {
 		if failure := MapServiceStatus(response.StatusCode); DefaultTransient(failure) {

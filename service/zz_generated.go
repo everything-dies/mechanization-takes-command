@@ -4,6 +4,7 @@
 package service
 
 import (
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
 	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
@@ -44,7 +45,16 @@ import (
 
 // NewService returns the service with every feature.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps,
+	services, err := app.ConfiguredServices(deps)
+	if err != nil {
+		return factory.Service{}, err
+	}
+	return NewServiceWithServices(deps, services)
+}
+
+// NewServiceWithServices mounts all features with the host’s configured handles.
+func NewServiceWithServices(deps platform.Dependencies, services app.Services) (factory.Service, error) {
+	return factory.BuildWithServices(deps, services,
 		activatepromotion.Mount,
 		approvetariff.Mount,
 		changedailycap.Mount,
@@ -79,7 +89,7 @@ func NewService(deps platform.Dependencies) (factory.Service, error) {
 		showtariff.Mount,
 		syncparkingfacilities.Mount,
 		zoneofposition.Mount,
-		func(_ *factory.Runtime, service *factory.Service) error {
+		func(_ *factory.Runtime, service *factory.Service, _ app.Services) error {
 			service.OutboxRoutes["audit"] = []string{"audit"}
 			service.OutboxRoutes["free-hour-rule.changed"] = []string{"loyalty-rules", "tariff-changes"}
 			service.OutboxRoutes["pilot.promotion-history"] = nil

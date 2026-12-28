@@ -257,36 +257,36 @@ func TestConsumerPrepareRacingDeliveries(test *testing.T) {
 			deps := platform.Dependencies{Store: store, Queue: queue, Jobs: pushStubJobs{}, Logger: &fake.Logger{}}
 			entered, resume := make(chan struct{}), make(chan struct{})
 			var prepared, handled atomic.Int32
-			sub := Subscriber[facilitySnapshot]{
-				Name: assetConsumer, Topic: assetTopic, Attempts: latestAttempts,
-				Prepare: PrepareWork(func(ctx context.Context, services Services, event facilitySnapshot) (int, error) {
-					if services.Logger != deps.Logger {
-						return 0, errors.New("missing services")
-					}
-					switch prepared.Add(1) {
-					case 1:
-						close(entered)
-						select {
-						case <-resume:
-						case <-ctx.Done():
-							return 0, ctx.Err()
-						}
-					case 2:
-						return 0, platform.ErrUnavailable
-					}
-					return event.Capacity + 1, nil
-				}, func(_ context.Context, env Env, event facilitySnapshot, capacity int) error {
-					handled.Add(1)
-					_, err := env.Tx.Put("asset-registry-facilities", event.Key, capacity, platform.Any)
-					return err
-				}),
-			}
-			if mode == "once" {
-				sub.Identify = func(event facilitySnapshot) string { return event.Key }
-			} else {
-				sub.Stamp = func(event facilitySnapshot) (string, time.Time) { return event.Key, event.At }
-			}
 			service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+				sub := Subscriber[facilitySnapshot]{
+					Name: assetConsumer, Topic: assetTopic, Attempts: latestAttempts,
+					Prepare: PrepareWork(runtime.Deps.Logger, func(ctx context.Context, logger platform.Logger, event facilitySnapshot) (int, error) {
+						if logger != deps.Logger {
+							return 0, errors.New("missing services")
+						}
+						switch prepared.Add(1) {
+						case 1:
+							close(entered)
+							select {
+							case <-resume:
+							case <-ctx.Done():
+								return 0, ctx.Err()
+							}
+						case 2:
+							return 0, platform.ErrUnavailable
+						}
+						return event.Capacity + 1, nil
+					}, func(_ context.Context, env Env, event facilitySnapshot, capacity int) error {
+						handled.Add(1)
+						_, err := env.Tx.Put("asset-registry-facilities", event.Key, capacity, platform.Any)
+						return err
+					}),
+				}
+				if mode == "once" {
+					sub.Identify = func(event facilitySnapshot) string { return event.Key }
+				} else {
+					sub.Stamp = func(event facilitySnapshot) (string, time.Time) { return event.Key, event.At }
+				}
 				return Subscribe(runtime, service, sub)
 			})
 			if err != nil {

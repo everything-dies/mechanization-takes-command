@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
@@ -176,28 +177,53 @@ func TestFlowSubmissionSettings(test *testing.T) {
 	}
 }
 
-func sampleSizeFlow() factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result] {
-	return factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]{
+type sampleEndpoint struct {
+	factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]
+	Dispatch func(context.Context, app.Services, string, *pilot.State) error
+	Poll     func(context.Context, app.Services, pilot.State) (factory.PollOutcome[pilot.Result], error)
+}
+
+func (endpoint sampleEndpoint) mount(runtime *factory.Runtime, service *factory.Service) error {
+	services, err := app.ConfiguredServices(runtime.Deps)
+	if err != nil {
+		return err
+	}
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
+	flow := endpoint.FlowEndpoint
+	if endpoint.Dispatch != nil {
+		flow.Dispatch = func(ctx context.Context, key string, state *pilot.State) error {
+			return endpoint.Dispatch(ctx, services, key, state)
+		}
+	}
+	if endpoint.Poll != nil {
+		flow.Poll = func(ctx context.Context, state pilot.State) (factory.PollOutcome[pilot.Result], error) {
+			return endpoint.Poll(ctx, services, state)
+		}
+	}
+	return factory.ServeFlow(runtime, service, flow)
+}
+
+func sampleSizeFlow() sampleEndpoint {
+	return sampleEndpoint{Dispatch: pilot.Dispatch, Poll: pilot.Poll, FlowEndpoint: factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]{
 		Name: "pilot-sample-size", Route: "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
 		StatusRoute: "GET /cities/{city}/pilot-sample-size-runs/{runId}", Mode: "poll",
 		Tenant: factory.TenantSource{From: "path", Param: "city"}, Permission: "write",
 		GuardRow: "price_pilots", GuardParam: "pilotId",
 		MaxAge: time.Hour, Retain: time.Hour, StateVersion: 1, Attempts: 1, Timeout: time.Minute, Workers: 1,
-		Validate: pilot.Validate, Authorize: pilot.Authorize, Same: pilot.Same, Dispatch: pilot.Dispatch, Poll: pilot.Poll,
+		Validate: pilot.Validate, Authorize: pilot.Authorize, Same: pilot.Same,
 		Bind: func(input *pilot.Input, request *http.Request) error {
 			input.PilotID = request.PathValue("pilotId")
 			return nil
 		},
 		Begin: pilot.Begin,
-	}
+	}}
 }
 
-func startSampleSizeFlow(test *testing.T, deps platform.Dependencies, endpoint factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]) factory.Service {
+func startSampleSizeFlow(test *testing.T, deps platform.Dependencies, endpoint sampleEndpoint) factory.Service {
 	test.Helper()
 	return check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
-			return factory.ServeFlow(runtime, service, endpoint)
-		})
+		return factory.Build(deps, endpoint.mount)
 	})
 }
 
@@ -235,11 +261,11 @@ func TestExperimentationSampleSizeCalls(test *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	handle, clientError := factory.NewExperimentation(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"}))
+	handle, clientError := app.NewExperimentation(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"}))
 	if clientError != nil {
 		test.Fatal(clientError)
 	}
-	services := factory.Services{Experimentation: handle}
+	services := app.Services{Experimentation: handle}
 	state := pilot.State{City: "lisbon", PilotID: "central", MinimumEffect: 0.05}
 	if err := pilot.Dispatch(test.Context(), services, "central-run", &state); !errors.Is(err, platform.ErrUnavailable) || starts.Load() != 1 {
 		test.Fatalf("first Dispatch = %v after %d requests, want unavailable after one request", err, starts.Load())

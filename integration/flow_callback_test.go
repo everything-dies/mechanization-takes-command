@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
@@ -33,7 +34,7 @@ type sampleSizeCallback struct {
 	SampleSize int32 `json:"sampleSize"`
 }
 
-func sampleSizeCallbackFlow(test *testing.T, deps platform.Dependencies, endpoint factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result]) factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result] {
+func sampleSizeCallbackFlow(test *testing.T, deps platform.Dependencies, endpoint sampleEndpoint) sampleEndpoint {
 	test.Helper()
 	endpoint.Mode, endpoint.Poll = "callback", nil
 	delete(deps.Intervals, sampleSizeQueue+".poll")
@@ -77,9 +78,7 @@ func (flows *callbackFlowReads) FindTenant(ctx context.Context, tx platform.Tx, 
 func TestFlowCallbackRequiresPartnerProvider(test *testing.T) {
 	deps := sampleSizeDependencies(sampleSizePool(test), false)
 	endpoint := sampleSizeCallbackFlow(test, deps, sampleSizeFlow())
-	service, err := factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
-		return factory.ServeFlow(runtime, service, endpoint)
-	})
+	service, err := factory.Build(deps, endpoint.mount)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -277,7 +276,7 @@ func TestFlowCallbackPreemptsDispatchAndRepeats(test *testing.T) {
 				endpoint = sampleSizeReviewFlow()
 			}
 			var dispatches atomic.Int32
-			endpoint.Dispatch = func(context.Context, factory.Services, string, *pilot.State) error {
+			endpoint.Dispatch = func(context.Context, app.Services, string, *pilot.State) error {
 				dispatches.Add(1)
 				return nil
 			}

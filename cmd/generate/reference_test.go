@@ -133,9 +133,9 @@ func TestScheduleVocabulary(test *testing.T) {
 		signature string
 	}{
 		{Feature{Kind: "schedule", Task: "run"}, "func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
-		{Feature{Kind: "schedule", Task: "ensure"}, "func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
-		{Feature{Kind: "schedule", Task: "poll"}, "func Observe(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)"},
-		{Feature{Kind: "schedule", Task: "refresh"}, "func Fetch(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)"},
+		{Feature{Kind: "schedule", Task: "ensure"}, "func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error"},
+		{Feature{Kind: "schedule", Task: "poll"}, "func Observe(ctx context.Context, services app.Services, item Item, tick factory.Tick) (Observation, error)"},
+		{Feature{Kind: "schedule", Task: "refresh"}, "func Fetch(ctx context.Context, services app.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)"},
 	} {
 		_, contracts := fixture.feature.contracts()
 		found := false
@@ -269,7 +269,7 @@ func TestEveryContractAndFieldHasReferenceCoverage(test *testing.T) {
 		{"func Select(tick factory.Tick) store.Filter[Item]", "signature func Select(tick factory.Tick) store.Filter[Item]"},
 		{"func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error", "signature func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error"},
 		{"func Run(ctx context.Context, env factory.Env, tick factory.Tick) error", "signature func Run(ctx context.Context, env factory.Env, tick factory.Tick) error"},
-		{"func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error", "signature func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error"},
+		{"func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error", "signature func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error"},
 		{ensureSignature, "signature " + ensureSignature},
 		{"| `platform.EnsureIntentStore` |", "ensure audit contract platform.EnsureIntentStore"},
 		{"| `audit.detail.outcome` |", "ensure audit contract audit.detail.outcome"},

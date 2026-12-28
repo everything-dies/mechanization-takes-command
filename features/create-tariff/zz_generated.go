@@ -5,13 +5,14 @@ package createtariff
 import (
 	"context"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
 	runtime.FlagDefault = flags.Default
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
 		Name:          "create-tariff",
@@ -34,5 +35,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

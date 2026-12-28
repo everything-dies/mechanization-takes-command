@@ -12,6 +12,12 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
+type testServices struct{ platform.Sink }
+
+func (services *testServices) HTTPSink(name string) (platform.Sink, bool) {
+	return services, name == "events"
+}
+
 func TestRunStopsTheService(test *testing.T) {
 	keys := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		platform.WriteJSON(writer, http.StatusOK, map[string][]string{"keys": {}})
@@ -22,7 +28,8 @@ func TestRunStopsTheService(test *testing.T) {
 		JWT:      JWTSettings{Endpoint: keys.URL, Issuer: "https://parking.example", Audience: "parking"},
 		Shutdown: 200 * time.Millisecond,
 	}
-	configure := func(platform.Dependencies) (factory.Services, error) { return factory.Services{}, nil }
+	configure := func(platform.Dependencies) (*testServices, error) { return &testServices{}, nil }
+	policies := map[string]factory.SinkPolicy{"notifications": {Type: "http", Handle: "events"}}
 	refused := errors.New("the tariff board is closed")
 	for _, entry := range []struct {
 		name  string
@@ -39,7 +46,10 @@ func TestRunStopsTheService(test *testing.T) {
 			ctx, cancel := context.WithCancel(test.Context())
 			defer cancel()
 			var stops int
-			err := Run(ctx, settings, func(platform.Dependencies) (factory.Service, error) {
+			err := Run(ctx, settings, func(deps platform.Dependencies, services *testServices) (factory.Service, error) {
+				if sink, ok := deps.Sinks.Lookup("notifications"); !ok || sink != services {
+					test.Error("the HTTP sink and service builder received different handles")
+				}
 				return factory.Service{
 					Start: func(context.Context) error { cancel(); return entry.start },
 					Stop: func(ctx context.Context) error {
@@ -50,7 +60,7 @@ func TestRunStopsTheService(test *testing.T) {
 						return entry.stop(ctx)
 					},
 				}, nil
-			}, nil, configure)
+			}, policies, configure)
 			if !errors.Is(err, entry.want) {
 				test.Errorf("Run gave %v, want %v", err, entry.want)
 			}

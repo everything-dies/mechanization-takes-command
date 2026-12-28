@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
@@ -55,7 +56,7 @@ func Begin(_ context.Context, env factory.Env, _ string, input Input) (State, er
 }
 
 // Dispatch starts the outside job and remembers its ID.
-func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error {
+func Dispatch(ctx context.Context, services app.Services, key string, state *State) error {
 	if services.Experimentation == nil {
 		return platform.ErrUnavailable
 	}
@@ -74,7 +75,7 @@ func Dispatch(ctx context.Context, services factory.Services, key string, state 
 }
 
 // Poll reads the current outcome of the outside job.
-func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error) {
+func Poll(ctx context.Context, services app.Services, state State) (factory.PollOutcome[Result], error) {
 	if services.Experimentation == nil {
 		return factory.PollOutcome[Result]{}, platform.ErrUnavailable
 	}

@@ -6,21 +6,27 @@ import (
 	"context"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	policies := map[string]factory.Policy{
+		"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
+	}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.RegisterRefresh(runtime, service, factory.ScheduleTask{
 		Name: "refresh-driver-groups", Trigger: "cron", Cron: "refresh-driver-groups", Interval: "", Scope: "tenant", Task: "refresh",
 		Deadline: 180 * time.Second, MinHold: 5 * time.Second, MaxHold: 240 * time.Second, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-		Policies: map[string]factory.Policy{
-			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
-		},
 		Requires: []string{"driver-schema"},
-	}, 100, Fetch, func(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error {
+	}, 100, func(ctx context.Context, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error) {
+		return Fetch(ctx, services, tick, page)
+	}, func(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error {
 		if err := Reconcile(ctx, env, observation, tick); err != nil {
 			return err
 		}
@@ -30,5 +36,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

@@ -3,19 +3,27 @@
 package optimizezonerates
 
 import (
+	"context"
 	"net/http"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
 	service.FeatureEvents["optimize-zone-rates"] = []string{"zone-rates.optimized"}
 	service.OutboxRoutes["zone-rates.optimized"] = []string{"tariff-changes"}
 	service.OutboxAttempts["tariff-changes"] = 8
 	service.OutboxWorkers["tariff-changes"] = 2
+	policies := map[string]factory.Policy{
+		"optimizer": {Attempts: 1, Base: 0, Max: 0, Timeout: 0, Failures: 0, Cooldown: 0},
+	}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{
 		Name:          "optimize-zone-rates",
 		Route:         "POST /cities/{city}/zones/{zoneId}/optimize-rates",
@@ -24,17 +32,15 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Permission:    "write",
 		AuditSettings: factory.AuditSettings{Action: "zone-rates.optimization", Hide: nil},
 		Audit:         Audit,
-		Policies: map[string]factory.Policy{
-			"optimizer": {Attempts: 1, Base: 0, Max: 0, Timeout: 0, Failures: 0, Cooldown: 0},
-		},
-		StatusRoute:  "GET /cities/{city}/zone-rate-runs/{runId}",
-		Mode:         "callback",
-		MaxAge:       86400 * time.Second,
-		Retain:       2592000 * time.Second,
-		StateVersion: 1,
-		Attempts:     3,
-		Timeout:      30 * time.Second,
-		Workers:      2,
+		Policies:      policies,
+		StatusRoute:   "GET /cities/{city}/zone-rate-runs/{runId}",
+		Mode:          "callback",
+		MaxAge:        86400 * time.Second,
+		Retain:        2592000 * time.Second,
+		StateVersion:  1,
+		Attempts:      3,
+		Timeout:       30 * time.Second,
+		Workers:       2,
 		Bind: func(input *Input, request *http.Request) error {
 			input.ZoneID = factory.Text(request, "zoneId", "")
 			return nil
@@ -43,7 +49,7 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Authorize:     Authorize,
 		Same:          Same,
 		Begin:         Begin,
-		Dispatch:      Dispatch,
+		Dispatch:      func(ctx context.Context, key string, state *State) error { return Dispatch(ctx, services, key, state) },
 		CallbackRoute: "POST /cities/{city}/zone-rate-runs/{runId}/complete",
 		CallbackAuth:  factory.FlowCallbackAuth{Partner: "optimizer", MaxSkew: 300 * time.Second},
 		CallbackFile:  &factory.FlowCallbackFile{Bucket: "results", MaxBytes: 262144, Types: []string{"application/json"}},
@@ -53,5 +59,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

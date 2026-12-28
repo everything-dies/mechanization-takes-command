@@ -16,6 +16,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
 	"github.com/IBM/sarama/mocks"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"golang.org/x/oauth2"
@@ -70,12 +71,12 @@ func checkHTTPAcknowledgment(test *testing.T, event platform.Outbound) {
 	test.Cleanup(server.Close)
 
 	var sink platform.Sink
-	_, err := factory.Build(platform.Dependencies{
+	_, err := app.Build(platform.Dependencies{
 		Deployment:  platform.Deployment{Services: map[string]string{"parking-audit": server.URL}},
 		Credentials: platform.FixedCredentials(&oauth2.Token{AccessToken: "audit-token"}),
-	}, func(runtime *factory.Runtime, _ *factory.Service) error {
+	}, func(_ *factory.Runtime, _ *factory.Service, services app.Services) error {
 		var ok bool
-		sink, ok = runtime.Services.HTTPSink("parking-audit")
+		sink, ok = services.HTTPSink("parking-audit")
 		if !ok {
 			return errors.New("parking-audit service has no HTTP sink")
 		}

@@ -3,28 +3,33 @@
 package ensurepilotlayers
 
 import (
+	"context"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	policies := map[string]factory.Policy{
+		"experimentation": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
+	}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.RegisterSchedule(runtime, service, factory.ScheduleTask{
 		Name: "ensure-pilot-layers", Trigger: "startup", Cron: "", Interval: "", Scope: "region", Task: "ensure",
 		Deadline: 120 * time.Second, MinHold: 0, MaxHold: 0, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-		Policies: map[string]factory.Policy{
-			"experimentation": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
-		},
 		Requires:      []string{"experimentation"},
-		Ensure:        Ensure,
+		Ensure:        func(ctx context.Context, tick factory.Tick) error { return Ensure(ctx, services, tick) },
 		AuditSettings: factory.AuditSettings{Action: "pilot-layer.ensured", Hide: nil},
 	})
 }
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

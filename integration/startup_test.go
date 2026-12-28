@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	ensurepilotlayers "github.com/fernandocamargo/contracts-experiment/service-contracts/features/ensure-pilot-layers"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
@@ -66,14 +67,14 @@ func TestStartupConverges(test *testing.T) {
 		}
 	}))
 	defer server.Close()
-	handle, handleErr := factory.NewExperimentation(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"}))
+	handle, handleErr := app.NewExperimentation(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"}))
 	if handleErr != nil {
 		test.Fatal(handleErr)
 	}
 	deps := platform.Dependencies{Deployment: platform.Deployment{Region: "west"}, Config: startupConfig{}, Clock: fake.NewClock(), Store: database,
 		Tenants: postgres.NewTenants(pool, platform.Deployment{Region: "west"}), Logger: &fake.Logger{}}
 	start := func() {
-		service, buildErr := factory.BuildWithServices(deps, factory.Services{Experimentation: handle}, seedtarifftemplates.Mount, ensurepilotlayers.Mount, showtariff.Mount)
+		service, buildErr := factory.BuildWithServices(deps, app.Services{Experimentation: handle}, seedtarifftemplates.Mount, ensurepilotlayers.Mount, showtariff.Mount)
 		if buildErr != nil {
 			test.Fatal(buildErr)
 		}
@@ -109,7 +110,7 @@ func TestStartupConverges(test *testing.T) {
 	}
 	outside.Revision = "operator edit"
 	mutex.Unlock()
-	service, err := factory.BuildWithServices(deps, factory.Services{Experimentation: handle}, ensurepilotlayers.Mount)
+	service, err := factory.BuildWithServices(deps, app.Services{Experimentation: handle}, ensurepilotlayers.Mount)
 	if err != nil {
 		test.Fatal(err)
 	}

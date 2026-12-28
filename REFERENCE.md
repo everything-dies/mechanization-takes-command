@@ -84,7 +84,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
-**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `app`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -128,7 +128,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 func (env Env) Region() string
 ```
 
-**`factory.Services`** provides outside service handles, the logger and the clock to functions such as `Prepare`, `Ask`, `Optional` and saga steps. Transactional functions receive `factory.Env`, which has no service handles. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
+**`app.Services`** provides outside service handles, the logger and the clock to functions such as `Prepare`, `Ask`, `Optional` and saga steps. Transactional functions receive `factory.Env`, which has no service handles. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
 
 **`platform.Tx`** (the type of `env.Tx`):
 
@@ -212,13 +212,17 @@ A body field with the wrong JSON type gives 400 with the field's name. You do no
 
 ### 1.6 Running the host
 
+The generator writes typed handles and their configuration in `app/zz_services.go`. Each generated `Mount(runtime *factory.Runtime, service *factory.Service, services app.Services)` binds the feature's policies and retry rule before registering its contracts. Handles with matching breaker settings share a circuit breaker across features.
+
+Use `app.Build(deps, mounts...)` for a subset of features or `factory.BuildWithServices(deps, services, mounts...)` to supply handles directly. The host passes the same handles to HTTP sinks and `service.NewServiceWithServices`. Startup checks required services for enabled schedules and for pending ensure intents, including intents for disabled schedules.
+
 The host uses an already migrated PostgreSQL database and an application login that obeys row-level security. Run `go run ./cmd/host` with the deployment settings below. Readiness is available while the service starts. A listener configured with port `0` prints `listening <address:port>` to standard output. SIGTERM and SIGINT withdraw readiness and stop the service with the configured deadline.
 
 | Contract | Behavior |
 |---|---|
 | `SinkPolicy` | Carries the sink's type, handle, timeout, failure threshold and cooldown. HTTP sinks use the policy from their service folder. |
 | `OutboxPolicies` | Returns a fresh map of declared sink policies, keyed by sink name, before the service is built. |
-| `ConfiguredServices` | Builds the typed HTTP handles for configured service URLs. A configured authenticated service requires client credentials. |
+| `ConfiguredServices` | `app.ConfiguredServices` builds the typed HTTP handles for configured service URLs. A configured authenticated service requires client credentials. |
 | `host.Main` | Accepts the service constructor, sink policy function, handle constructor and PostgreSQL options. Loads the environment and handles process signals. |
 | `host.Run` | Runs the service with explicit settings until cancellation or a component error. |
 | `postgres.Migrate(ctx, pool, migrations.Files)` | Applies the core, River and consumer migrations under one advisory lock. Use a privileged session pool. |
@@ -700,7 +704,7 @@ Tracked process inputs cannot use `path`, `query` or `form` binding tags, or omi
 A tracked process that needs an outside service declares `Prepared` and both functions in `contracts.go`.
 
 ```go
-func Prepare(ctx context.Context, services factory.Services, input Input) (Prepared, error)
+func Prepare(ctx context.Context, services app.Services, input Input) (Prepared, error)
 func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) error
 ```
 
@@ -719,7 +723,7 @@ The rollback example reads a city-scoped document in `tariff-revisions`, keyed b
 ### `Ask` (`"work": "ask"`)
 
 ```go
-func Ask(ctx context.Context, services factory.Services, input Input) (Output, error)
+func Ask(ctx context.Context, services app.Services, input Input) (Output, error)
 ```
 
 `Ask` forwards the validated and authorized request to an outside service. The outside call runs outside a store transaction and holds no database connection while waiting. Calls use the service policy and its circuit breaker; an unavailable service answers 503 and a refusal answers 422. `ask` takes no resource, idempotency, optional answer or isolation setting.
@@ -727,8 +731,8 @@ func Ask(ctx context.Context, services factory.Services, input Input) (Output, e
 ### 2.10 `Optional` (`"optional": true`)
 
 ```go
-func Optional(ctx context.Context, services factory.Services, input Input, output *Output) error                     // without a resource
-func Optional(ctx context.Context, services factory.Services, resource Resource, input Input, output *Output) error  // with a resource
+func Optional(ctx context.Context, services app.Services, input Input, output *Output) error                     // without a resource
+func Optional(ctx context.Context, services app.Services, resource Resource, input Input, output *Output) error  // with a resource
 ```
 
 **Decide:** which parts of the answer the feature can live without, and how to get them.
@@ -736,7 +740,7 @@ func Optional(ctx context.Context, services factory.Services, resource Resource,
 **The build:** calls it after the commit. When it returns an error, the build answers without those parts, with `"degraded": true` in the JSON. A failure in `Steps` still fails the request: the feature needs what `Steps` gets.
 
 ```go
-func Optional(_ context.Context, _ factory.Services, history Resource, _ Input, output *Output) error {
+func Optional(_ context.Context, _ app.Services, history Resource, _ Input, output *Output) error {
 	active := 0
 	for _, promotion := range history.Promotions {
 		if promotion.Status == "active" {
@@ -852,8 +856,8 @@ func Validate(input Input) error
 func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(caller platform.Identity, input Input) State
-func StepReserve(ctx context.Context, services factory.Services, key string, state *State) error
-func UndoReserve(ctx context.Context, services factory.Services, key string, state State) error
+func StepReserve(ctx context.Context, services app.Services, key string, state *State) error
+func UndoReserve(ctx context.Context, services app.Services, key string, state State) error
 func Finish(ctx context.Context, env factory.Env, id string, state State) (Output, error)
 func Transient(err error) bool // optional
 ```
@@ -865,7 +869,7 @@ func Transient(err error) bool // optional
 **`Step<Name>`.** Decide what the step does. Call one service, with `key`. Write what later steps need into `state`.
 
 ```go
-func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *State) error {
+func StepPlanFunding(_ context.Context, _ app.Services, _ string, state *State) error {
 	state.Contribution = state.Capacity * state.Request.ContributionPerSpace
 	return nil
 }
@@ -874,7 +878,7 @@ func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *Sta
 **`Undo<Name>`.** Decide how to undo the step. It gets the state after the last step that succeeded. The promotion example stages its funding in saga state, so the undo acknowledges discarding the plan.
 
 ```go
-func UndoPlanFunding(_ context.Context, _ factory.Services, _ string, _ State) error { return nil }
+func UndoPlanFunding(_ context.Context, _ app.Services, _ string, _ State) error { return nil }
 ```
 
 **`Finish`.** Decide what the saga writes when every step succeeded, and what it answers. `id` is the saga's id: use it as the new resource's id. It runs in one transaction, like `Steps`. An error undoes every step.
@@ -998,7 +1002,7 @@ func Transient(err error) bool   // optional
 A consumer in `once` or `latest` mode can declare `Prepared` and these two functions to use an outside service.
 
 ```go
-func Prepare(ctx context.Context, services factory.Services, event Event) (Prepared, error)
+func Prepare(ctx context.Context, services app.Services, event Event) (Prepared, error)
 func Handle(ctx context.Context, env factory.Env, event Event, prepared Prepared) error
 ```
 
@@ -1201,8 +1205,8 @@ func Validate(input Input) error
 func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(ctx context.Context, env factory.Env, id string, input Input) (State, error)
-func Dispatch(ctx context.Context, services factory.Services, key string, state *State) error // modes poll and callback
-func Poll(ctx context.Context, services factory.Services, state State) (factory.PollOutcome[Result], error) // mode poll
+func Dispatch(ctx context.Context, services app.Services, key string, state *State) error // modes poll and callback
+func Poll(ctx context.Context, services app.Services, state State) (factory.PollOutcome[Result], error) // mode poll
 func Complete(ctx context.Context, env factory.Env, state State, callback Callback) (Result, error) // mode callback
 func Correlate(event Event) string // mode event
 func Complete(ctx context.Context, env factory.Env, state State, event Event) (Result, error) // mode event
@@ -1374,12 +1378,12 @@ Schedules declare a recurring city or regional task, or a startup task. A cron a
 
 ```go
 func Run(ctx context.Context, env factory.Env, tick factory.Tick) error
-func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error
+func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error
 func Select(tick factory.Tick) store.Filter[Item]
 func Reconcile(ctx context.Context, env factory.Env, item Item, tick factory.Tick) error
-func Observe(ctx context.Context, services factory.Services, item Item, tick factory.Tick) (Observation, error)
+func Observe(ctx context.Context, services app.Services, item Item, tick factory.Tick) (Observation, error)
 func Reconcile(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error
-func Fetch(ctx context.Context, services factory.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)
+func Fetch(ctx context.Context, services app.Services, tick factory.Tick, page factory.PageRequest) (factory.Page[Observation], error)
 func Reconcile(ctx context.Context, env factory.Env, observation Observation, tick factory.Tick) error
 func Transient(err error) bool // optional
 ```

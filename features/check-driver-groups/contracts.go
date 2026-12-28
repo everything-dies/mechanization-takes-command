@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
@@ -22,7 +23,7 @@ type Observation struct {
 
 func Select(factory.Tick) store.Filter[Item] { return store.Filter[Item]{} }
 
-func Observe(ctx context.Context, services factory.Services, item Item, _ factory.Tick) (Observation, error) {
+func Observe(ctx context.Context, services app.Services, item Item, _ factory.Tick) (Observation, error) {
 	group, err := services.DriverSchema.GetGroup(ctx, driverschema.GetGroupParams{ID: item.ID})
 	if err != nil {
 		return Observation{}, err

@@ -6,13 +6,14 @@ import (
 	"context"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
 	service.FeatureEvents["expire-price-pilots"] = []string{"price-pilot.changed"}
 	service.OutboxRoutes["price-pilot.changed"] = nil
 	return factory.RegisterSweep(runtime, service, factory.ScheduleTask{
@@ -29,5 +30,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

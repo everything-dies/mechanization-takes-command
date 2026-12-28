@@ -16,6 +16,10 @@ import (
 // TestMain releases the shared PostgreSQL fixture after the factory tests.
 func TestMain(tests *testing.M) { storetest.Run(tests) }
 
+// StartTestService and OutboxMessages expose the shared fixture to external tests.
+var StartTestService = startTestService
+var OutboxMessages = outboxMessages
+
 func startTestService(test *testing.T, service Service) {
 	test.Helper()
 	if err := service.Start(test.Context()); err != nil {

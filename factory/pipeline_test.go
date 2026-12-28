@@ -75,7 +75,7 @@ func TestThePipelineOrder(test *testing.T) {
 	optional.Name, optional.Route = "optional", "POST /optional"
 	optional.Idempotent, optional.Resource, optional.Allowance = false, nil, nil
 	optional.Authorize = func(platform.Identity, string, input) error { record("Authorize"); return nil }
-	optional.Optional = func(_ context.Context, _ Services, _ string, _ input, result *output) error {
+	optional.Optional = func(_ context.Context, _ string, _ input, result *output) error {
 		record("Optional")
 		result.Summary = true
 		return nil

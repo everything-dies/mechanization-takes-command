@@ -169,7 +169,7 @@ func TestAskOnlyFlagServiceWaitsForItsInitialDataset(test *testing.T) {
 			Validate:  func(struct{}) error { return nil },
 			Restrict:  func(Flags, struct{}) error { return nil },
 			Authorize: func(platform.Identity, struct{}) error { return nil },
-			Ask:       func(context.Context, Services, struct{}) (struct{}, error) { return struct{}{}, nil },
+			Ask:       func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil },
 		})
 	})
 	if err != nil {

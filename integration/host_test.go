@@ -29,6 +29,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
@@ -285,12 +286,12 @@ func TestConfiguredOptimizer(test *testing.T) {
 		"optimizer": "https://optimizer.parking.example",
 	}}}
 	deps.Credentials = platform.FixedCredentials(&oauth2.Token{AccessToken: "parking-token"})
-	handles, err := factory.ConfiguredServices(deps)
+	handles, err := app.ConfiguredServices(deps)
 	if err != nil || handles.Optimizer == nil {
 		test.Fatalf("optimizer handle is nil = %t, error = %v", handles.Optimizer == nil, err)
 	}
 	deps.Credentials = nil
-	if _, err := factory.Build(deps); err == nil || !strings.Contains(err.Error(), "configure optimizer: optimizer requires credentials") {
+	if _, err := app.Build(deps); err == nil || !strings.Contains(err.Error(), "configure optimizer: optimizer requires credentials") {
 		test.Errorf("configured optimizer without credentials gave %v", err)
 	}
 }

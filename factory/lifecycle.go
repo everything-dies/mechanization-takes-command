@@ -62,22 +62,25 @@ type serviceWorkers interface {
 	wait()
 }
 
-// Mount declares one generated feature for a service.
+// Mount registers a feature without outside handles.
 type Mount func(runtime *Runtime, service *Service) error
+
+// BuildWithServices passes the same configured handles to every feature.
+func BuildWithServices[S interface{ Has(string) bool }](deps platform.Dependencies, services S, mounts ...func(*Runtime, *Service, S) error) (Service, error) {
+	return Build(deps, func(runtime *Runtime, service *Service) error {
+		runtime.hasService = services.Has
+		for _, mount := range mounts {
+			if err := mount(runtime, service, services); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
 
 // Build validates feature declarations without doing I/O or publishing routes.
 func Build(deps platform.Dependencies, mounts ...Mount) (Service, error) {
-	services, err := ConfiguredServices(deps)
-	if err != nil {
-		return Service{}, err
-	}
-	return BuildWithServices(deps, services, mounts...)
-}
-
-// BuildWithServices builds a service with its configured outside-service handles.
-func BuildWithServices(deps platform.Dependencies, services Services, mounts ...Mount) (Service, error) {
 	runtime := New(deps)
-	runtime.Services = services
 	var published atomic.Pointer[http.ServeMux]
 	service := Service{
 		HTTP: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -202,7 +205,7 @@ func BuildWithServices(deps platform.Dependencies, services Services, mounts ...
 		}
 		for _, task := range enabledSchedules {
 			for _, dependency := range task.Requires {
-				if !runtime.Services.Has(dependency) {
+				if runtime.hasService == nil || !runtime.hasService(dependency) {
 					return fmt.Errorf("schedule %q requires outside service %q", task.Name, dependency)
 				}
 			}

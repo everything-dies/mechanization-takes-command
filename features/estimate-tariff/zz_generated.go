@@ -3,34 +3,39 @@
 package estimatetariff
 
 import (
+	"context"
 	"net/http"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	policies := map[string]factory.Policy{
+		"optimizer": {Attempts: 2, Base: 0, Max: 0, Timeout: 1 * time.Second, Failures: 5, Cooldown: 60 * time.Second},
+	}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{
 		Name:       "estimate-tariff",
 		Route:      "POST /tariffs/{id}/estimate",
 		Roles:      nil,
 		Permission: "read",
-		Policies: map[string]factory.Policy{
-			"optimizer": {Attempts: 2, Base: 0, Max: 0, Timeout: 1 * time.Second, Failures: 5, Cooldown: 60 * time.Second},
-		},
 		Bind: func(input *Input, request *http.Request) error {
 			input.TariffID = factory.Text(request, "id", "")
 			return nil
 		},
 		Validate:  Validate,
 		Authorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },
-		Ask:       Ask,
+		Ask:       func(ctx context.Context, input Input) (Output, error) { return Ask(ctx, services, input) },
 	})
 }
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

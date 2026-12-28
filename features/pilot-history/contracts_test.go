@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
@@ -22,7 +23,7 @@ func TestPilotHistoryAppliesEventsOnceAndInSequence(test *testing.T) {
 	const topic = "pilot.promotion-history"
 	deps.Queue = &fake.Queue{Topics: map[string]bool{topic: true}}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, pilothistory.Mount, showpilothistory.Mount)
+		return app.Build(deps, pilothistory.Mount, showpilothistory.Mount)
 	})
 	ctx := test.Context()
 	deliver := func(index int, event parking.HistoryEvent) {

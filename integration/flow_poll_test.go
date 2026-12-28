@@ -62,7 +62,7 @@ func TestPilotSampleSizeLifecycle(test *testing.T) {
 	dispatchService(&deps, server.URL)
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
 		return factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
-			return factory.ServeFlow(runtime, service, sampleSizeFlow())
+			return sampleSizeFlow().mount(runtime, service)
 		}, mountPilotEdit)
 	})
 	id, location := submitSampleSize(test, service)

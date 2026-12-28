@@ -116,7 +116,7 @@ type Endpoint[I, R, O any] struct {
 	Claim     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
 	Process   func(ctx context.Context, env Env, input I) error
 	Prepare   Preparation[I]
-	Optional  func(ctx context.Context, services Services, resource R, input I, output *O) error
+	Optional  func(ctx context.Context, resource R, input I, output *O) error
 	list      func(*http.Request) (readList[I, O], error)
 	cache     *answerCache
 }
@@ -142,8 +142,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil && endpoint.Tracked == nil {
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
@@ -155,7 +154,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 		ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
-		status := endpoint.serve(ctx, runtime, services, limiter, workers, &caller, writer, request)
+		status := endpoint.serve(ctx, runtime, limiter, workers, &caller, writer, request)
 		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
 	}
@@ -174,7 +173,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 				return err
 			}
 			if endpoint.Tracked != nil {
-				if err := endpoint.registerTracked(runtime, services); err != nil {
+				if err := endpoint.registerTracked(runtime); err != nil {
 					return err
 				}
 				return active.route(endpoint.Tracked.Route, func(writer http.ResponseWriter, request *http.Request) {
@@ -259,7 +258,7 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
 }
 
-func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, services Services, limiter *Limiter, workers *Workers[job[I]],
+func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
 	request = request.WithContext(ctx)
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
@@ -465,7 +464,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 		}
 	}
 	if endpoint.Optional != nil {
-		if optionalError := endpoint.Optional(ctx, services, loaded, input, &output); optionalError != nil {
+		if optionalError := endpoint.Optional(ctx, loaded, input, &output); optionalError != nil {
 			runtime.recordAbsorbed(ctx, "optional")
 			if body, err = degraded(output); err != nil {
 				return Fail(writer, err)
@@ -765,11 +764,9 @@ type SagaEndpoint[I, S, O any] struct {
 }
 
 // SagaStep makes a saga step from a contract. The contract gets the plain services and the step's stable key.
-func SagaStep[S any](runtime *Runtime, name string, after []string, dependency string, policies map[string]Policy, transient Transient,
-	do func(ctx context.Context, services Services, key string, state *S) error,
-	undo func(ctx context.Context, services Services, key string, state S) error) Step[S] {
-	services := runtime.Services.WithPolicies(policies)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+func SagaStep[S, D any](services D, name string, after []string, dependency string, policies map[string]Policy, transient Transient,
+	do func(ctx context.Context, services D, key string, state *S) error,
+	undo func(ctx context.Context, services D, key string, state S) error) Step[S] {
 	step := Step[S]{Name: name, After: after, Policy: policyOf(policies, dependency), Transient: transient,
 		Do: func(ctx context.Context, state *S) error { return do(ctx, services, StepKey(ctx), state) }}
 	if undo != nil {
@@ -907,8 +904,6 @@ type Subscriber[E any] struct {
 	Topic            string
 	Attempts         int
 	Concurrency      int
-	Policies         map[string]Policy
-	Transient        Transient
 	Identify         func(event E) string
 	Stamp            func(event E) (string, time.Time)
 	Tenant           func(event E) (string, error)
@@ -932,8 +927,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 		subscriber.Prepare != nil || subscriber.HandleFile == nil || subscriber.Push != (PushIngress{}) || file.Name == nil) {
 		return fmt.Errorf("%s: file consumption requires an object name, Identify and HandleFile with queue delivery", subscriber.Name)
 	}
-	services := runtime.Services.WithPolicies(subscriber.Policies).WithTransient(subscriber.Transient)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+
 	handle := func(ctx context.Context, tx platform.Tx, message platform.Message, event E, work func(context.Context, Env, E) error) error {
 		env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Clock: runtime.Deps.Clock, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
 		if err := work(ctx, env, event); err != nil {
@@ -978,7 +972,7 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 					return subscriber.HandleFile(ctx, env, event, rows)
 				}
 			} else {
-				work, err = subscriber.Prepare(ctx, services, event)
+				work, err = subscriber.Prepare(ctx, event)
 				if err != nil {
 					return nil, err
 				}

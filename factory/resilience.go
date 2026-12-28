@@ -30,6 +30,41 @@ type Breaker struct {
 	policy circuitbreaker.CircuitBreaker[any]
 }
 
+// ServiceHandle holds the call policy and shared breakers of a typed client.
+type ServiceHandle struct {
+	policy    Policy
+	breakers  *breakerSet
+	breaker   *Breaker
+	transient Transient
+}
+
+// NewServiceHandle creates the root handle for one configured dependency.
+func NewServiceHandle(policy Policy) ServiceHandle {
+	return ServiceHandle{policy: policy, breakers: newBreakerSet()}.WithPolicy(Policy{})
+}
+
+// Policy returns the effective policy without exposing mutable breaker state.
+func (handle ServiceHandle) Policy() Policy { return handle.policy }
+
+// WithPolicy preserves the dependency and shares breakers for matching settings.
+func (handle ServiceHandle) WithPolicy(override Policy) ServiceHandle {
+	policy := mergePolicy(handle.policy, override)
+	handle.policy = policy
+	handle.breaker = handle.breakers.get(breakerSettings{policy.Dependency, policy.Failures, policy.Cooldown})
+	return handle
+}
+
+// WithTransient sets the feature's retry decision on a copy of the handle.
+func (handle ServiceHandle) WithTransient(transient Transient) ServiceHandle {
+	handle.transient = transient
+	return handle
+}
+
+// CallService runs a generated method with the handle's resilience and reporting.
+func CallService[T any](ctx context.Context, handle ServiceHandle, repeatable bool, call func(context.Context) (T, error)) (T, error) {
+	return RunService(ctx, handle.policy, handle.breaker, repeatable, call, handle.transient)
+}
+
 type breakerSettings struct {
 	dependency string
 	failures   int
@@ -140,7 +175,8 @@ func mergePolicy(defaultPolicy Policy, override Policy) Policy {
 	return defaultPolicy
 }
 
-func newOutsideHTTPClient(sources ...oauth2.TokenSource) *http.Client {
+// NewOutsideHTTPClient builds the transport for a generated HTTP client.
+func NewOutsideHTTPClient(sources ...oauth2.TokenSource) *http.Client {
 	transport := platform.ServiceHTTPTransport()
 	if len(sources) != 0 && sources[0] != nil {
 		transport = &oauth2.Transport{Source: sources[0], Base: transport}
@@ -209,7 +245,8 @@ func (transport *serviceAuthTransport) RoundTrip(request *http.Request) (*http.R
 	return call(source)
 }
 
-func newAuthenticatedHTTPClient(credentials platform.Credentials, audience string) *http.Client {
+// NewAuthenticatedHTTPClient shares an audience token source across calls.
+func NewAuthenticatedHTTPClient(credentials platform.Credentials, audience string) *http.Client {
 	base := platform.ServiceHTTPTransport()
 	transport := &serviceAuthTransport{credentials: credentials, audience: audience, transport: base, source: &authTokenSource{source: credentials.For(audience)}}
 	return &http.Client{Transport: transport, CheckRedirect: serviceCheckRedirect}

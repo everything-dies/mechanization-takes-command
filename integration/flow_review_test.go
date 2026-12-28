@@ -323,7 +323,7 @@ func TestFlowReviewApplyDuringSubmission(test *testing.T) {
 	}
 }
 
-func sampleSizeReviewFlow() factory.FlowEndpoint[pilot.Input, pilot.State, pilot.Result] {
+func sampleSizeReviewFlow() sampleEndpoint {
 	endpoint := sampleSizeFlow()
 	endpoint.ReviewMaxAge = sampleSizeReviewAge
 	endpoint.ApplyRoute = "POST /cities/{city}/pilot-sample-size-runs/{runId}/apply"

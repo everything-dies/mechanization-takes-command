@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 
+	"example.com/checkout/app"
+	driverschema "example.com/checkout/services/driver-schema/client"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
 )
 
 type Event struct {
@@ -17,7 +18,7 @@ func Identify(event Event) string { return event.Group }
 
 type Prepared struct{ ID string }
 
-func Prepare(ctx context.Context, services factory.Services, event Event) (Prepared, error) {
+func Prepare(ctx context.Context, services app.Services, event Event) (Prepared, error) {
 	result, err := services.DriverSchema.GetGroup(ctx, driverschema.GetGroupParams{ID: event.Group})
 	if err != nil {
 		return Prepared{}, err

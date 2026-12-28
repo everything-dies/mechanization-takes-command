@@ -142,7 +142,7 @@ func TestTrackedStaleAttemptAfterPrepare(test *testing.T) {
 	if err := pool.QueryRow(ctx, "UPDATE public.river_job SET state = 'running', attempt = 1, attempted_at = now() WHERE queue = $1 RETURNING id", job.Queue).Scan(&job.ID); err != nil {
 		test.Fatal(err)
 	}
-	endpoint.Prepare = PrepareWork(func(ctx context.Context, _ Services, input trackedAcceptanceInput) (string, error) {
+	endpoint.Prepare = PrepareWork(struct{}{}, func(ctx context.Context, _ struct{}, input trackedAcceptanceInput) (string, error) {
 		_, err := pool.Exec(ctx, "UPDATE public.river_job SET attempt = 2 WHERE id = $1", job.ID)
 		return input.Revision, err
 	}, func(_ context.Context, env Env, _ trackedAcceptanceInput, revision string) error {
@@ -151,7 +151,7 @@ func TestTrackedStaleAttemptAfterPrepare(test *testing.T) {
 		return err
 	})
 	id := operationID(body)
-	if err := endpoint.runTracked(ctx, runtime, Services{}, job, caller.Tenant, id, 1); !errors.Is(err, platform.ErrUnavailable) {
+	if err := endpoint.runTracked(ctx, runtime, job, caller.Tenant, id, 1); !errors.Is(err, platform.ErrUnavailable) {
 		test.Fatalf("stale attempt returned %v", err)
 	}
 	op, err := runtime.lookupTracked(ctx, caller.Tenant, endpoint.Name, id, false)

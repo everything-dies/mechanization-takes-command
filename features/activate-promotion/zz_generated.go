@@ -6,15 +6,18 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
 	service.FeatureEvents["activate-promotion"] = []string{"pilot.promotion-history"}
 	service.OutboxRoutes["pilot.promotion-history"] = nil
 	policies := map[string]factory.Policy{}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	return factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{
 		Name:          "activate-promotion",
 		Route:         "POST /price-pilots/{id}/promotions",
@@ -33,9 +36,9 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Same:      Same,
 		Begin:     Begin,
 		Steps: []factory.Step[State]{
-			factory.SagaStep(runtime, "plan-capacity", nil, "activate-promotion/plan-capacity", policies, nil, StepPlanCapacity, UndoPlanCapacity),
-			factory.SagaStep(runtime, "plan-funding", []string{"plan-capacity"}, "activate-promotion/plan-funding", policies, nil, StepPlanFunding, UndoPlanFunding),
-			factory.SagaStep(runtime, "check-consent", []string{"plan-funding"}, "activate-promotion/check-consent", policies, nil, StepCheckConsent, nil),
+			factory.SagaStep(services, "plan-capacity", nil, "activate-promotion/plan-capacity", policies, nil, StepPlanCapacity, UndoPlanCapacity),
+			factory.SagaStep(services, "plan-funding", []string{"plan-capacity"}, "activate-promotion/plan-funding", policies, nil, StepPlanFunding, UndoPlanFunding),
+			factory.SagaStep(services, "check-consent", []string{"plan-funding"}, "activate-promotion/check-consent", policies, nil, StepCheckConsent, nil),
 		},
 		Finish: Finish,
 	})
@@ -43,5 +46,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

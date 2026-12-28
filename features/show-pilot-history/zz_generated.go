@@ -3,12 +3,17 @@
 package showpilothistory
 
 import (
+	"context"
+
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.Serve(runtime, service, factory.Endpoint[Input, Resource, Output]{
 		Name:       "show-pilot-history",
 		Route:      "GET /price-pilots/{id}/history",
@@ -18,12 +23,14 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		ReadOnly:   true,
 		Validate:   Validate,
 		Authorize:  Authorize,
-		Optional:   Optional,
-		Steps:      Steps,
+		Optional: func(ctx context.Context, resource Resource, input Input, output *Output) error {
+			return Optional(ctx, services, resource, input, output)
+		},
+		Steps: Steps,
 	})
 }
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

@@ -64,7 +64,7 @@ func (runtime *Runtime) reconcileEnsureIntent(ctx context.Context, tasks []Sched
 	}
 	task := tasks[index]
 	for _, dependency := range task.Requires {
-		if !runtime.Services.Has(dependency) {
+		if runtime.hasService == nil || !runtime.hasService(dependency) {
 			return fmt.Errorf("outside service %q is missing", dependency)
 		}
 	}
@@ -76,7 +76,7 @@ func (runtime *Runtime) reconcileEnsureIntent(ctx context.Context, tasks []Sched
 	ctx = runtime.metricContext(platform.WithTrace(ctx, NewID()), featureScope{name: task.Name, regional: intent.Tenant == ""})
 	ctx = context.WithValue(ctx, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
 	now := runtime.Deps.Clock.Now().UTC()
-	return task.Ensure(ctx, scheduleServices(runtime, task), Tick{
+	return task.Ensure(ctx, Tick{
 		Region: intent.Region, Tenant: intent.Tenant, ScheduledAt: now, StartedAt: now, Key: intent.DefinitionHash,
 	})
 }

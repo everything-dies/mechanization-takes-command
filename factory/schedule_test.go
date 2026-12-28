@@ -501,7 +501,7 @@ func TestRefreshStopsOnLeaseLoss(test *testing.T) {
 	task := scheduleTestTask("refresh-driver-groups", "tenant", nil)
 	var cursors, reconciled []string
 	err := RegisterRefresh(runtime, service, task, 2,
-		func(_ context.Context, _ Services, _ Tick, request PageRequest) (Page[string], error) {
+		func(_ context.Context, _ Tick, request PageRequest) (Page[string], error) {
 			cursors = append(cursors, request.Cursor)
 			if request.Cursor == "" {
 				return Page[string]{Items: []string{"resident", "visitor"}, Next: "page-2"}, nil
@@ -519,7 +519,7 @@ func TestRefreshStopsOnLeaseLoss(test *testing.T) {
 	}
 	ctx := test.Context()
 	lease := platform.Lease{Key: platform.ScheduleKey{Tenant: "lisbon", Name: task.Name}}
-	worked, err := service.schedules[0].refresh(ctx, ctx, Services{}, Tick{Tenant: lease.Key.Tenant}, lease)
+	worked, err := service.schedules[0].refresh(ctx, ctx, Tick{Tenant: lease.Key.Tenant}, lease)
 	if worked || !errors.Is(err, platform.ErrLeaseLost) || !slices.Equal(cursors, []string{""}) || !slices.Equal(reconciled, []string{"resident"}) {
 		test.Fatalf("refresh worked=%t err=%v fetched cursors=%q reconciled=%v, want lease loss on resident and no further work", worked, err, cursors, reconciled)
 	}
@@ -617,7 +617,7 @@ func sortedOutcomes(leases *scheduleTestLeases) []string {
 func TestStartupConverges(test *testing.T) {
 	var mutex sync.Mutex
 	definitions := map[string]string{"edited-template": "operator edit"}
-	ensure := func(_ context.Context, _ Services, _ Tick) error {
+	ensure := func(_ context.Context, _ Tick) error {
 		mutex.Lock()
 		defer mutex.Unlock()
 		if current, ok := definitions["pilot-layer"]; ok {
@@ -653,7 +653,7 @@ func TestStartupConverges(test *testing.T) {
 	if definitions["pilot-layer"] != "default" || definitions["edited-template"] != "operator edit" {
 		test.Fatalf("startup changed definitions: %#v", definitions)
 	}
-	bad := func(context.Context, Services, Tick) error { return errors.New("incompatible definition") }
+	bad := func(context.Context, Tick) error { return errors.New("incompatible definition") }
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
 		return RegisterSchedule(runtime, service, ScheduleTask{Name: "bad", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: time.Minute, Ensure: bad})
 	})
@@ -670,7 +670,7 @@ func TestEnabledScheduleRejectsMissingServiceBeforeReadiness(test *testing.T) {
 	service, err := Build(platform.Dependencies{Clock: fake.NewClock()}, func(runtime *Runtime, service *Service) error {
 		service.mux.HandleFunc("GET /ready", func(http.ResponseWriter, *http.Request) {})
 		return RegisterSchedule(runtime, service, ScheduleTask{Name: "ensure", Trigger: "startup", Scope: "region", Task: "ensure", Deadline: time.Minute,
-			Requires: []string{"driver-schema"}, Ensure: func(context.Context, Services, Tick) error { called = true; return nil }})
+			Requires: []string{"driver-schema"}, Ensure: func(context.Context, Tick) error { called = true; return nil }})
 	})
 	if err != nil {
 		test.Fatal(err)

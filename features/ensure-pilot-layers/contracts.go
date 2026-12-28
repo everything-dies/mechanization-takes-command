@@ -5,11 +5,12 @@ import (
 	"context"
 	"errors"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
 )
 
-func Ensure(ctx context.Context, services factory.Services, _ factory.Tick) error {
+func Ensure(ctx context.Context, services app.Services, _ factory.Tick) error {
 	desired := experimentation.PilotLayer{ID: "pilot-layer", Revision: "pilot-v1", Name: "Pilot layer"}
 	return factory.Ensure(ctx, desired,
 		func(ctx context.Context, layer experimentation.PilotLayer) error {

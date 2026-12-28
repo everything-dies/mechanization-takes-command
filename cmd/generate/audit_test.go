@@ -79,7 +79,7 @@ import (
 	"context"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 )
-func Ensure(ctx context.Context, services factory.Services, tick factory.Tick) error { return nil }
+func Ensure(ctx context.Context, services app.Services, tick factory.Tick) error { return nil }
 `)
 	if err := run(test, root); err != nil {
 		test.Fatal(err)

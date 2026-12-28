@@ -18,15 +18,13 @@ type ScheduleTask struct {
 	RegionSwitch                               bool
 	Shared                                     []string
 	Flags                                      []string
-	Policies                                   map[string]Policy
 	Requires                                   []string
 	AuditSettings                              AuditSettings
-	Transient                                  Transient
 	Run                                        func(context.Context, Env, Tick) error
-	Ensure                                     func(context.Context, Services, Tick) error
+	Ensure                                     func(context.Context, Tick) error
 	sweep                                      func(context.Context, context.Context, Env, Tick, platform.Lease) (bool, error)
 	poll                                       func(context.Context, context.Context, Env, Tick, platform.Lease) (bool, error)
-	refresh                                    func(context.Context, context.Context, Services, Tick, platform.Lease) (bool, error)
+	refresh                                    func(context.Context, context.Context, Tick, platform.Lease) (bool, error)
 	age                                        time.Duration
 	latest, next                               func(time.Time) (time.Time, error)
 	flow                                       string
@@ -147,7 +145,7 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 					store := deps.Store.(platform.EnsureIntentStore)
 					invocation = context.WithValue(invocation, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
 				}
-				err = task.Ensure(invocation, scheduleServices(runtime, task), tick)
+				err = task.Ensure(invocation, tick)
 			} else {
 				for range 3 {
 					if err = invocation.Err(); err != nil {
@@ -199,10 +197,4 @@ func scheduledTenants(ctx context.Context, deps platform.Dependencies, scope str
 			return tenants, nil
 		}
 	}
-}
-
-func scheduleServices(runtime *Runtime, task ScheduleTask) Services {
-	services := runtime.Services.WithPolicies(task.Policies).WithTransient(task.Transient)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
-	return services
 }

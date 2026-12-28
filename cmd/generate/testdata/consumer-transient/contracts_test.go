@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"example.com/checkout/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -40,14 +41,14 @@ func TestGeneratedDeliveryRetriesDriverSchemaNotFound(test *testing.T) {
 		_, _ = io.WriteString(writer, `{"id":"commuters","revision":"1","name":"Commuters"}`)
 	}))
 	defer server.Close()
-	client, err := factory.NewDriverSchema(server.URL)
+	client, err := app.NewDriverSchema(server.URL)
 	if err != nil {
 		test.Fatal(err)
 	}
 	queue := &fake.Queue{Topics: map[string]bool{topic: true}}
 	service, err := factory.BuildWithServices(platform.Dependencies{
 		Store: store{}, Queue: queue, Clock: fake.NewClock(), Logger: &fake.Logger{},
-	}, factory.Services{DriverSchema: client}, Mount)
+	}, app.Services{DriverSchema: client}, Mount)
 	if err != nil {
 		test.Fatal(err)
 	}

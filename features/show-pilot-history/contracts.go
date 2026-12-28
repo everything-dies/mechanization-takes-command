@@ -4,6 +4,7 @@ package showpilothistory
 import (
 	"context"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -38,7 +39,7 @@ func Steps(_ context.Context, _ factory.Env, history Resource, _ Input) (Output,
 }
 
 // Optional adds a summary of the active promotions.
-func Optional(_ context.Context, _ factory.Services, history Resource, _ Input, output *Output) error {
+func Optional(_ context.Context, _ app.Services, history Resource, _ Input, output *Output) error {
 	active := 0
 	for _, promotion := range history.Promotions {
 		if promotion.Status == "active" {

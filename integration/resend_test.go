@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	resendloyaltyrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/resend-loyalty-rules"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -137,11 +138,11 @@ func startResend(test *testing.T, ctx context.Context, store platform.Store, job
 	}))
 	test.Cleanup(server.Close)
 	credentials := platform.FixedCredentials(&oauth2.Token{AccessToken: "loyalty-token"})
-	sink, err := factory.NewLoyaltyRules(server.URL, credentials)
+	sink, err := app.NewLoyaltyRules(server.URL, credentials)
 	if err != nil {
 		test.Fatal(err)
 	}
-	instance, err := factory.Build(platform.Dependencies{
+	instance, err := app.Build(platform.Dependencies{
 		Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 			"retainSent": 24 * time.Hour, "alertAfter": time.Hour, "alertEvery": time.Hour,
 		}},
@@ -149,7 +150,7 @@ func startResend(test *testing.T, ctx context.Context, store platform.Store, job
 		Store:  store, Jobs: jobs, Operations: postgres.Operations{}, Sinks: resendSinks{loyaltySink: sink}, Clock: fake.NewClock(),
 		Logger: &fake.Logger{},
 		Tokens: fake.Tokens{"member": {UserID: "ana", Grants: map[string][]string{"lisbon": {"write"}}}},
-	}, resendloyaltyrules.Mount, func(_ *factory.Runtime, service *factory.Service) error {
+	}, resendloyaltyrules.Mount, func(_ *factory.Runtime, service *factory.Service, _ app.Services) error {
 		service.OutboxWorkers[loyaltySink] = 1
 		return nil
 	})

@@ -39,8 +39,8 @@ type FlowEndpoint[I, S, R any] struct {
 	Authorize    func(platform.Identity, I) error
 	Same         func(I) any
 	Begin        func(context.Context, Env, string, I) (S, error)
-	Dispatch     func(context.Context, Services, string, *S) error
-	Poll         func(context.Context, Services, S) (PollOutcome[R], error)
+	Dispatch     func(context.Context, string, *S) error
+	Poll         func(context.Context, S) (PollOutcome[R], error)
 	Complete     func(*http.Request) ([]byte, func(context.Context, Env, S) (R, error), error)
 	CompleteFile func(context.Context, Env, S, StoredFile) (R, error)
 	Event        func(platform.Message) (string, func(context.Context, Env, S) (R, error), error)
@@ -96,8 +96,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
 	}
-	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+
 	if err := endpoint.registerSchedules(runtime, service); err != nil {
 		return err
 	}
@@ -137,7 +136,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 				}
 				if err := jobs.RegisterTracked(endpoint.Name, endpoint.Workers, endpoint.Timeout,
 					func(ctx context.Context, job platform.JobRef, tenant, id string, attempt int) error {
-						return endpoint.runDispatch(ctx, runtime, services, job, tenant, id, attempt)
+						return endpoint.runDispatch(ctx, runtime, job, tenant, id, attempt)
 					}, nil); err != nil {
 					return err
 				}

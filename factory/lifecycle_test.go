@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
 	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
@@ -49,18 +50,22 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 
 	// Schedule: run, ensure, sweep, poll, refresh and export.
 	var (
-		_ = factory.ScheduleTask{Run: seedtarifftemplates.Run, Ensure: ensurepilotlayers.Ensure}
+		_ = factory.ScheduleTask{Run: seedtarifftemplates.Run}
+		_ = struct {
+			Ensure func(context.Context, app.Services, factory.Tick) error
+		}{Ensure: ensurepilotlayers.Ensure}
+
 		_ = struct {
 			Select    func(factory.Tick) store.Filter[expirepricepilots.Item]
 			Reconcile func(context.Context, factory.Env, expirepricepilots.Item, factory.Tick) error
 		}{Select: expirepricepilots.Select, Reconcile: expirepricepilots.Reconcile}
 		_ = struct {
 			Select    func(factory.Tick) store.Filter[checkdrivergroups.Item]
-			Observe   func(context.Context, factory.Services, checkdrivergroups.Item, factory.Tick) (checkdrivergroups.Observation, error)
+			Observe   func(context.Context, app.Services, checkdrivergroups.Item, factory.Tick) (checkdrivergroups.Observation, error)
 			Reconcile func(context.Context, factory.Env, checkdrivergroups.Item, checkdrivergroups.Observation, factory.Tick) error
 		}{Select: checkdrivergroups.Select, Observe: checkdrivergroups.Observe, Reconcile: checkdrivergroups.Reconcile}
 		_ = struct {
-			Fetch     func(context.Context, factory.Services, factory.Tick, factory.PageRequest) (factory.Page[refreshdrivergroups.Observation], error)
+			Fetch     func(context.Context, app.Services, factory.Tick, factory.PageRequest) (factory.Page[refreshdrivergroups.Observation], error)
 			Reconcile func(context.Context, factory.Env, refreshdrivergroups.Observation, factory.Tick) error
 		}{Fetch: refreshdrivergroups.Fetch, Reconcile: refreshdrivergroups.Reconcile}
 		_ func(context.Context, factory.ReadEnv, factory.Tick) (Dataset, error)
@@ -68,12 +73,20 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 
 	// Flow: poll, callback, event and review.
 	var (
+		_ = struct {
+			Dispatch func(context.Context, app.Services, string, *pilotsamplesize.State) error
+			Poll     func(context.Context, app.Services, pilotsamplesize.State) (factory.PollOutcome[pilotsamplesize.Result], error)
+		}{Dispatch: pilotsamplesize.Dispatch, Poll: pilotsamplesize.Poll}
+		_ = struct {
+			Dispatch func(context.Context, app.Services, string, *optimizezonerates.State) error
+		}{Dispatch: optimizezonerates.Dispatch}
+
 		_ = factory.FlowEndpoint[pilotsamplesize.Input, pilotsamplesize.State, pilotsamplesize.Result]{
-			Begin: pilotsamplesize.Begin, Dispatch: pilotsamplesize.Dispatch, Poll: pilotsamplesize.Poll,
+			Begin: pilotsamplesize.Begin,
 			Apply: pilotsamplesize.Apply, Discard: pilotsamplesize.Discard,
 		}
 		_ = factory.FlowEndpoint[optimizezonerates.Input, optimizezonerates.State, optimizezonerates.Result]{
-			Begin: optimizezonerates.Begin, Dispatch: optimizezonerates.Dispatch, CompleteFile: optimizezonerates.Complete,
+			Begin: optimizezonerates.Begin, CompleteFile: optimizezonerates.Complete,
 		}
 		_ = factory.FlowEndpoint[rebalancezoneprices.Input, rebalancezoneprices.State, rebalancezoneprices.Result]{
 			Begin: rebalancezoneprices.Begin,

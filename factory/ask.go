@@ -21,13 +21,11 @@ type AskEndpoint[I, O any] struct {
 	Permission   string
 	Environments []platform.Environment
 	RegionSwitch bool
-	Policies     map[string]Policy
-	Transient    Transient
 	Bind         func(*I, *http.Request) error
 	Validate     func(I) error
 	Restrict     func(Flags, I) error
 	Authorize    func(platform.Identity, I) error
-	Ask          func(context.Context, Services, I) (O, error)
+	Ask          func(context.Context, I) (O, error)
 
 	PartnerMaxSkew time.Duration
 }
@@ -46,8 +44,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusOK
 	}
-	services := runtime.Services.WithPolicies(endpoint.Policies).WithTransient(endpoint.Transient)
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+
 	var limiter *Limiter
 	if endpoint.Allowance != nil {
 		limiter = runtime.Limiter(endpoint.Name, endpoint.Allowance.Rate, endpoint.Allowance.Burst)
@@ -93,7 +90,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 					if err := endpoint.Authorize(caller, input); err != nil {
 						return Fail(writer, err)
 					}
-					output, err := endpoint.Ask(ctx, services, input)
+					output, err := endpoint.Ask(ctx, input)
 					if err != nil {
 						return Fail(writer, err)
 					}

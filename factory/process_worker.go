@@ -19,21 +19,21 @@ func OperationID(ctx context.Context) string {
 	return id
 }
 
-func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime, services Services) error {
+func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime) error {
 	jobs, ok := runtime.Deps.Jobs.(platform.TrackedJobs)
 	if !ok || runtime.Deps.Operations == nil || runtime.Deps.Store == nil {
 		return fmt.Errorf("%s: tracked process requires a store, operations and a tracked job adapter", endpoint.Name)
 	}
 	return jobs.RegisterTracked(endpoint.Name, endpoint.Capacity.Workers, endpoint.Tracked.Timeout,
 		func(ctx context.Context, job platform.JobRef, tenant string, id string, attempt int) error {
-			return endpoint.runTracked(ctx, runtime, services, job, tenant, id, attempt)
+			return endpoint.runTracked(ctx, runtime, job, tenant, id, attempt)
 		}, func(ctx context.Context) error {
 			cutoff := trackedNow(runtime).Add(-endpoint.Tracked.Retain)
 			return runtime.Deps.Operations.PruneExpired(ctx, runtime.Deps.Store, runtime.Deps.Region, endpoint.Name, cutoff)
 		})
 }
 
-func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runtime, services Services,
+func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runtime,
 	job platform.JobRef, tenant string, id string, attempt int) (runError error) {
 	operations := runtime.Deps.Operations
 	jobs := runtime.Deps.Jobs
@@ -99,7 +99,7 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 			return recordFailure(decodeErr)
 		}
 		if endpoint.Prepare != nil {
-			endpoint.Process, err = endpoint.Prepare(business, services, input)
+			endpoint.Process, err = endpoint.Prepare(business, input)
 			if err != nil {
 				return recordFailure(err)
 			}

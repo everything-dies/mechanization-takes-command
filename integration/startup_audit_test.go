@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -68,12 +69,12 @@ func (outside *pilotLayerOutside) lookup(_ context.Context, wanted experimentati
 	return experimentation.PilotLayer{}, platform.ErrNotFound
 }
 
-func (outside *pilotLayerOutside) mount(wanted experimentation.PilotLayer, required ...string) factory.Mount {
-	return func(runtime *factory.Runtime, service *factory.Service) error {
+func (outside *pilotLayerOutside) mount(wanted experimentation.PilotLayer, required ...string) app.Mount {
+	return func(runtime *factory.Runtime, service *factory.Service, _ app.Services) error {
 		return factory.RegisterSchedule(runtime, service, factory.ScheduleTask{
 			Name: startupEnsureFeature, Task: "ensure", Trigger: "startup", Scope: "region", Deadline: 10 * time.Second,
 			RegionSwitch: true, Requires: required, AuditSettings: factory.AuditSettings{Action: startupEnsureAction},
-			Ensure: func(ctx context.Context, _ factory.Services, _ factory.Tick) error {
+			Ensure: func(ctx context.Context, _ factory.Tick) error {
 				return factory.Ensure(ctx, wanted, outside.create, outside.lookup, func(actual, desired experimentation.PilotLayer) bool {
 					return actual == desired
 				})
@@ -88,9 +89,9 @@ func startupAuditDependencies(pool *pgxpool.Pool) platform.Dependencies {
 		Store: postgres.New(pool), Tenants: postgres.NewTenants(pool, deployment), Logger: &fake.Logger{}}
 }
 
-func buildStartupAudit(test *testing.T, deps platform.Dependencies, mounts ...factory.Mount) factory.Service {
+func buildStartupAudit(test *testing.T, deps platform.Dependencies, mounts ...app.Mount) factory.Service {
 	test.Helper()
-	service, err := factory.BuildWithServices(deps, factory.Services{}, mounts...)
+	service, err := factory.BuildWithServices(deps, app.Services{}, mounts...)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -240,11 +241,11 @@ func TestStartupEnsureRecoversIdenticalCityDefinitions(test *testing.T) {
 		"porto":  {layers: map[string]experimentation.PilotLayer{}},
 	}
 	wanted := experimentation.PilotLayer{ID: "central-pilot", Revision: "v1"}
-	mount := func(runtime *factory.Runtime, service *factory.Service) error {
+	mount := func(runtime *factory.Runtime, service *factory.Service, _ app.Services) error {
 		return factory.RegisterSchedule(runtime, service, factory.ScheduleTask{
 			Name: startupEnsureFeature, Task: "ensure", Trigger: "startup", Scope: "tenant", Deadline: 10 * time.Second,
 			RegionSwitch: true, AuditSettings: factory.AuditSettings{Action: startupEnsureAction},
-			Ensure: func(ctx context.Context, _ factory.Services, tick factory.Tick) error {
+			Ensure: func(ctx context.Context, tick factory.Tick) error {
 				outside := cities[tick.Tenant]
 				if outside == nil {
 					return errors.New("missing city on ensure tick")
@@ -377,7 +378,7 @@ func TestStartupReplacesMissingIntent(test *testing.T) {
 					return ctx.Err()
 				}
 			})}
-			expectStartupResult(test, buildStartupAudit(test, deps, outside.mount(wanted), func(_ *factory.Runtime, service *factory.Service) error {
+			expectStartupResult(test, buildStartupAudit(test, deps, outside.mount(wanted), func(_ *factory.Runtime, service *factory.Service, _ app.Services) error {
 				mountFlowAuditSink(service)
 				return nil
 			}), nil)
@@ -699,7 +700,7 @@ func TestConcurrentStartupRunRetriesConflict(test *testing.T) {
 
 	for failure, want := range map[error]int{platform.ErrConflict: 3, platform.ErrRejected: 1} {
 		var runs int
-		service := buildStartupAudit(test, deps, func(runtime *factory.Runtime, service *factory.Service) error {
+		service := buildStartupAudit(test, deps, func(runtime *factory.Runtime, service *factory.Service, _ app.Services) error {
 			return factory.RegisterSchedule(runtime, service, factory.ScheduleTask{
 				Name: "seed-tariff-templates", Task: "run", Trigger: "startup", Scope: "region", Deadline: time.Second,
 				Run: func(context.Context, factory.Env, factory.Tick) error {

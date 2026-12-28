@@ -140,7 +140,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 	case task.poll != nil:
 		worked, err = task.poll(invocation, trace, env, tick, lease)
 	case task.refresh != nil:
-		worked, err = task.refresh(invocation, trace, scheduleServices(worker.runtime, task), tick, lease)
+		worked, err = task.refresh(invocation, trace, tick, lease)
 	default:
 		fenced := context.WithValue(invocation, scheduleLeaseKey{}, lease)
 		err = worker.runtime.transaction(fenced, tick.Tenant, func(tx *traced) error {

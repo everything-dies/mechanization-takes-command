@@ -1,4 +1,4 @@
-package factory
+package factory_test
 
 import (
 	"context"
@@ -20,6 +20,8 @@ import (
 	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
@@ -29,14 +31,14 @@ import (
 )
 
 func TestEnvExcludesOutsideServices(test *testing.T) {
-	env := reflect.TypeFor[Env]()
+	env := reflect.TypeFor[factory.Env]()
 	if _, ok := env.FieldByName("Services"); ok {
 		test.Error("transactional Env exposes Services")
 	}
-	for _, field := range reflect.VisibleFields(reflect.TypeFor[Services]()) {
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[app.Services]()) {
 		if field.IsExported() && field.Name != "Clock" {
 			if _, ok := env.FieldByName(field.Name); ok {
-				test.Errorf("transactional Env exposes %s", field.Name)
+				test.Errorf("transactional factory.Env exposes %s", field.Name)
 			}
 		}
 	}
@@ -66,7 +68,7 @@ func TestOptimizerMapsEveryHTTPErrorClass(test *testing.T) {
 				writer.WriteHeader(testCase.status)
 			}))
 			defer server.Close()
-			handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+			handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 			if err != nil {
 				test.Fatal(err)
 			}
@@ -82,7 +84,7 @@ func TestOptimizerMapsAConnectionFailure(test *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	url := server.URL
 	server.Close()
-	handle, err := NewOptimizer(url, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(url, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -101,7 +103,7 @@ func TestOptimizerSendsItsAudienceToken(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -130,16 +132,16 @@ func TestOptimizerRefreshesCredentialsOnceAfterUnauthorized(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
-	credentials := &rotatingCredentials{}
-	handle, err := NewOptimizer(server.URL, credentials)
+	tokens := &rotatingCredentials{}
+	handle, err := app.NewOptimizer(server.URL, tokens)
 	if err != nil {
 		test.Fatal(err)
 	}
 	if _, err := handle.EstimateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1}); err != nil {
 		test.Fatal(err)
 	}
-	if requests.Load() != 2 || credentials.requests.Load() != 2 {
-		test.Fatalf("service requests=%d, credential sources=%d", requests.Load(), credentials.requests.Load())
+	if requests.Load() != 2 || tokens.requests.Load() != 2 {
+		test.Fatalf("service requests=%d, credential sources=%d", requests.Load(), tokens.requests.Load())
 	}
 }
 
@@ -156,8 +158,8 @@ func TestOptimizerDoesNotReplayNonRepeatableUnauthorizedCall(test *testing.T) {
 		writer.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()
-	credentials := &rotatingCredentials{}
-	handle, err := NewOptimizer(server.URL, credentials)
+	tokens := &rotatingCredentials{}
+	handle, err := app.NewOptimizer(server.URL, tokens)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -168,8 +170,8 @@ func TestOptimizerDoesNotReplayNonRepeatableUnauthorizedCall(test *testing.T) {
 	if _, err := handle.UpdateRates(context.Background(), &client.EstimateRequest{FacilityId: "central", Days: 1}); err != nil {
 		test.Fatal(err)
 	}
-	if requests.Load() != 2 || credentials.requests.Load() != 2 {
-		test.Fatalf("next call requests=%d, credential sources=%d", requests.Load(), credentials.requests.Load())
+	if requests.Load() != 2 || tokens.requests.Load() != 2 {
+		test.Fatalf("next call requests=%d, credential sources=%d", requests.Load(), tokens.requests.Load())
 	}
 }
 
@@ -184,7 +186,7 @@ func TestOptimizerDoesNotForwardCredentialsAcrossRedirectOrigins(test *testing.T
 		http.Redirect(writer, request, other.URL, http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -202,7 +204,7 @@ func TestOptimizerDoesNotReplayNonRepeatableCallOnSameOriginRedirect(test *testi
 		writer.WriteHeader(http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -224,7 +226,7 @@ func TestServiceHTTPClientWithoutCredentialsStopsNonRepeatableRedirect(test *tes
 	if err != nil {
 		test.Fatal(err)
 	}
-	response, err := newOutsideHTTPClient().Do(request)
+	response, err := factory.NewOutsideHTTPClient().Do(request)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -246,11 +248,11 @@ func TestWarehouseWithoutAudienceBoundsRepeatableRedirects(test *testing.T) {
 		writer.WriteHeader(http.StatusTemporaryRedirect)
 	}))
 	defer server.Close()
-	handle, err := NewWarehouse(server.URL)
+	handle, err := app.NewWarehouse(server.URL)
 	if err != nil {
 		test.Fatal(err)
 	}
-	handle = handle.WithWarehousePolicy(Policy{Attempts: 1})
+	handle = handle.WithWarehousePolicy(factory.Policy{Attempts: 1})
 	_, err = handle.GetOccupancy(test.Context(), "central")
 	if err == nil || requests.Load() != 11 {
 		test.Fatalf("error=%v, requests=%d; want 10 redirects", err, requests.Load())
@@ -264,15 +266,15 @@ func TestOptimizerPolicyOverrideChangesBreakerThreshold(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
-	service := handle.WithOptimizerPolicy(Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond, Failures: 1, Cooldown: time.Minute})
+	service := handle.WithOptimizerPolicy(factory.Policy{Attempts: 3, Base: time.Millisecond, Max: time.Millisecond, Failures: 1, Cooldown: time.Minute})
 	request := &client.EstimateRequest{FacilityId: "central", Days: 1}
 	_, _ = service.EstimateRates(context.Background(), request)
 	_, err = service.EstimateRates(context.Background(), request)
-	if !errors.Is(err, ErrBreakerOpen) || requests.Load() != 1 {
+	if !errors.Is(err, factory.ErrBreakerOpen) || requests.Load() != 1 {
 		test.Fatalf("overridden breaker error=%v, requests=%d", err, requests.Load())
 	}
 }
@@ -284,15 +286,15 @@ func TestEqualFeatureOverridesShareTheDependencyBreaker(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
-	policy := Policy{Attempts: 1, Failures: 1, Cooldown: time.Minute}
+	policy := factory.Policy{Attempts: 1, Failures: 1, Cooldown: time.Minute}
 	first, second := handle.WithOptimizerPolicy(policy), handle.WithOptimizerPolicy(policy)
 	request := &client.EstimateRequest{FacilityId: "central", Days: 1}
 	_, _ = first.EstimateRates(context.Background(), request)
-	if _, err := second.EstimateRates(context.Background(), request); !errors.Is(err, ErrBreakerOpen) || requests.Load() != 1 {
+	if _, err := second.EstimateRates(context.Background(), request); !errors.Is(err, factory.ErrBreakerOpen) || requests.Load() != 1 {
 		test.Fatalf("second feature error=%v, requests=%d", err, requests.Load())
 	}
 }
@@ -306,13 +308,13 @@ func TestWarehouseUsesTheGeneratedServicePolicyWrapper(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"occupied_spaces":7,"capacity":20}`)
 	}))
 	defer server.Close()
-	handle, err := NewWarehouse(server.URL)
+	handle, err := app.NewWarehouse(server.URL)
 	if err != nil {
 		test.Fatal(err)
 	}
-	services := (Services{Warehouse: handle}).WithPolicies(map[string]Policy{"warehouse": {Attempts: 1, Timeout: 2 * time.Second}})
-	if services.Warehouse.policy.Attempts != 1 || services.Warehouse.policy.Timeout != 2*time.Second || services.Warehouse.policy.Dependency != "warehouse" {
-		test.Fatalf("warehouse policy = %+v", services.Warehouse.policy)
+	services := (app.Services{Warehouse: handle}).WithPolicies(map[string]factory.Policy{"warehouse": {Attempts: 1, Timeout: 2 * time.Second}})
+	if services.Warehouse.Policy().Attempts != 1 || services.Warehouse.Policy().Timeout != 2*time.Second || services.Warehouse.Policy().Dependency != "warehouse" {
+		test.Fatalf("warehouse policy = %+v", services.Warehouse.Policy())
 	}
 	result, err := services.Warehouse.GetOccupancy(context.Background(), "central")
 	if err != nil || result.OccupiedSpaces != 7 || result.Capacity != 20 {
@@ -321,12 +323,12 @@ func TestWarehouseUsesTheGeneratedServicePolicyWrapper(test *testing.T) {
 }
 
 func TestFeatureCallsOverrideTheGeneratedServicePolicy(test *testing.T) {
-	handle, err := NewOptimizer("http://localhost", platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer("http://localhost", platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
-	services := (Services{Optimizer: handle}).WithPolicies(map[string]Policy{"optimizer": {Attempts: 1, Timeout: 2 * time.Second}})
-	policy := services.Optimizer.policy
+	services := (app.Services{Optimizer: handle}).WithPolicies(map[string]factory.Policy{"optimizer": {Attempts: 1, Timeout: 2 * time.Second}})
+	policy := services.Optimizer.Policy()
 	if policy.Attempts != 1 || policy.Timeout != 2*time.Second || policy.Base != 10*time.Millisecond {
 		test.Fatalf("feature policy override = %+v", policy)
 	}
@@ -349,7 +351,7 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -398,7 +400,7 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 	}); err != nil || tariff.ID != "central" {
 		test.Fatalf("committed tariff=%+v, error=%v", tariff, err)
 	}
-	if messages := outboxMessages(test, pool, "tariff.rated"); len(messages) != 1 {
+	if messages := factory.OutboxMessages(test, pool, "tariff.rated"); len(messages) != 1 {
 		test.Fatalf("successful route outbox events=%d, want 1", len(messages))
 	}
 	rate("failed", "failed")
@@ -411,7 +413,7 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 	}); err != nil {
 		test.Fatal(err)
 	}
-	if messages := outboxMessages(test, pool, "tariff.rated"); len(messages) != 1 || requests.Load() != 3 {
+	if messages := factory.OutboxMessages(test, pool, "tariff.rated"); len(messages) != 1 || requests.Load() != 3 {
 		test.Fatalf("failed route requests=%d, outbox events=%d", requests.Load(), len(messages))
 	}
 }
@@ -423,7 +425,7 @@ func TestSingleAttemptRateUpdateMakesOneTransportRequest(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -450,7 +452,7 @@ func TestServiceTransportDoesNotRetryAnIdempotentRequest(test *testing.T) {
 		test.Fatal(err)
 	}
 	request.Header.Set("Idempotency-Key", "parking-change-1")
-	response, err := newOutsideHTTPClient().Do(request)
+	response, err := factory.NewOutsideHTTPClient().Do(request)
 	if response != nil {
 		_ = response.Body.Close()
 	}
@@ -473,7 +475,7 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 		_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -510,7 +512,7 @@ func TestOptionalRateEstimateDegradesAndRequiredPriceFails(test *testing.T) {
 	if err := json.Unmarshal(optionalResponse.Body.Bytes(), &degradedAnswer); err != nil {
 		test.Fatal(err)
 	}
-	if optionalResponse.Code != http.StatusOK || !degradedAnswer.Degraded || degradedAnswer.Price == nil || *degradedAnswer.Price != 12 || requiredResponse.Code != http.StatusServiceUnavailable || len(outboxMessages(test, pool, "tariff.rated")) != 0 {
+	if optionalResponse.Code != http.StatusOK || !degradedAnswer.Degraded || degradedAnswer.Price == nil || *degradedAnswer.Price != 12 || requiredResponse.Code != http.StatusServiceUnavailable || len(factory.OutboxMessages(test, pool, "tariff.rated")) != 0 {
 		test.Fatalf("optional=%d %s, required=%d %s", optionalResponse.Code, optionalResponse.Body, requiredResponse.Code, requiredResponse.Body)
 	}
 }
@@ -522,7 +524,7 @@ func TestRateOptimizerBreakerOpensAndFailsFast(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -541,7 +543,7 @@ func TestRateOptimizerBreakerOpensAndFailsFast(test *testing.T) {
 	request.Header.Set("Authorization", "Bearer clerk")
 	response := httptest.NewRecorder()
 	service.HTTP.ServeHTTP(response, request)
-	if response.Code != http.StatusServiceUnavailable || requests.Load() != before || len(outboxMessages(test, pool, "tariff.rated")) != 0 {
+	if response.Code != http.StatusServiceUnavailable || requests.Load() != before || len(factory.OutboxMessages(test, pool, "tariff.rated")) != 0 {
 		test.Fatalf("open breaker route=%d, requests %d -> %d", response.Code, before, requests.Load())
 	}
 }
@@ -554,26 +556,26 @@ type estimateOutput struct {
 	Revenue float64 `json:"revenue,omitempty"`
 }
 
-func rateParkingRoute(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.Pool) {
+func rateParkingRoute(test *testing.T, optimizer *app.Optimizer) (factory.Service, *pgxpool.Pool) {
 	test.Helper()
 	pool := storetest.New(test)
 	dependencies := platform.Dependencies{Store: postgres.New(pool), Clock: fake.NewClock(), Logger: &fake.Logger{},
 		Deployment: platform.Deployment{Region: "eu-central"}, Operations: postgres.Operations{}, Jobs: postgres.NewWorkerJobs(pool, river.Config{TestOnly: true}),
 		Tokens: fake.Tokens{"clerk": {UserID: "clerk", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read", "write"}}}}}
-	service, err := BuildWithServices(dependencies, Services{Optimizer: optimizer}, func(runtime *Runtime, service *Service) error {
+	service, err := factory.BuildWithServices(dependencies, app.Services{Optimizer: optimizer}, func(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
 		service.FeatureEvents["rate-tariff"] = []string{"tariff.rated"}
-		return Serve(runtime, service, Endpoint[parkingRateInput, struct{}, struct{}]{
-			Name: "rate-tariff", Route: "POST /cities/{city}/rates", Tenant: TenantSource{From: "path", Param: "city"}, Permission: "write",
-			Capacity: &Capacity{Waiting: 1, Workers: 1},
-			Tracked:  &TrackedSettings{Route: "GET /cities/{city}/rates/{operation}", Attempts: 1, Timeout: time.Minute, Retain: time.Hour},
+		return factory.Serve(runtime, service, factory.Endpoint[parkingRateInput, struct{}, struct{}]{
+			Name: "rate-tariff", Route: "POST /cities/{city}/rates", Tenant: factory.TenantSource{From: "path", Param: "city"}, Permission: "write",
+			Capacity: &factory.Capacity{Waiting: 1, Workers: 1},
+			Tracked:  &factory.TrackedSettings{Route: "GET /cities/{city}/rates/{operation}", Attempts: 1, Timeout: time.Minute, Retain: time.Hour},
 			Validate: func(parkingRateInput) error { return nil }, Authorize: func(platform.Identity, struct{}, parkingRateInput) error { return nil },
-			Prepare: PrepareWork(func(ctx context.Context, services Services, input parkingRateInput) (float64, error) {
+			Prepare: factory.PrepareWork(services, func(ctx context.Context, services app.Services, input parkingRateInput) (float64, error) {
 				result, err := services.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1})
 				if err != nil {
 					return 0, err
 				}
 				return result.(*client.EstimateResponse).Revenue, nil
-			}, func(ctx context.Context, env Env, input parkingRateInput, revenue float64) error {
+			}, func(ctx context.Context, env factory.Env, input parkingRateInput, revenue float64) error {
 				row := tables.Tariff{ID: input.ID, Name: "Central", Status: "draft"}
 				row.UpdatedAt.Time, row.UpdatedAt.Valid = env.Clock.Now(), true
 				if _, err := tables.Tariffs.Put(ctx, env.Tx, row, platform.Absent); err != nil {
@@ -586,34 +588,34 @@ func rateParkingRoute(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.
 	if err != nil {
 		test.Fatal(err)
 	}
-	startTestService(test, service)
+	factory.StartTestService(test, service)
 	return service, pool
 }
 
-func rateEstimateRoutes(test *testing.T, optimizer *Optimizer, refuseRetry bool) (Service, *pgxpool.Pool) {
+func rateEstimateRoutes(test *testing.T, optimizer *app.Optimizer, refuseRetry bool) (factory.Service, *pgxpool.Pool) {
 	test.Helper()
 	pool := storetest.New(test)
 	dependencies := platform.Dependencies{Store: postgres.New(pool), Clock: fake.NewClock(), Logger: &fake.Logger{},
 		Tokens: fake.Tokens{"clerk": {Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read"}}}}}
-	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
-		runtime.Services.Optimizer = optimizer
+	service, err := factory.BuildWithServices(dependencies, app.Services{Optimizer: optimizer}, func(runtime *factory.Runtime, service *factory.Service, handles app.Services) error {
 		mount := func(name, route string, optional bool) error {
-			endpoint := Endpoint[parkingRateInput, struct{}, estimateOutput]{
-				Name: name, Route: route, Tenant: TenantSource{From: "path", Param: "city"}, Permission: "read",
+			endpoint := factory.Endpoint[parkingRateInput, struct{}, estimateOutput]{
+				Name: name, Route: route, Tenant: factory.TenantSource{From: "path", Param: "city"}, Permission: "read",
 				Bind: func(input *parkingRateInput, request *http.Request) error {
-					input.ID = Text(request, "id", "")
+					input.ID = factory.Text(request, "id", "")
 					return nil
 				},
 				Validate: func(parkingRateInput) error { return nil }, Authorize: func(platform.Identity, struct{}, parkingRateInput) error { return nil },
-				Steps: func(context.Context, Env, struct{}, parkingRateInput) (estimateOutput, error) {
+				Steps: func(context.Context, factory.Env, struct{}, parkingRateInput) (estimateOutput, error) {
 					return estimateOutput{Price: 12}, nil
 				},
 			}
 			if refuseRetry {
 				endpoint.Transient = func(error) bool { return false }
 			}
+			services := handles.WithTransient(endpoint.Transient)
 			if optional {
-				endpoint.Optional = func(ctx context.Context, services Services, _ struct{}, input parkingRateInput, output *estimateOutput) error {
+				endpoint.Optional = func(ctx context.Context, _ struct{}, input parkingRateInput, output *estimateOutput) error {
 					result, err := services.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1})
 					if err != nil {
 						return err
@@ -622,17 +624,17 @@ func rateEstimateRoutes(test *testing.T, optimizer *Optimizer, refuseRetry bool)
 					return nil
 				}
 			} else {
-				return Ask(runtime, service, AskEndpoint[parkingRateInput, estimateOutput]{
+				return factory.Ask(runtime, service, factory.AskEndpoint[parkingRateInput, estimateOutput]{
 					Name: name, Route: route, Tenant: endpoint.Tenant, Permission: "read",
-					Bind: endpoint.Bind, Validate: endpoint.Validate, Transient: endpoint.Transient,
+					Bind: endpoint.Bind, Validate: endpoint.Validate,
 					Authorize: func(platform.Identity, parkingRateInput) error { return nil },
-					Ask: func(ctx context.Context, services Services, input parkingRateInput) (estimateOutput, error) {
+					Ask: func(ctx context.Context, input parkingRateInput) (estimateOutput, error) {
 						_, err := services.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1})
 						return estimateOutput{Price: 12}, err
 					},
 				})
 			}
-			return Serve(runtime, service, endpoint)
+			return factory.Serve(runtime, service, endpoint)
 		}
 		return errors.Join(mount("optional-rate-estimate", "GET /cities/{city}/tariffs/{id}/optional", true),
 			mount("required-rate-price", "GET /cities/{city}/tariffs/{id}/required", false))
@@ -640,7 +642,7 @@ func rateEstimateRoutes(test *testing.T, optimizer *Optimizer, refuseRetry bool)
 	if err != nil {
 		test.Fatal(err)
 	}
-	startTestService(test, service)
+	factory.StartTestService(test, service)
 	return service, pool
 }
 
@@ -651,7 +653,7 @@ func TestFeatureTransientRuleRefusesA503Retry(test *testing.T) {
 		writer.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	handle, err := NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+	handle, err := app.NewOptimizer(server.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -675,10 +677,10 @@ func TestEnsureAcceptsOnlyAnIdenticalOutsideDefinition(test *testing.T) {
 			return value, nil
 		}
 	}
-	if err := Ensure(context.Background(), "v1", createConflict, read("v1"), func(actual, desired string) bool { return actual == desired }); err != nil {
+	if err := factory.Ensure(context.Background(), "v1", createConflict, read("v1"), func(actual, desired string) bool { return actual == desired }); err != nil {
 		test.Fatalf("same outside definition: %v", err)
 	}
-	if err := Ensure(context.Background(), "v1", createConflict, read("v2"), func(actual, desired string) bool { return actual == desired }); !errors.Is(err, platform.ErrConflict) {
+	if err := factory.Ensure(context.Background(), "v1", createConflict, read("v2"), func(actual, desired string) bool { return actual == desired }); !errors.Is(err, platform.ErrConflict) {
 		test.Fatalf("different outside definition: %v", err)
 	}
 }
@@ -687,8 +689,8 @@ func TestFailsafeRetryTimingRunsUnderSynctest(test *testing.T) {
 	synctest.Test(test, func(test *testing.T) {
 		started := time.Now()
 		calls := 0
-		policy := Policy{Dependency: "optimizer-timing", Attempts: 2, Base: time.Second, Max: time.Second, Timeout: 3 * time.Second, Failures: 3, Cooldown: time.Second}
-		result, err := RunService(context.Background(), policy, NewBreaker(policy.Failures, policy.Cooldown), true, func(context.Context) (string, error) {
+		policy := factory.Policy{Dependency: "optimizer-timing", Attempts: 2, Base: time.Second, Max: time.Second, Timeout: 3 * time.Second, Failures: 3, Cooldown: time.Second}
+		result, err := factory.RunService(context.Background(), policy, factory.NewBreaker(policy.Failures, policy.Cooldown), true, func(context.Context) (string, error) {
 			calls++
 			if calls == 1 {
 				return "", platform.ErrUnavailable
@@ -703,7 +705,7 @@ func TestFailsafeRetryTimingRunsUnderSynctest(test *testing.T) {
 		timeoutPolicy.Dependency = "optimizer-timeout"
 		timeoutPolicy.Timeout = time.Second
 		timeoutCalls := 0
-		result, err = RunService(context.Background(), timeoutPolicy, NewBreaker(3, time.Second), true, func(ctx context.Context) (string, error) {
+		result, err = factory.RunService(context.Background(), timeoutPolicy, factory.NewBreaker(3, time.Second), true, func(ctx context.Context) (string, error) {
 			timeoutCalls++
 			if timeoutCalls == 1 {
 				<-ctx.Done()

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
@@ -35,7 +36,7 @@ func TestAPromotionActivatesOnceAndReachesPilotHistory(test *testing.T) {
 	deps := check.ConsumerDependencies(pool)
 	deps.Queue = &fake.Queue{Topics: map[string]bool{historyTopic: true}}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, activatepromotion.Mount, pilothistory.Mount, showpilothistory.Mount)
+		return app.Build(deps, activatepromotion.Mount, pilothistory.Mount, showpilothistory.Mount)
 	})
 	ctx := test.Context()
 	key := [2]string{"Idempotency-Key", "activation"}
@@ -134,7 +135,7 @@ VALUES ('lisbon', 'central', 'Central', ST_GeomFromText('MULTIPOLYGON(((0 0,1 0,
 		UserID: "ana", Tenant: "lisbon", Roles: []string{"registry-importer"}, Grants: map[string][]string{"lisbon": {"write"}},
 	}}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, importfacilities.Mount, promotionevents.Mount, pilothistory.Mount, showpilothistory.Mount, activatepromotion.Mount)
+		return app.Build(deps, importfacilities.Mount, promotionevents.Mount, pilothistory.Mount, showpilothistory.Mount, activatepromotion.Mount)
 	})
 	ctx := test.Context()
 	response := check.Request(ctx, service, http.MethodPost, "/facility-imports", "officer", `{"id":"central","zone":"central","name":"Central garage","kind":"garage"}`)

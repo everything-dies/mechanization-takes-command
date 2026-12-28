@@ -74,22 +74,22 @@ type Input struct{}
 type Prepared struct{}
 func Validate(input Input) error { return nil }
 func Authorize(caller platform.Identity, input Input) error { return nil }
-func Prepare(ctx context.Context, services factory.Services, input Input) (Prepared, error) { return Prepared{}, nil }
+func Prepare(ctx context.Context, services app.Services, input Input) (Prepared, error) { return Prepared{}, nil }
 func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) error { return nil }
 `
 	const latest = `{"kind":"consumer","topic":"events","mode":"latest"}`
 	event := strings.Replace(facilityConsumer, "event Event)", "event Event, prepared Prepared)", 1) + stampFacility + `
 type Prepared struct{}
-func Prepare(ctx context.Context, services factory.Services, event Event) (Prepared, error) { return Prepared{}, nil }
+func Prepare(ctx context.Context, services app.Services, event Event) (Prepared, error) { return Prepared{}, nil }
 `
 	for _, fixture := range []struct{ name, spec, contracts, want, problem string }{
-		{"process", tracked, process, "factory.PrepareWork(Prepare, Process)", ""},
-		{"latest", latest, event, "factory.PrepareWork(Prepare, Handle)", ""},
+		{"process", tracked, process, "factory.PrepareWork(services, Prepare, Process)", ""},
+		{"latest", latest, event, "factory.PrepareWork(services, Prepare, Handle)", ""},
 		{"untracked", submit + "}", process, "", "unknown contract Prepare"},
 		{"missing-type", tracked, strings.Replace(process, "type Prepared struct{}", "", 1), "", "type Prepared is missing"},
 		{"short-process", tracked, strings.Replace(process, ", prepared Prepared", "", 1), "", "Process has the wrong signature"},
 		{"short-handle", latest, strings.Replace(event, ", prepared Prepared", "", 1), "", "Handle has the wrong signature"},
-		{"bad-prepare", latest, strings.Replace(event, "services factory.Services", "env factory.Env", 1), "", "Prepare has the wrong signature"},
+		{"bad-prepare", latest, strings.Replace(event, "services app.Services", "env factory.Env", 1), "", "Prepare has the wrong signature"},
 	} {
 		test.Run(fixture.name, func(test *testing.T) {
 			root := test.TempDir()

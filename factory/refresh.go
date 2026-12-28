@@ -10,13 +10,13 @@ import (
 
 // RegisterRefresh reads bounded outside pages and commits each observation in its own fenced transaction.
 func RegisterRefresh[Observation any](runtime *Runtime, service *Service, task ScheduleTask, size int,
-	fetch func(context.Context, Services, Tick, PageRequest) (Page[Observation], error),
+	fetch func(context.Context, Tick, PageRequest) (Page[Observation], error),
 	reconcile func(context.Context, Env, Observation, Tick) error) error {
 	if size < 1 || size > platform.MaxSweepPageSize || fetch == nil || reconcile == nil {
 		return errors.New("invalid refresh page size or contracts")
 	}
 	task.Task = "refresh"
-	task.refresh = func(ctx, parent context.Context, services Services, tick Tick, lease platform.Lease) (bool, error) {
+	task.refresh = func(ctx, parent context.Context, tick Tick, lease platform.Lease) (bool, error) {
 		fenced := context.WithValue(ctx, scheduleLeaseKey{}, lease)
 		seen := make(map[string]bool)
 		cursor, worked := "", false
@@ -29,7 +29,7 @@ func RegisterRefresh[Observation any](runtime *Runtime, service *Service, task S
 				return worked, errors.Join(firstError, errors.New("refresh repeated a continuation cursor"))
 			}
 			seen[cursor] = true
-			page, err := fetch(ctx, services, tick, PageRequest{Cursor: cursor, Limit: size})
+			page, err := fetch(ctx, tick, PageRequest{Cursor: cursor, Limit: size})
 			if err != nil {
 				return worked, errors.Join(firstError, err)
 			}

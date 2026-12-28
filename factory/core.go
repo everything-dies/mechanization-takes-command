@@ -30,7 +30,7 @@ import (
 type Runtime struct {
 	Deps            platform.Dependencies
 	FlagDefault     func(string) any
-	Services        Services
+	hasService      func(string) bool
 	Caches          AnswerCaches
 	outboxRoutes    map[string][]string
 	featureEvents   map[string][]string

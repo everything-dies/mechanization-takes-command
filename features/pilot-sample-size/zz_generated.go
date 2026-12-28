@@ -3,15 +3,19 @@
 package pilotsamplesize
 
 import (
+	"context"
 	"net/http"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(nil)
 	return factory.ServeFlow(runtime, service, factory.FlowEndpoint[Input, State, Result]{
 		Name:          "pilot-sample-size",
 		Route:         "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
@@ -40,12 +44,14 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 		Authorize: Authorize,
 		Same:      Same,
 		Begin:     Begin,
-		Dispatch:  Dispatch,
-		Poll:      Poll,
+		Dispatch:  func(ctx context.Context, key string, state *State) error { return Dispatch(ctx, services, key, state) },
+		Poll: func(ctx context.Context, state State) (factory.PollOutcome[Result], error) {
+			return Poll(ctx, services, state)
+		},
 	})
 }
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

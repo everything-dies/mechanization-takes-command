@@ -168,7 +168,7 @@ func TestPartnerVerification(test *testing.T) {
 					}
 					return nil
 				},
-				Ask: func(_ context.Context, _ factory.Services, value input) (input, error) {
+				Ask: func(_ context.Context, value input) (input, error) {
 					effects++
 					return value, nil
 				},

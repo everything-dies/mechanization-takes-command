@@ -30,7 +30,7 @@ func TestAskRunsRateLimitValidateRestrictAndAuthorize(test *testing.T) {
 			Validate:  func(input) error { record("Validate"); return nil },
 			Restrict:  func(Flags, input) error { record("Restrict"); return nil },
 			Authorize: func(platform.Identity, input) error { record("Authorize"); return nil },
-			Ask:       func(context.Context, Services, input) (string, error) { record("Ask"); return "ok", nil },
+			Ask:       func(context.Context, input) (string, error) { record("Ask"); return "ok", nil },
 		})
 	})
 	if err != nil {

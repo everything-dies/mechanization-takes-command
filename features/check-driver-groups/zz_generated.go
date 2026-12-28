@@ -7,23 +7,28 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 )
 
 // Mount adds the feature to a service.
-func Mount(runtime *factory.Runtime, service *factory.Service) error {
+func Mount(runtime *factory.Runtime, service *factory.Service, services app.Services) error {
+	policies := map[string]factory.Policy{
+		"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
+	}
+	services = services.WithPolicies(policies)
+	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
+	services = services.WithTransient(Transient)
 	return factory.RegisterPoll(runtime, service, factory.ScheduleTask{
 		Name: "check-driver-groups", Trigger: "cron", Cron: "check-driver-groups", Interval: "", Scope: "tenant", Task: "poll",
 		Deadline: 180 * time.Second, MinHold: 5 * time.Second, MaxHold: 240 * time.Second, RegionSwitch: true,
 		Shared: nil, Flags: nil,
-		Policies: map[string]factory.Policy{
-			"driver-schema": {Attempts: 3, Base: 100 * time.Millisecond, Max: 1 * time.Second, Timeout: 5 * time.Second, Failures: 5, Cooldown: 30 * time.Second},
-		},
-		Requires:  []string{"driver-schema"},
-		Transient: Transient,
-	}, tables.DriverGroups, 100, func(row Item) string { return fmt.Sprint(row.Version, ":", row.Generation) }, Select, Observe, func(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error {
+		Requires: []string{"driver-schema"},
+	}, tables.DriverGroups, 100, func(row Item) string { return fmt.Sprint(row.Version, ":", row.Generation) }, Select, func(ctx context.Context, item Item, tick factory.Tick) (Observation, error) {
+		return Observe(ctx, services, item, tick)
+	}, func(ctx context.Context, env factory.Env, item Item, observation Observation, tick factory.Tick) error {
 		if err := Reconcile(ctx, env, item, observation, tick); err != nil {
 			return err
 		}
@@ -33,5 +38,5 @@ func Mount(runtime *factory.Runtime, service *factory.Service) error {
 
 // NewService is the feature alone, as its tests build it.
 func NewService(deps platform.Dependencies) (factory.Service, error) {
-	return factory.Build(deps, Mount)
+	return app.Build(deps, Mount)
 }

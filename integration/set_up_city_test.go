@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	setupcity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/set-up-city"
@@ -40,7 +41,7 @@ func TestTrackedCitySetup(test *testing.T) {
 		},
 	}
 	service := check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
-		return factory.Build(deps, setupcity.Mount, showtariff.Mount)
+		return app.Build(deps, setupcity.Mount, showtariff.Mount)
 	})
 
 	const body = `{"id":"lisbon","name":"New Lisbon","region":"another-region"}`

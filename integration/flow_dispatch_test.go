@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
 	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
@@ -239,7 +240,7 @@ func TestFlowDispatchGates(test *testing.T) {
 				return nil
 			})
 			var calls atomic.Int32
-			endpoint.Dispatch = func(context.Context, factory.Services, string, *pilot.State) error {
+			endpoint.Dispatch = func(context.Context, app.Services, string, *pilot.State) error {
 				calls.Add(1)
 				return nil
 			}
@@ -268,7 +269,7 @@ func TestFlowDispatchKeepsConcurrentCompletion(test *testing.T) {
 	deps := sampleSizeDependencies(pool, true)
 	endpoint := sampleSizeFlow()
 	entered, release := make(chan struct{}), make(chan struct{})
-	endpoint.Dispatch = func(ctx context.Context, _ factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(ctx context.Context, _ app.Services, _ string, state *pilot.State) error {
 		close(entered)
 		if err := awaitDispatch(ctx, release); err != nil {
 			return err
@@ -325,7 +326,7 @@ func TestFlowDispatchSavesAfterItsTimeout(test *testing.T) {
 	deps := sampleSizeDependencies(pool, true)
 	endpoint := sampleSizeFlow()
 	endpoint.Timeout = 250 * time.Millisecond
-	endpoint.Dispatch = func(ctx context.Context, services factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(ctx context.Context, services app.Services, _ string, state *pilot.State) error {
 		if trace := platform.TraceID(ctx); trace != "trace-central" || services.Clock != deps.Clock || services.Logger != deps.Logger {
 			test.Errorf("dispatch got trace %q, clock %v and logger %v, want those of the submission and the service", trace, services.Clock, services.Logger)
 		}
@@ -350,7 +351,7 @@ func TestFlowDispatchReplacedRefusal(test *testing.T) {
 	var calls atomic.Int32
 	first, second := make(chan struct{}), make(chan struct{})
 	refuse, release := make(chan struct{}), make(chan struct{})
-	endpoint.Dispatch = func(ctx context.Context, _ factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(ctx context.Context, _ app.Services, _ string, state *pilot.State) error {
 		switch calls.Add(1) {
 		case 1:
 			close(first)
@@ -419,7 +420,7 @@ func TestFlowDispatchRescuedAfterFailureRead(test *testing.T) {
 	endpoint.Workers, endpoint.Attempts = 2, 2
 	second, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	endpoint.Dispatch = func(ctx context.Context, _ factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(ctx context.Context, _ app.Services, _ string, state *pilot.State) error {
 		if calls.Add(1) == 1 {
 			return factory.Forbidden("refused")
 		}
@@ -487,7 +488,7 @@ func TestFlowDispatchReplacedWhileItSaves(test *testing.T) {
 	endpoint := sampleSizeFlow()
 	endpoint.Attempts = 3
 	var calls atomic.Int32
-	endpoint.Dispatch = func(_ context.Context, _ factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(_ context.Context, _ app.Services, _ string, state *pilot.State) error {
 		calls.Add(1)
 		state.JobID = "central-job"
 		return nil
@@ -509,7 +510,7 @@ func TestFlowDispatchDefersNewerState(test *testing.T) {
 	before := sampleSizeRun(test, deps, id)
 	older := sampleSizeFlow()
 	var calls atomic.Int32
-	older.Dispatch = func(context.Context, factory.Services, string, *pilot.State) error {
+	older.Dispatch = func(context.Context, app.Services, string, *pilot.State) error {
 		calls.Add(1)
 		return nil
 	}
@@ -528,7 +529,7 @@ func TestFlowDispatchDefersNewerState(test *testing.T) {
 			calls.Load(), after.State, after.Version, snooze, before.Version)
 	}
 	requeueDispatch(test, pool, before.Job, "scheduled")
-	endpoint.Dispatch = func(_ context.Context, _ factory.Services, _ string, state *pilot.State) error {
+	endpoint.Dispatch = func(_ context.Context, _ app.Services, _ string, state *pilot.State) error {
 		state.JobID = "central-job"
 		return nil
 	}
@@ -543,7 +544,7 @@ func TestFlowDispatchSurvivesCrash(test *testing.T) {
 		deps := sampleSizeDependencies(crashWorkerPool(test), true)
 		dispatchService(&deps, os.Getenv(outsideEnv))
 		endpoint := sampleSizeFlow()
-		endpoint.Dispatch = func(ctx context.Context, services factory.Services, key string, state *pilot.State) error {
+		endpoint.Dispatch = func(ctx context.Context, services app.Services, key string, state *pilot.State) error {
 			if err := pilot.Dispatch(ctx, services, key, state); err != nil {
 				return err
 			}

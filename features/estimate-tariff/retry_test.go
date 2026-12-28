@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/oauth2"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
@@ -66,14 +67,14 @@ func TestGeneratedAskRouteAttemptsFollowTheDeclaredRetryRule(test *testing.T) {
 				_, _ = fmt.Fprint(writer, `{"revenue":12.5,"occupancy":0.8}`)
 			}))
 			defer upstream.Close()
-			handle, err := factory.NewOptimizer(upstream.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
+			handle, err := app.NewOptimizer(upstream.URL, platform.FixedCredentials(&oauth2.Token{AccessToken: "fixture-token"}))
 			if err != nil {
 				test.Fatal(err)
 			}
 			deps := platform.Dependencies{Store: &askStore{}, Logger: &fake.Logger{}, Tokens: fake.Tokens{
 				"valid": {UserID: "operator", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read"}}},
 			}}
-			service, err := factory.BuildWithServices(deps, factory.Services{Optimizer: handle}, Mount)
+			service, err := factory.BuildWithServices(deps, app.Services{Optimizer: handle}, Mount)
 			if err != nil {
 				test.Fatal(err)
 			}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"math"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -62,31 +63,31 @@ func Begin(caller platform.Identity, input Input) State {
 }
 
 // StepPlanCapacity prepares the number of eligible spaces.
-func StepPlanCapacity(_ context.Context, _ factory.Services, _ string, state *State) error {
+func StepPlanCapacity(_ context.Context, _ app.Services, _ string, state *State) error {
 	state.Capacity = state.Request.Spaces
 	return nil
 }
 
 // UndoPlanCapacity records the release of the staged capacity for the pilot.
-func UndoPlanCapacity(ctx context.Context, services factory.Services, key string, state State) error {
+func UndoPlanCapacity(ctx context.Context, services app.Services, key string, state State) error {
 	services.Logger.Log(ctx, "promotion.capacity-released", map[string]any{"stepKey": key, "pilot": state.PilotID, "spaces": state.Capacity})
 	return nil
 }
 
 // StepPlanFunding calculates the city's total contribution.
-func StepPlanFunding(_ context.Context, _ factory.Services, _ string, state *State) error {
+func StepPlanFunding(_ context.Context, _ app.Services, _ string, state *State) error {
 	state.Contribution = state.Capacity * state.Request.ContributionPerSpace
 	return nil
 }
 
 // UndoPlanFunding records the release of the staged funding for the pilot.
-func UndoPlanFunding(ctx context.Context, services factory.Services, key string, state State) error {
+func UndoPlanFunding(ctx context.Context, services app.Services, key string, state State) error {
 	services.Logger.Log(ctx, "promotion.funding-released", map[string]any{"stepKey": key, "pilot": state.PilotID, "contribution": state.Contribution})
 	return nil
 }
 
 // StepCheckConsent refuses activation when the garage has declined.
-func StepCheckConsent(_ context.Context, _ factory.Services, _ string, state *State) error {
+func StepCheckConsent(_ context.Context, _ app.Services, _ string, state *State) error {
 	if !state.Request.GarageConsented {
 		return platform.ErrRejected
 	}

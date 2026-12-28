@@ -31,7 +31,8 @@ func (client serviceHTTPClient) Do(ctx context.Context, method string, path ...s
 	return response.StatusCode, response.Body, nil
 }
 
-func newServiceHTTPClient(serverURL string) (platform.HTTPClient, error) {
+// NewServiceHTTPClient binds a Go service client to its base URL.
+func NewServiceHTTPClient(serverURL string) (platform.HTTPClient, error) {
 	if _, err := url.ParseRequestURI(serverURL); err != nil {
 		return nil, err
 	}

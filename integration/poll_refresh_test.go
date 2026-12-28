@@ -94,7 +94,7 @@ func TestPollDiscardsStaleObservation(test *testing.T) {
 	mount := func(runtime *factory.Runtime, service *factory.Service) error {
 		return factory.RegisterPoll(runtime, service, task, tables.DriverGroups, 10, func(row tables.DriverGroup) string { return fmt.Sprintf("%d:%s", row.Version, row.Generation) },
 			func(factory.Tick) store.Filter[tables.DriverGroup] { return store.Filter[tables.DriverGroup]{} },
-			func(context.Context, factory.Services, tables.DriverGroup, factory.Tick) (string, error) {
+			func(context.Context, tables.DriverGroup, factory.Tick) (string, error) {
 				close(started)
 				<-release
 				return "outside-r2", nil
@@ -318,7 +318,7 @@ func TestRefreshPagesAndFailures(test *testing.T) {
 	var reconciled []string
 	mount := func(runtime *factory.Runtime, service *factory.Service) error {
 		return factory.RegisterRefresh(runtime, service, task, 2,
-			func(_ context.Context, _ factory.Services, _ factory.Tick, request factory.PageRequest) (factory.Page[string], error) {
+			func(_ context.Context, _ factory.Tick, request factory.PageRequest) (factory.Page[string], error) {
 				mu.Lock()
 				defer mu.Unlock()
 				limits = append(limits, request.Limit)
@@ -364,7 +364,7 @@ func TestRefreshPagesAndFailures(test *testing.T) {
 	var repeatedItems int
 	repeatMount := func(runtime *factory.Runtime, service *factory.Service) error {
 		return factory.RegisterRefresh(runtime, service, repeatTask, 1,
-			func(_ context.Context, _ factory.Services, _ factory.Tick, request factory.PageRequest) (factory.Page[string], error) {
+			func(_ context.Context, _ factory.Tick, request factory.PageRequest) (factory.Page[string], error) {
 				return factory.Page[string]{Items: []string{request.Cursor}, Next: "repeat"}, nil
 			}, func(context.Context, factory.Env, string, factory.Tick) error { repeatedItems++; return nil })
 	}

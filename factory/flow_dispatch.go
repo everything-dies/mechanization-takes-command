@@ -7,7 +7,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
-func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *Runtime, services Services,
+func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *Runtime,
 	job platform.JobRef, tenant, id string, attempt int) error {
 	scope := featureScope{name: endpoint.Name, shared: endpoint.Shared, readOnly: true}
 	read := scope.context(ctx)
@@ -32,7 +32,7 @@ func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *
 	if run.State == flowPending && trackedNow(runtime).Before(run.ExpiresAt) {
 		var state S
 		if json.Unmarshal(run.StateData, &state) == nil {
-			failure = endpoint.Dispatch(ctx, services, id+"/dispatch", &state)
+			failure = endpoint.Dispatch(ctx, id+"/dispatch", &state)
 			dispatched = &state
 		}
 	}

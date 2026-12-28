@@ -113,7 +113,7 @@ func p(name string, typ string) param { return param{name, typ} }
 var (
 	ctxParam      = p("ctx", "context.Context")
 	envParam      = p("env", "factory.Env")
-	servicesParam = p("services", "factory.Services")
+	servicesParam = p("services", "app.Services")
 	callerParam   = p("caller", "platform.Identity")
 	inputParam    = p("input", "Input")
 	resourceParam = p("resource", "Resource")

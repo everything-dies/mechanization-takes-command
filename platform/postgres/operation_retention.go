@@ -18,6 +18,11 @@ const expiredOperations = "region = $1 AND feature = $2 AND state IN ('succeeded
 // PruneExpired removes expired operations and their matching acceptances in a city-scoped commit.
 func (Operations) PruneExpired(ctx context.Context, store platform.Store, region, feature string, cutoff time.Time) error {
 	var tenants []string
+	type checkpoints struct {
+		Tenant string
+		Keys   []string
+	}
+	var expired []checkpoints
 	err := store.Transaction(ctx, platform.TxOptions{Tenant: platform.EveryTenant, ReadOnly: true}, func(tx platform.Tx) error {
 		backend, err := operationTransaction(tx)
 		if err != nil {
@@ -30,10 +35,36 @@ func (Operations) PruneExpired(ctx context.Context, store platform.Store, region
 		}
 		var collectError error
 		tenants, collectError = pgx.CollectRows(rows, pgx.RowTo[string])
+		if collectError != nil || !slices.Contains(tenants, platform.RegionalTenant) {
+			return mapError(collectError)
+		}
+		rows, err = backend.transaction.native.Query(ctx, `
+            SELECT d.tenant, array_agg(d.key) FROM public.documents d
+            JOIN (SELECT id FROM public.tracked_operations WHERE `+expiredOperations+` AND tenant=$4) op
+              ON d.key = $2 || '/' || op.id
+            WHERE d.name = $5 GROUP BY d.tenant`, region, feature, cutoff, platform.RegionalTenant, documents.Fanout)
+		if err != nil {
+			return mapError(err)
+		}
+		expired, collectError = pgx.CollectRows(rows, pgx.RowToStructByPos[checkpoints])
 		return mapError(collectError)
 	})
 	if err != nil {
 		return err
+	}
+	// Keep the regional record until every city has pruned its checkpoints.
+	for _, group := range expired {
+		err := store.Transaction(ctx, platform.TxOptions{Tenant: group.Tenant}, func(tx platform.Tx) error {
+			backend, err := operationTransaction(tx)
+			if err != nil {
+				return err
+			}
+			_, err = backend.transaction.native.Exec(ctx, "DELETE FROM public.documents WHERE name=$1 AND key=ANY($2)", documents.Fanout, group.Keys)
+			return mapError(err)
+		})
+		if err != nil {
+			return err
+		}
 	}
 	for _, tenant := range tenants {
 		err := store.Transaction(ctx, platform.TxOptions{Tenant: tenant}, func(tx platform.Tx) error {

@@ -2,8 +2,11 @@ package factory
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -12,9 +15,17 @@ import (
 	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
+type trackedUpload struct {
+	metadata json.RawMessage
+	file     File
+}
+
 type trackedInput struct {
-	Version int             `json:"version"`
-	Input   json.RawMessage `json:"input"`
+	Fanout   bool            `json:"fanout,omitempty"`
+	Upload   *StoredFile     `json:"upload,omitempty"`
+	Filename string          `json:"filename,omitempty"`
+	Version  int             `json:"version"`
+	Input    json.RawMessage `json:"input"`
 }
 
 func trackedPrincipal(identity platform.Identity) string {
@@ -25,7 +36,7 @@ func trackedPrincipal(identity platform.Identity) string {
 }
 
 func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint Endpoint[I, R, O], caller platform.Identity,
-	key string, input I, request *http.Request) (int, json.RawMessage, string, error) {
+	key string, input I, request *http.Request, submission *trackedUpload) (int, json.RawMessage, string, error) {
 	if runtime.Deps.Jobs == nil || runtime.Deps.Operations == nil {
 		return 0, nil, "", platform.ErrUnavailable
 	}
@@ -34,48 +45,70 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 		return 0, nil, "", Status{http.StatusUnauthorized, "missing principal"}
 	}
 	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+	id := NewID()
+	stored := trackedInput{Version: 1, Fanout: endpoint.FanoutTenants}
+	var err error
+	if submission == nil {
+		stored.Input, err = json.Marshal(input)
+	} else {
+		file := submission.file
+		stored.Input, stored.Filename = submission.metadata, file.Name
+		digest := sha256.Sum256(file.Data)
+		prefix := id
+		if endpoint.Idempotent {
+			if key == "" {
+				return 0, nil, "", platform.FieldError{Field: "Idempotency-Key", Message: "is required"}
+			}
+			prefix = Fingerprint([]string{runtime.Deps.Region, caller.Tenant, endpoint.Name, principal, key, file.ContentType})
+		}
+		ref, saveErr := saveUpload(ctx, runtime.Deps.Files, caller.Tenant, endpoint.Request.Bucket, endpoint.Request.MaxBytes, "tracked-"+prefix, digest[:], file)
+		if saveErr != nil {
+			return 0, nil, "", saveErr
+		}
+		stored.Upload = &ref
+	}
+	if err != nil {
+		return 0, nil, "", err
+	}
+	encoded, err := json.Marshal(stored)
+	if err != nil {
+		return 0, nil, "", err
+	}
 	accept := func(tx platform.Tx) (int, any, error) {
-		inputJSON, err := json.Marshal(input)
-		if err != nil {
-			return 0, nil, err
-		}
-		encoded, err := json.Marshal(trackedInput{Version: 1, Input: inputJSON})
-		if err != nil {
-			return 0, nil, err
-		}
-		id := NewID()
-		job, err := runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
+		job, insertErr := runtime.Deps.Jobs.Insert(ctx, tx, platform.JobSpec{
 			Kind: platform.TrackedJobKind, Queue: endpoint.Name, RecordID: id,
 			Attempts: endpoint.Tracked.Attempts, Timeout: endpoint.Tracked.Timeout,
 		})
-		if err != nil {
-			return 0, nil, err
+		if insertErr != nil {
+			return 0, nil, insertErr
 		}
 		operation := platform.Operation{
 			ID: id, Feature: endpoint.Name, Region: runtime.Deps.Region, Tenant: scope.storageTenant(caller.Tenant),
 			Principal: principal, TraceID: platform.TraceID(ctx), Input: encoded,
 			Job: job, State: "queued", AcceptedAt: trackedNow(runtime),
 		}
-		if err := runtime.Deps.Operations.Accept(ctx, tx, operation, endpoint.Capacity.Waiting); err != nil {
-			return 0, nil, err
+		if acceptErr := runtime.Deps.Operations.Accept(ctx, tx, operation, endpoint.Capacity.Waiting); acceptErr != nil {
+			return 0, nil, acceptErr
 		}
 		return http.StatusAccepted, map[string]any{"accepted": true, "operation": id, "state": "queued"}, nil
 	}
 	var status int
 	var body json.RawMessage
-	var err error
 	if endpoint.Idempotent {
 		same := any(input)
 		if endpoint.Same != nil {
 			same = endpoint.Same(input)
 		}
+		if stored.Upload != nil {
+			same = []any{same, stored.Filename, stored.Upload.ContentType, stored.Upload.Checksum}
+		}
 		status, body, err = runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(same), accept,
 			func(tx platform.Tx, body json.RawMessage) error {
-				id, decodeError := acceptedOperationID(body)
+				previousID, decodeError := acceptedOperationID(body)
 				if decodeError != nil {
 					return decodeError
 				}
-				operation, lookupError := runtime.Deps.Operations.Lookup(ctx, tx, endpoint.Name, id)
+				operation, lookupError := runtime.Deps.Operations.Lookup(ctx, tx, endpoint.Name, previousID)
 				if lookupError != nil {
 					return lookupError
 				}
@@ -105,11 +138,33 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 	if err != nil {
 		return 0, nil, "", err
 	}
-	id, err := acceptedOperationID(body)
+	id, err = acceptedOperationID(body)
 	if err != nil {
 		return 0, nil, "", err
 	}
 	return status, body, statusLocation(endpoint.Tracked.Route, request, "operation", id), nil
+}
+
+func (endpoint Endpoint[I, R, O]) parseTrackedUpload(ctx context.Context, storage platform.Files, tenant string, stored trackedInput, input *I) error {
+	ref := stored.Upload
+	settings := endpoint.Request
+	if ref == nil || settings.Format != "multipart" || ref.Bucket != settings.Bucket || ref.Size < 0 || ref.Size > settings.MaxBytes {
+		return ErrMalformed
+	}
+	files := NewFiles(storage, tenant, map[string]FilePolicy{settings.Bucket: {Mode: "read", Limit: settings.MaxBytes}})
+	reader, _, err := files.Open(ctx, ref.Bucket, ref.Name)
+	if err != nil {
+		return err
+	}
+	data, readErr := io.ReadAll(reader)
+	if err := errors.Join(readErr, reader.Close()); err != nil {
+		return err
+	}
+	digest := sha256.Sum256(data)
+	if int64(len(data)) != ref.Size || hex.EncodeToString(digest[:]) != ref.Checksum {
+		return ErrMalformed
+	}
+	return endpoint.Parse(File{Name: stored.Filename, ContentType: ref.ContentType, Size: ref.Size, Data: data}, input)
 }
 
 func acceptedOperationID(body json.RawMessage) (string, error) {
@@ -178,6 +233,9 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 	}
 	if !operation.FinishedAt.IsZero() {
 		status.FinishedAt = &operation.FinishedAt
+	}
+	if operation.State == "succeeded" {
+		status.Result = operation.Result
 	}
 	if operation.State == "failed" && operation.FailureCode != "" {
 		status.Error = &platform.StatusError{Code: operation.FailureCode}

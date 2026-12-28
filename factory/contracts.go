@@ -41,6 +41,7 @@ type Download struct {
 
 // Request describes a bounded JSON, multipart or raw request body.
 type Request struct {
+	Bucket    string
 	Format    string
 	FileField string
 	MaxBytes  int64

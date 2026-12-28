@@ -75,7 +75,7 @@ func capacityID(region string, feature string) string {
 
 const trackedOperationQuery = `
 	SELECT id, feature, region, tenant, principal, trace_id, input, job_id, job_queue,
-		state, attempts, accepted_at, started_at, finished_at, COALESCE(failure_code, '')
+		state, attempts, accepted_at, started_at, finished_at, COALESCE(failure_code, ''), result
 	FROM public.tracked_operations WHERE tenant=$1 AND feature=$2 AND id=$3`
 
 func (Operations) Lookup(ctx context.Context, tx platform.Tx, feature string, id string) (platform.Operation, error) {
@@ -97,7 +97,7 @@ func lookupOperation(ctx context.Context, tx platform.Tx, feature string, id str
 	err = backend.transaction.native.QueryRow(ctx, query,
 		backend.transaction.tenant, feature, id).Scan(&operation.ID, &operation.Feature, &operation.Region, &operation.Tenant,
 		&operation.Principal, &operation.TraceID, &input, &operation.Job.ID, &operation.Job.Queue, &operation.State,
-		&operation.Attempts, &operation.AcceptedAt, &started, &finished, &operation.FailureCode)
+		&operation.Attempts, &operation.AcceptedAt, &started, &finished, &operation.FailureCode, &operation.Result)
 	if err != nil {
 		return platform.Operation{}, mapError(err)
 	}
@@ -117,10 +117,10 @@ func (Operations) Save(ctx context.Context, tx platform.Tx, operation platform.O
 		return err
 	}
 	result, err := backend.transaction.native.Exec(ctx, `
-		UPDATE public.tracked_operations SET state=$4, attempts=$5, started_at=$6, finished_at=$7, failure_code=$8
+		UPDATE public.tracked_operations SET state=$4, attempts=$5, started_at=$6, finished_at=$7, failure_code=$8, result=$9
 		WHERE tenant=$1 AND feature=$2 AND id=$3`,
 		operation.Tenant, operation.Feature, operation.ID, operation.State, operation.Attempts,
-		nullableTime(operation.StartedAt), nullableTime(operation.FinishedAt), operation.FailureCode)
+		nullableTime(operation.StartedAt), nullableTime(operation.FinishedAt), operation.FailureCode, operation.Result)
 	if err != nil {
 		return mapError(err)
 	}

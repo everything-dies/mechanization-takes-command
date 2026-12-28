@@ -69,6 +69,7 @@ type Operation struct {
 	Principal   string
 	TraceID     string
 	Input       []byte
+	Result      json.RawMessage
 	Job         JobRef
 	State       string
 	Attempts    int

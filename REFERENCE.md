@@ -180,7 +180,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Resource` | HTTP with a `resource` | the stored row or view that the request acts on |
 | `State` | saga, flow | what the work knows and remembers |
 | `Callback` | callback flow | the decoded signed JSON body or an alias of `factory.StoredFile` for a file callback |
-| `Result` | flow | the public result of the outside work |
+| `Result` | tracked process, flow | the JSON value returned to status readers |
 | `Prepared` | tracked process, consumer | data returned by `Prepare` for one attempt |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
@@ -192,13 +192,13 @@ Declare the types that the build names, with these exact names. Their fields are
 | `Status` | tracked process, flow | the public status envelope; it never includes stored input |
 | `StatusError` | tracked process, flow | a safe public failure code |
 
-`platform.WriteStatus(writer, status)` writes the envelope as JSON with HTTP 200. Its fields are `id`, `state`, `acceptedAt`, optional `startedAt`, optional `finishedAt`, and optional `error.code`. Flows add `expiresAt` and `result` in M7.
+`platform.WriteStatus(writer, status)` writes the envelope as JSON with HTTP 200. Its fields are `id`, `state`, `acceptedAt`, optional `startedAt`, optional `finishedAt`, and optional `error.code`. A succeeded tracked process can include `result`. Flows also support `expiresAt` and `result`.
 
 ```go
 func WriteStatus(writer http.ResponseWriter, status Status)
 ```
 
-**Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`; query parameters may also be `[]string`, which receives all repeated values and limits the query string to 1 MiB. A path name must be a parameter of the route. Add `json:"-"`, so the body cannot set the field:
+**Path and query parameters.** Tag a field of `Input` with `path:"name"` or `query:"name"`. The build fills it. Its type must be `string`, `int` or `int64`; query parameters may also be `[]string`, which receives all repeated values and limits the query string to 1 MiB. A path name must be a parameter of the route. For synchronous routes, add `json:"-"` so the body cannot set the field. Tracked bindings must remain JSON-visible.
 
 ```go
 type Input struct {
@@ -392,13 +392,13 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `cache.ttl` | a positive Go duration from the time an answer is stored. Read hits leave its expiry intact. |
 | `cache.entries` | the positive whole number of answers the feature can keep on each replica. |
 | `Runtime.Caches.Clear(feature)` | clears one feature's answers on the current replica in tests. |
-| `isolation` | set to `serializable` to retry an HTTP transaction on SQLSTATE `40001`. Incompatible with `calls`, `optional`, `process` and `list`. |
+| `isolation` | set to `serializable` to retry the HTTP or worker transaction on SQLSTATE `40001`. Incompatible with `calls`, `optional`, `ask` and `list`. |
 | `retries` | the number of retries after the first serializable attempt. Defaults to 3. Set to 0 for one attempt. |
 | `idempotent` | the request takes an `Idempotency-Key` header. Adds `Same`. |
 | `optional` | parts of the answer can be left out. Adds `Optional`. |
 | `allowance` | the rate limit for each feature, city and caller on one replica. The regional limit is the configured limit times the number of replicas. |
 | `capacity` | for `process`: how many items may wait, and how many workers do them. |
-| `tracked` | opts `process` into durable admission and generates a city scoped GET status route. |
+| `tracked` | opts `process` into durable admission and generates a GET status route in the same city or region. |
 | `tracked.route` | a GET route in the submit route's tenant scope, containing `{operation}`. |
 | `tracked.attempts` | the positive total execution attempt budget for the durable job. |
 | `tracked.timeout` | a positive timeout for one attempt. |
@@ -420,7 +420,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `allowance.burst` | the integer maximum number of requests a caller can make at once. An idle limiter expires after the bucket has had enough time to refill. |
 | `capacity.waiting` | the maximum number of queued work items. |
 | `capacity.workers` | the number of workers that process items. |
-| `tracked` | the configuration for durable work and its generated status route. |
+| `fanout` | `"tenants"` runs a regional tracked process once per enabled city in the deployment region. |
 | `tracked.route` | the generated GET route; its path must use the same city parameter as the submit route. |
 | `tracked.attempts` | the positive attempt budget written to the River job. |
 | `tracked.timeout` | the positive per attempt timeout. |
@@ -433,6 +433,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `calls.<service>.cooldown` | how long the breaker stays open before it attempts a test call. |
 | `request` | configures JSON, multipart or raw request decoding. |
 | `request.format` | `json` (default), `multipart` or `raw`; non-JSON formats require `Parse`. |
+| `request.bucket` | required for tracked multipart uploads. Declare a bucket in `buckets.json` with scope `tenant` for city routes or `region` for regional routes. |
 | `request.fileField` | the multipart file field; defaults to `file`. |
 | `request.maxBytes` | maximum request bytes; defaults to 1 MiB for JSON and is required for multipart or raw uploads. |
 | `request.accept` | optional list of accepted media types for uploads. |
@@ -702,7 +703,9 @@ An idempotent declaration also requires `Same`. Admission commits the operation,
 
 At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
-Tracked process inputs cannot use `path`, `query` or `form` binding tags, or omit a field with `json:"-"`. Tracked endpoints cannot use a custom `Bind` function. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Prepare` and `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+The worker restores the principal, trace and city scope from the acceptance record. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Prepare` and `Process`. By default the business writes, optional result, `succeeded` status and River completion commit together. Redelivery can finish an already committed operation without repeating its writes.
+
+Tracked inputs must survive JSON encoding. City selection still uses the tenant declaration. Tracked inputs reject query bindings. Regional routes also support a `path:"revision" json:"revision"` field for a submit parameter such as `{revision}`. Use exported, JSON-visible fields for all bindings. A repeated parameter in the status route is copied into `Location`. Authorization and lookup use the city or deployment region, feature and operation ID. A path parameter never grants city access.
 
 A tracked process that needs an outside service declares `Prepared` and both functions in `contracts.go`.
 
@@ -713,6 +716,51 @@ func Process(ctx context.Context, env factory.Env, input Input, prepared Prepare
 
 The worker claims the attempt, runs `Prepare` outside the transaction, then checks the attempt again before calling `Process`. A crash can repeat `Prepare`. Pass `factory.OperationID(ctx)` as the stable key for each outside write. Use a saga or flow for work that cannot safely repeat. Omit `Prepare` to keep the three-argument `Process`.
 
+Both tracked and in-process workers support `"isolation": "serializable"` with optional `"retries": 3`. Only SQLSTATE `40001` retries the transaction. A tracked job runs `Prepare` once per job attempt, outside every transaction retry. Treat input and prepared values as immutable. The default tracked transaction uses repeatable read. Admission keeps its own transaction.
+
+#### Returning a result
+
+Declare a JSON-encodable `Result` in the feature package and use either signature.
+
+```go
+type Result []struct {
+    ID string `json:"id"`
+    Saved bool `json:"saved"`
+}
+
+func Process(ctx context.Context, env factory.Env, input Input) (Result, error)
+func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) (Result, error)
+```
+
+The generated status route includes the returned value under `result` only after success, for example `"result":[{"id":"north","saved":true}]`. Encoding errors abort the transaction. All status readers can see that value, so return only public fields. An audited process with this signature uses `func Audit(input Input, result Result) factory.Change`. Existing error-only signatures omit `result` and keep their audit contract.
+
+#### Regional fan-out
+
+```json
+{
+  "route": "POST /revisions/{revision}/work",
+  "roles": ["admin"],
+  "tenant": {"from": "none"},
+  "work": "process",
+  "fanout": "tenants",
+  "capacity": {"waiting": 10, "workers": 1},
+  "tracked": {"route": "GET /revisions/{revision}/work/{operation}", "attempts": 3, "timeout": "10m", "retain": "720h"},
+  "audit": false
+}
+```
+
+Both routes require one of the declared global roles. Omit city `permission`. Without `fanout`, regional work can write only declared shared tables. With `fanout`, configure `Dependencies.Tenants` using `postgres.NewTenants(pool, deployment)`. After any regional `Prepare`, the worker lists enabled cities in that region in ID order for the attempt. Each invocation of `Process` receives the initiating principal, the current city in `env.Caller.Tenant` and a separate transaction under that city's forced row-level security. The author cannot choose another scope.
+
+Each city commits independently with a completion record. An error stops the pass and earlier commits remain. A job retry lists enabled cities again and reuses committed results. Regional status becomes `succeeded` after the pass completes. A typed result is an object keyed by city ID, or `{}` for an empty pass. Expiration removes the city completion records along with the regional status.
+
+#### Tracked multipart uploads
+
+Add `"request": {"format":"multipart","bucket":"imports","fileField":"file","maxBytes":1048576,"accept":["text/csv"]}` to a tracked city process. Configure `Dependencies.Files` and declare `"imports":{"scope":"tenant"}` in `buckets.json`. Bind metadata with fields such as ``Revision string `form:"revision" json:"revision"` `` and use `Parse` to populate rows. Multipart form fields accept `string`, `int` or `int64`. A parsed rows field can use `json:"-"`.
+
+The request checks the upload bounds and media type, binds metadata and runs `Parse`, validation and authorization. Admission saves immutable file bytes before the database transaction. The operation stores the fields bound before parsing, a scoped object reference, filename, media type, size and checksum. The worker reopens the bounded object, verifies its size and SHA-256 and repeats `Parse` before `Prepare` or `Process`. Keep `Parse` deterministic and free of side effects. Idempotency includes the filename, media type and checksum alongside `Same`. Configure a bucket lifecycle for `tracked-` objects that outlasts the job retry window. Object writes can survive rejected admission, and database retention does not delete objects.
+
+#### Worker lifecycle
+
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 
 Configure `platform.Dependencies.Jobs` with `postgres.NewWorkerJobs(pool, river.Config{})` and `Operations` with `postgres.Operations{}`. The service registers each enabled tracked feature's queue and worker limit before it starts River.
@@ -720,7 +768,7 @@ Configure `platform.Dependencies.Jobs` with `postgres.NewWorkerJobs(pool, river.
 The rollback example reads a city-scoped document in `tariff-revisions`, keyed by the requested `revision`. The document contains the saved tariff rows. The worker restores those rows and stages a rollback event in one transaction.
 
 **Mistakes to avoid:**
-- The caller does not get the result. Check everything that you can in `Validate` and `Authorize`.
+- The submit response only confirms admission. Check everything you can in `Validate` and `Authorize`.
 - Do not start a goroutine. The workers are the build's.
 
 ### `Ask` (`"work": "ask"`)
@@ -795,7 +843,7 @@ The query accepts `sort`, `size` and `after`. Pass the opaque `next` value as `a
 
 ### 2.13 Serializable writes
 
-Each retry reruns the transactional work in a fresh transaction. Failed attempts roll back their writes and staged events. An exhausted serialization failure returns 409. The `store_retries_total` counter increases for each retry. Keep external effects out of the transactional work.
+Each retry reruns the transactional work in a fresh transaction. Failed attempts roll back their writes and staged events. An exhausted synchronous request returns 409. A process has already returned 202 and reports its outcome through the worker. The `store_retries_total` counter increases for each retry. Keep external effects out of the transactional work.
 
 ### 2.14 Uploads and downloads
 

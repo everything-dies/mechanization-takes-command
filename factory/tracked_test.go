@@ -51,7 +51,7 @@ func TestConcurrentTrackedAcceptance(test *testing.T) {
 	request.SetPathValue("city", "lisbon")
 	base := (featureScope{}).context(platform.WithTrace(test.Context(), "tracked-acceptance"))
 	accept := func(ctx context.Context, key string, input trackedAcceptanceInput) (int, json.RawMessage, string, error) {
-		return runtime.acceptTracked(ctx, endpoint, caller, key, input, request)
+		return runtime.acceptTracked(ctx, endpoint, caller, key, input, request, nil)
 	}
 	prepare := func(key string, identity platform.Identity) context.Context {
 		ctx, err := runtime.prepareReplay(base, identity, featureScope{}, idempotencyTable, endpoint.Name, key)
@@ -134,7 +134,7 @@ func TestTrackedStaleAttemptAfterPrepare(test *testing.T) {
 	caller := platform.Identity{UserID: "ana", Tenant: "lisbon"}
 	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/cities/lisbon/work", nil)
 	request.SetPathValue("city", "lisbon")
-	_, body, _, acceptErr := runtime.acceptTracked(ctx, endpoint, caller, "", trackedAcceptanceInput{"rev-1"}, request)
+	_, body, _, acceptErr := runtime.acceptTracked(ctx, endpoint, caller, "", trackedAcceptanceInput{"rev-1"}, request, nil)
 	if acceptErr != nil {
 		test.Fatal(acceptErr)
 	}

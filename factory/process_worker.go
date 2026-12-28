@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/everything-dies/mechanization-takes-command/internal/documents"
 	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
@@ -23,6 +24,12 @@ func (endpoint Endpoint[I, R, O]) registerTracked(runtime *Runtime) error {
 	jobs, ok := runtime.Deps.Jobs.(platform.TrackedJobs)
 	if !ok || runtime.Deps.Operations == nil || runtime.Deps.Store == nil {
 		return fmt.Errorf("%s: tracked process requires a store, operations and a tracked job adapter", endpoint.Name)
+	}
+	if endpoint.FanoutTenants && runtime.Deps.Tenants == nil {
+		return fmt.Errorf("%s: tenant fan-out requires a city directory", endpoint.Name)
+	}
+	if endpoint.Request.Format == "multipart" && runtime.Deps.Files == nil {
+		return fmt.Errorf("%s: tracked multipart requires file storage", endpoint.Name)
 	}
 	return jobs.RegisterTracked(endpoint.Name, endpoint.Capacity.Workers, endpoint.Tracked.Timeout,
 		func(ctx context.Context, job platform.JobRef, tenant string, id string, attempt int) error {
@@ -84,6 +91,9 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 
 	// A changed River row must invalidate the snapshot used to complete this attempt.
 	scope.isolation = platform.RepeatableRead
+	if endpoint.Isolation == platform.Serializable {
+		scope.isolation, scope.retries = endpoint.Isolation, endpoint.Retries
+	}
 	business := scope.context(platform.WithTrace(ctx, accepted.TraceID))
 	business = context.WithValue(business, operationIDKey{}, id)
 	recordFailure := func(failure error) error {
@@ -93,13 +103,23 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 		return endpoint.recordTrackedFailure(persist, runtime, tenant, id, attempt, failure)
 	}
 	var input I
+	var result json.RawMessage
 	caller := platform.Identity{Tenant: tenant}
 	if accepted.State != "succeeded" {
-		if decodeErr := decodeTracked(accepted, &caller, &input); decodeErr != nil {
+		if decodeErr := endpoint.decodeTracked(business, runtime.Deps.Files, accepted, &caller, &input); decodeErr != nil {
 			return recordFailure(decodeErr)
 		}
 		if endpoint.Prepare != nil {
 			endpoint.Process, err = endpoint.Prepare(business, input)
+		} else if endpoint.PrepareResult != nil {
+			endpoint.ProcessResult, err = endpoint.PrepareResult(business, input)
+		}
+		if err != nil {
+			return recordFailure(err)
+		}
+		if endpoint.FanoutTenants {
+			scope.regional = false
+			result, err = endpoint.runFanout(scope.context(business), runtime, job, attempt, caller, input)
 			if err != nil {
 				return recordFailure(err)
 			}
@@ -107,6 +127,7 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	}
 	var failure error
 	err = runtime.transaction(business, tenant, func(tx *traced) error {
+		failure = nil
 		operation, lockError := operations.Lock(business, tx, endpoint.Name, id)
 		if lockError != nil {
 			return lockError
@@ -128,16 +149,19 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 			return platform.ErrUnavailable
 		}
 
-		env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: runtime.flags(business, tenant, endpoint.Flags)}
-		failure = endpoint.runProcess(business, env, input)
-		tx.publishMutex.Lock()
-		if tx.firstStageError != nil {
-			failure = tx.firstStageError
+		if !endpoint.FanoutTenants {
+			env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: runtime.flags(business, tenant, endpoint.Flags)}
+			result, failure = endpoint.runProcess(business, env, input)
+			tx.publishMutex.Lock()
+			if tx.firstStageError != nil {
+				failure = tx.firstStageError
+			}
+			tx.publishMutex.Unlock()
+			if failure != nil {
+				return failure
+			}
 		}
-		tx.publishMutex.Unlock()
-		if failure != nil {
-			return failure
-		}
+		operation.Result = result
 		operation.State, operation.FailureCode = "succeeded", ""
 		operation.FinishedAt = trackedNow(runtime)
 		if saveError := operations.Save(business, tx, operation); saveError != nil {
@@ -152,9 +176,47 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	return recordFailure(err)
 }
 
-func decodeTracked[I any](operation platform.Operation, caller *platform.Identity, input *I) error {
+func (endpoint Endpoint[I, R, O]) runFanout(ctx context.Context, runtime *Runtime, job platform.JobRef, attempt int, caller platform.Identity, input I) (json.RawMessage, error) {
+	tenants, err := scheduledTenants(ctx, runtime.Deps, "tenant")
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[string]json.RawMessage, len(tenants))
+	key := endpoint.Name + "/" + OperationID(ctx)
+	for _, tenant := range tenants {
+		caller.Tenant = tenant
+		var result json.RawMessage
+		err = runtime.transaction(ctx, tenant, func(tx *traced) error {
+			if fenceErr := runtime.Deps.Jobs.FenceAttempt(ctx, tx, job, attempt); fenceErr != nil {
+				return fenceErr
+			}
+			// A later job attempt must not repeat a committed city write.
+			if _, lookupErr := tx.raw.Get(documents.Fanout, key, &result); !errors.Is(lookupErr, platform.ErrNotFound) {
+				return lookupErr
+			}
+			env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: runtime.flags(ctx, tenant, endpoint.Flags)}
+			var workErr error
+			result, workErr = endpoint.runProcess(ctx, env, input)
+			if workErr != nil {
+				return workErr
+			}
+			_, workErr = tx.raw.Put(documents.Fanout, key, result, platform.Absent)
+			return workErr
+		})
+		if err != nil {
+			return nil, err
+		}
+		results[tenant] = result
+	}
+	if endpoint.ProcessResult == nil {
+		return nil, nil
+	}
+	return json.Marshal(results)
+}
+
+func (endpoint Endpoint[I, R, O]) decodeTracked(ctx context.Context, storage platform.Files, operation platform.Operation, caller *platform.Identity, input *I) error {
 	var stored trackedInput
-	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || json.Unmarshal(stored.Input, input) != nil {
+	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || stored.Fanout != endpoint.FanoutTenants || json.Unmarshal(stored.Input, input) != nil {
 		return ErrMalformed
 	}
 	kind, principal, ok := strings.Cut(operation.Principal, ":")
@@ -165,6 +227,9 @@ func decodeTracked[I any](operation platform.Operation, caller *platform.Identit
 		caller.Partner = principal
 	default:
 		return ErrMalformed
+	}
+	if stored.Upload != nil || endpoint.Request.Format == "multipart" {
+		return endpoint.parseTrackedUpload(ctx, storage, caller.Tenant, stored, input)
 	}
 	return nil
 }

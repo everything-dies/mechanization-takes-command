@@ -227,7 +227,9 @@ func (feature *Feature) contracts() ([]kind, []contract) {
 	params := []param{inputParam, p("output", "Output")}
 	switch feature.Kind {
 	case "http":
-		if feature.Work == "process" {
+		if feature.processResult {
+			params = []param{inputParam, p("result", "Result")}
+		} else if feature.Work == "process" {
 			kinds = append(kinds, kind{"Output", "Output is the empty result of a process."})
 		}
 	case "saga":
@@ -454,7 +456,15 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 		if feature.Tracked != nil {
 			doc = "Process commits its effects, succeeded status and River job completion in one transaction. Use factory.OperationID(ctx) for the stable identity."
 		}
-		list = append(list, contract{name: "Process", params: []param{ctxParam, envParam, inputParam}, results: []string{"error"}, required: true,
+		if feature.Fanout == "tenants" {
+			doc = "Process runs once per enabled city in a separate city transaction."
+		}
+		results := []string{"error"}
+		if feature.processResult {
+			kinds = append(kinds, kind{"Result", "Result is the public JSON payload of a succeeded operation."})
+			results = []string{"Result", "error"}
+		}
+		list = append(list, contract{name: "Process", params: []param{ctxParam, envParam, inputParam}, results: results, required: true,
 			doc: doc, stub: undecided})
 	case "ask":
 		list = append(list, contract{name: "Ask", params: []param{ctxParam, servicesParam, inputParam}, results: []string{"Output", "error"}, required: true,
@@ -480,7 +490,7 @@ type Ingress struct {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay", "replay.sink", "replay.maxItems", "replay.maxAge"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "fanout", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay", "replay.sink", "replay.maxItems", "replay.maxAge"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},

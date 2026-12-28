@@ -128,6 +128,7 @@ type Feature struct {
 	Optional         bool                `json:"optional"`
 	Allowance        *Allowance          `json:"allowance"`
 	Capacity         *Capacity           `json:"capacity"`
+	Fanout           string              `json:"fanout"`
 	Tracked          *Tracked            `json:"tracked"`
 	Replay           *Replay             `json:"replay"`
 	Calls            map[string]Policy   `json:"calls"`
@@ -176,6 +177,7 @@ type Feature struct {
 	name           string // the folder
 	modulePath     string
 	prepare        bool
+	processResult  bool
 	usesServices   bool
 	replayAttempts int
 	publishCatalog sinkCatalog
@@ -241,6 +243,7 @@ type Tracked struct {
 }
 
 type RequestSettings struct {
+	Bucket    string   `json:"bucket"`
 	Format    string   `json:"format"`
 	FileField string   `json:"fileField"`
 	MaxBytes  int64    `json:"maxBytes"`
@@ -323,6 +326,23 @@ func read(path string, sharedTables []string) (*Feature, error) {
 			problems = append(problems, fmt.Sprintf("callbackFile.bucket %q is not declared in buckets.json", file.Bucket))
 		}
 	}
+	if request := feature.Request; request != nil && request.Bucket != "" {
+		var buckets map[string]struct{ Scope string }
+		catalogPath := filepath.Join(root, "buckets.json")
+		catalog, err := os.ReadFile(filepath.Clean(catalogPath))
+		if err == nil {
+			err = json.Unmarshal(catalog, &buckets)
+		}
+		scope := "tenant"
+		if feature.Tenant != nil && feature.Tenant.From == "none" {
+			scope = "region"
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("request.bucket requires a valid buckets.json: %v", err))
+		} else if buckets[request.Bucket].Scope != scope {
+			problems = append(problems, fmt.Sprintf("request.bucket %q must be declared with scope %q in buckets.json", request.Bucket, scope))
+		}
+	}
 	for dependency := range feature.Calls {
 		if !slices.Contains(serviceNames(root), dependency) {
 			problems = append(problems, fmt.Sprintf("calls names %q, which is not a dependency", dependency))
@@ -355,6 +375,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("mode must be once or latest")
 		case field == "concurrency" && (feature.Concurrency == nil || *feature.Concurrency < 0):
 			add("concurrency must be a nonnegative whole number")
+		case field == "fanout" && (feature.Fanout != "tenants" || feature.Tracked == nil || feature.Tenant == nil || feature.Tenant.From != "none"):
+			add(`fanout requires "tenants" on a regional tracked process`)
 		case field == "tracked" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
 		case field == "replay":
@@ -583,6 +605,13 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			default:
 				add("request.format must be json, multipart or raw")
 			}
+			if feature.Tracked != nil && feature.Request.Format == "multipart" {
+				if strings.TrimSpace(feature.Request.Bucket) == "" {
+					add("tracked multipart requires request.bucket")
+				}
+			} else if feature.Request.Bucket != "" {
+				add("request.bucket only applies to tracked multipart")
+			}
 			if feature.Request.FileField != "" && feature.Request.Format != "multipart" {
 				add("request.fileField only applies to multipart requests")
 			}
@@ -617,8 +646,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 				add("work \"list\" takes no resource, idempotent or optional")
 			}
 		}
-		if feature.Isolation != "" && (slices.Contains(fields, "calls") || feature.Optional || feature.Work == "process" || feature.Work == "list") {
-			add("isolation cannot be combined with calls, optional, process or list")
+		if feature.Isolation != "" && (slices.Contains(fields, "calls") || feature.Optional || feature.Work == "list") {
+			add("isolation cannot be combined with calls, optional or list")
 		}
 		if (feature.Work == "apply" || feature.Work == "claim") && (feature.Resource == nil || (feature.Resource.Table == "" && feature.Resource.Row == "")) {
 			add("work %q changes a resource: supply resource.table or resource.row and resource.param", feature.Work)
@@ -941,7 +970,10 @@ type bound struct {
 	number string // "", "int" or "int64"
 }
 
-func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked bool) ([]bound, []string) {
+func (feature *Feature) binds(spec *ast.TypeSpec, params map[string]bool) ([]bound, []string) {
+	tracked := feature.Tracked != nil
+	regional := feature.Tenant != nil && feature.Tenant.From == "none"
+	formEnabled := feature.Request != nil && feature.Request.Format == "multipart"
 	var list []bound
 	var problems []string
 	structure, ok := spec.Type.(*ast.StructType)
@@ -956,27 +988,29 @@ func binds(spec *ast.TypeSpec, params map[string]bool, formEnabled bool, tracked
 		tag := reflect.StructTag(rawTag)
 		path, query := tag.Get("path"), tag.Get("query")
 		form, hasForm := tag.Lookup("form")
-		if tracked && (hasForm || tag.Get("json") == "-" && path == "" && query == "") {
+		if tracked {
 			name := "Input"
 			if len(field.Names) > 0 {
 				name += "." + field.Names[0].Name
 			}
-			problems = append(problems, name+": tracked processes cannot use form or json:- fields")
-			continue
-		}
-		if tracked && (path != "" || query != "") {
-			name := "Input"
-			if len(field.Names) > 0 {
-				name += "." + field.Names[0].Name
+			switch {
+			case query != "" || path != "" && !regional:
+				problems = append(problems, name+": tracked processes cannot bind path or query fields in this scope")
+			case hasForm && (!formEnabled || strings.TrimSpace(form) == ""):
+				problems = append(problems, name+": tracked processes cannot use form or json:- fields here. A form tag needs a name and a multipart request")
+			case tag.Get("json") == "-" && (!formEnabled || hasForm || path != ""):
+				problems = append(problems, name+": tracked processes cannot use form or json:- fields here. Bound values must survive JSON encoding")
+			case (hasForm || path != "") && (len(field.Names) != 1 || !field.Names[0].IsExported() || hasForm && path != ""):
+				problems = append(problems, name+": use one binding on one exported field")
+			case hasForm && form == cmp.Or(feature.Request.FileField, "file"):
+				problems = append(problems, name+": form tag conflicts with the upload field")
 			}
-			problems = append(problems, name+": tracked processes cannot bind path or query fields")
-			continue
 		}
 		if len(field.Names) != 1 || (path == "" && query == "" && form == "") {
 			continue
 		}
 		if form != "" && !formEnabled {
-			problems = append(problems, fmt.Sprintf("Input.%s: form tags require a multipart or raw request", field.Names[0].Name))
+			problems = append(problems, fmt.Sprintf("Input.%s: form tags require a multipart request", field.Names[0].Name))
 			continue
 		}
 		each := bound{field: field.Names[0].Name, path: path, query: query, form: form}
@@ -1229,6 +1263,9 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 		return "", err
 	}
 	feature.prepare = found.functions["Prepare"] != nil
+	if process := found.functions["Process"]; feature.Tracked != nil && process != nil {
+		feature.processResult = slices.Equal(typesOf(process.Type.Results), []string{"Result", "error"})
+	}
 	kinds, contracts := feature.contracts()
 	if found.files == 0 {
 		found.pkg = feature.generatedName()
@@ -1299,7 +1336,7 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 			params[each[1]] = true
 		}
 		var more []string
-		bounds, more = binds(input, params, feature.Request != nil && feature.Request.Format == "multipart", feature.Tracked != nil)
+		bounds, more = feature.binds(input, params)
 		problems = append(problems, more...)
 	}
 	if len(problems) > 0 {
@@ -1437,8 +1474,12 @@ func common(feature *Feature) string {
 		text += fmt.Sprintf("PartnerMaxSkew: %s,\n", duration(feature.Auth.maxSkew()))
 	}
 	if request := feature.Request; request != nil {
-		text += fmt.Sprintf("Request: factory.Request{Format: %q, FileField: %q, MaxBytes: %d, Accept: %s},\n",
-			request.Format, request.FileField, request.MaxBytes, stringList(request.Accept, "string"))
+		bucket := ""
+		if request.Bucket != "" {
+			bucket = fmt.Sprintf(", Bucket: %q", request.Bucket)
+		}
+		text += fmt.Sprintf("Request: factory.Request{Format: %q, FileField: %q, MaxBytes: %d, Accept: %s%s},\n",
+			request.Format, request.FileField, request.MaxBytes, stringList(request.Accept, "string"), bucket)
 	}
 	if response := feature.Response; response != nil {
 		text += fmt.Sprintf("Response: factory.Response{Format: %q, MaxBytes: %d},\n", response.Format, response.MaxBytes)
@@ -1567,7 +1608,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.Resource != nil {
 			resource = "Resource"
 		}
-		if feature.Work == "process" && !present["Audit"] {
+		if feature.processResult {
+			output = "Result"
+		} else if feature.Work == "process" && !present["Audit"] {
 			output = "struct{}"
 		}
 		text := common(feature) + settings
@@ -1587,6 +1630,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		}
 		if capacity := feature.Capacity; capacity != nil {
 			text += fmt.Sprintf("Capacity: &factory.Capacity{Waiting: %d, Workers: %d},\n", capacity.Waiting, capacity.Workers)
+		}
+		if feature.Fanout == "tenants" {
+			text += "FanoutTenants: true,\n"
 		}
 		if tracked := feature.Tracked; tracked != nil {
 			text += fmt.Sprintf("Tracked: &factory.TrackedSettings{Route: %q, Attempts: %d, Timeout: %s, Retain: %s},\n",
@@ -1639,9 +1685,14 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		case "claim":
 			text += "Claim: Claim,\n"
 		case "process":
-			if present["Prepare"] {
+			switch {
+			case feature.processResult && present["Prepare"]:
+				text += "PrepareResult: factory.PrepareResult(services, Prepare, Process),\n"
+			case feature.processResult:
+				text += "ProcessResult: Process,\n"
+			case present["Prepare"]:
 				text += "Prepare: factory.PrepareWork(services, Prepare, Process),\n"
-			} else {
+			default:
 				text += "Process: Process,\n"
 			}
 		default:

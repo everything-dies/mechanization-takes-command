@@ -271,6 +271,7 @@ type TrackedOperation struct {
 	StartedAt   pgtype.Timestamptz `db:"started_at"`
 	FinishedAt  pgtype.Timestamptz `db:"finished_at"`
 	FailureCode pgtype.Text        `db:"failure_code"`
+	Result      []byte             `db:"result"`
 }
 
 type Zone struct {

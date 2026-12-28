@@ -6,6 +6,8 @@ import "strings"
 const (
 	// Idempotency stores completed HTTP answers.
 	Idempotency = Prefix + "idempotency"
+	// Fanout stores the result committed with each city's tracked work.
+	Fanout = Prefix + "fanout"
 	// Handled stores processed message identities.
 	Handled = Prefix + "handled"
 	// Sagas stores saga progress.

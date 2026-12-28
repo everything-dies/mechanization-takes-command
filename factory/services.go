@@ -42,6 +42,22 @@ func PrepareWork[T, P, D any](services D, prepare func(context.Context, D, T) (P
 	}
 }
 
+// ResultPreparation binds an outside result to one tracked attempt.
+type ResultPreparation[I, O any] func(context.Context, I) (func(context.Context, Env, I) (O, error), error)
+
+// PrepareResult runs Prepare once before the retryable Process transaction.
+func PrepareResult[I, P, D, O any](services D, prepare func(context.Context, D, I) (P, error), work func(context.Context, Env, I, P) (O, error)) ResultPreparation[I, O] {
+	return func(ctx context.Context, input I) (func(context.Context, Env, I) (O, error), error) {
+		prepared, err := prepare(ctx, services, input)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, env Env, input I) (O, error) {
+			return work(ctx, env, input, prepared)
+		}, nil
+	}
+}
+
 // ReadEnv gives a snapshot contract a transaction opened with read-only options.
 type ReadEnv struct {
 	Tx platform.ReadTx

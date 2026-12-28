@@ -43,7 +43,7 @@ func TestSerializableDeclarationChecksRetrySafety(test *testing.T) {
 		{`"isolation":"serializable","retries":0`, "Retries: 0", ""},
 		{`"isolation":"serializable","calls":{}`, "", "isolation cannot be combined with calls"},
 		{`"isolation":"serializable","optional":true`, "", "isolation cannot be combined"},
-		{`"isolation":"serializable","work":"process","capacity":{"waiting":1,"workers":1}`, "", "isolation cannot be combined"},
+		{`"isolation":"serializable","work":"process","capacity":{"waiting":1,"workers":1}`, "Retries: 3", ""},
 		{`"isolation":"serializable","retries":-1`, "", "nonnegative integer"},
 		{`"retries":1`, "", "requires serializable isolation"},
 		{`"isolation":"repeatable read"`, "", "isolation must be serializable"},

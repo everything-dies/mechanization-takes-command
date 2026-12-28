@@ -194,7 +194,7 @@ func (endpoint FlowEndpoint[I, S, R]) receiveFile(ctx context.Context, runtime *
 			return result, Conflict("the flow expired")
 		}, nil
 	}
-	stored, err := endpoint.CallbackFile.save(ctx, runtime.Deps.Files, city, id, digest[:], file)
+	stored, err := saveUpload(ctx, runtime.Deps.Files, city, endpoint.CallbackFile.Bucket, endpoint.CallbackFile.MaxBytes, id, digest[:], file)
 	if err != nil {
 		return run, nil, nil, err
 	}
@@ -203,14 +203,14 @@ func (endpoint FlowEndpoint[I, S, R]) receiveFile(ctx context.Context, runtime *
 	}, nil
 }
 
-func (settings FlowCallbackFile) save(ctx context.Context, storage platform.Files, city, id string, hash []byte, file File) (StoredFile, error) {
+func saveUpload(ctx context.Context, storage platform.Files, city, bucket string, limit int64, id string, hash []byte, file File) (StoredFile, error) {
 	checksum := hex.EncodeToString(hash)
 	name := id + "-" + checksum
-	files := NewFiles(storage, city, map[string]FilePolicy{settings.Bucket: {Mode: "write", Limit: settings.MaxBytes}})
-	info, err := files.Save(ctx, settings.Bucket, name, bytes.NewReader(file.Data),
+	files := NewFiles(storage, city, map[string]FilePolicy{bucket: {Mode: "write", Limit: limit}})
+	info, err := files.Save(ctx, bucket, name, bytes.NewReader(file.Data),
 		platform.FileInfo{ContentType: file.ContentType, Checksum: checksum}, platform.SaveOptions{IfAbsent: true})
 	if errors.Is(err, platform.ErrConflict) {
-		info, err = files.Info(ctx, settings.Bucket, name)
+		info, err = files.Info(ctx, bucket, name)
 		if err == nil && (!strings.EqualFold(info.Checksum, checksum) || info.Size != file.Size) {
 			err = platform.ErrConflict
 		}
@@ -218,5 +218,5 @@ func (settings FlowCallbackFile) save(ctx context.Context, storage platform.File
 	if err != nil {
 		return StoredFile{}, err
 	}
-	return StoredFile{Bucket: settings.Bucket, Name: name, ContentType: info.ContentType, Size: file.Size, Checksum: checksum}, nil
+	return StoredFile{Bucket: bucket, Name: name, ContentType: info.ContentType, Size: file.Size, Checksum: checksum}, nil
 }

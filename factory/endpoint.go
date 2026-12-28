@@ -93,6 +93,7 @@ type Endpoint[I, R, O any] struct {
 	Policies      map[string]Policy
 	Capacity      *Capacity
 	Tracked       *TrackedSettings
+	FanoutTenants bool
 	Replay        *ReplaySettings
 	Environments  []platform.Environment // nil allows every environment
 	RegionSwitch  bool                   // requires the deployment switch for Name
@@ -103,22 +104,24 @@ type Endpoint[I, R, O any] struct {
 
 	PartnerMaxSkew time.Duration
 
-	Bind      func(input *I, request *http.Request) error // path and query parameters
-	Validate  func(input I) error
-	Parse     func(file File, input *I) error
-	Format    func(output O) (Download, error)
-	Restrict  func(flags Flags, input I) error
-	Authorize func(caller platform.Identity, resource R, input I) error
-	Same      func(input I) any
-	Transient Transient
-	Steps     func(ctx context.Context, env Env, resource R, input I) (O, error)
-	Apply     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
-	Claim     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
-	Process   func(ctx context.Context, env Env, input I) error
-	Prepare   Preparation[I]
-	Optional  func(ctx context.Context, resource R, input I, output *O) error
-	list      func(*http.Request) (readList[I, O], error)
-	cache     *answerCache
+	Bind          func(input *I, request *http.Request) error // path and query parameters
+	Validate      func(input I) error
+	Parse         func(file File, input *I) error
+	Format        func(output O) (Download, error)
+	Restrict      func(flags Flags, input I) error
+	Authorize     func(caller platform.Identity, resource R, input I) error
+	Same          func(input I) any
+	Transient     Transient
+	Steps         func(ctx context.Context, env Env, resource R, input I) (O, error)
+	Apply         func(ctx context.Context, env Env, resource R, input I) (R, O, error)
+	Claim         func(ctx context.Context, env Env, resource R, input I) (R, O, error)
+	Process       func(ctx context.Context, env Env, input I) error
+	Prepare       Preparation[I]
+	ProcessResult func(context.Context, Env, I) (O, error)
+	PrepareResult ResultPreparation[I, O]
+	Optional      func(ctx context.Context, resource R, input I, output *O) error
+	list          func(*http.Request) (readList[I, O], error)
+	cache         *answerCache
 }
 
 // ErrStale means the caller's version is not the current one (rule 7).
@@ -186,12 +189,15 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 }
 
 func (endpoint Endpoint[I, R, O]) check() error {
-	process := endpoint.Process != nil || endpoint.Prepare != nil
-	if endpoint.Prepare != nil && (endpoint.Tracked == nil || endpoint.Process != nil) {
-		return errors.New("a prepared endpoint requires tracked work and cannot also set Process")
+	process := endpoint.Process != nil || endpoint.Prepare != nil || endpoint.ProcessResult != nil || endpoint.PrepareResult != nil
+	if endpoint.Tracked == nil && (endpoint.Prepare != nil || endpoint.ProcessResult != nil || endpoint.PrepareResult != nil) {
+		return errors.New("preparation and process results require tracked work")
 	}
 	works := 0
-	for _, set := range []bool{endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, process, endpoint.list != nil} {
+	for _, set := range []bool{
+		endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, endpoint.list != nil,
+		endpoint.Process != nil, endpoint.Prepare != nil, endpoint.ProcessResult != nil, endpoint.PrepareResult != nil,
+	} {
 		if set {
 			works++
 		}
@@ -217,7 +223,11 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
 	case endpoint.Tracked != nil && (endpoint.ReadOnly || endpoint.Capacity.Workers < 1):
 		return errors.New("tracked process requires a writable transaction and positive workers")
-	case endpoint.Tracked != nil && endpoint.Bind != nil:
+	case endpoint.FanoutTenants && (endpoint.Tracked == nil || endpoint.Tenant.From != "none"):
+		return errors.New("tenant fan-out requires a regional tracked process")
+	case endpoint.Tracked != nil && endpoint.Request.Format == "multipart" && endpoint.Request.Bucket == "":
+		return errors.New("tracked multipart requires a bucket")
+	case endpoint.Tracked != nil && endpoint.Bind != nil && endpoint.Request.Format != "multipart" && endpoint.Tenant.From != "none":
 		return errors.New("tracked process cannot use a Bind function")
 	case endpoint.Replay != nil && (endpoint.Tracked == nil || !endpoint.Idempotent || endpoint.Permission != "write" ||
 		endpoint.Tenant.From == "none" || endpoint.AuditSettings.Action == "" || endpoint.Audit == nil ||
@@ -227,8 +237,8 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:
 		return errors.New("an idempotent feature stores its answer, so it cannot leave optional parts out")
-	case endpoint.Isolation == platform.Serializable && (endpoint.Policies != nil || endpoint.Optional != nil || process):
-		return errors.New("serializable isolation takes no calls, optional or process")
+	case endpoint.Isolation == platform.Serializable && (endpoint.Policies != nil || endpoint.Optional != nil):
+		return errors.New("serializable isolation takes no calls or optional")
 	case endpoint.Retries < 0:
 		return errors.New("retries must be nonnegative")
 	case endpoint.Row != nil && (endpoint.Resource == nil || endpoint.Resource.Table != "" || endpoint.Resource.View != ""):
@@ -264,6 +274,9 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
 		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan,
 		isolation: endpoint.Isolation, retries: endpoint.Retries}
+	if endpoint.Tracked != nil {
+		scope.isolation = ""
+	}
 	ctx = scope.context(ctx)
 	identity := *caller
 	var err error
@@ -311,7 +324,17 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			return Fail(writer, bindError)
 		}
 	}
+	var submission *trackedUpload
 	if uploaded != nil {
+		if endpoint.Tracked != nil && endpoint.Request.Format == "multipart" {
+			metadata, encodeErr := json.Marshal(input)
+			if encodeErr != nil {
+				return Fail(writer, encodeErr)
+			}
+			submission = &trackedUpload{metadata: metadata, file: *uploaded}
+			// Parse may edit its byte slice. Keep the original bytes for the worker.
+			uploaded.Data = bytes.Clone(uploaded.Data)
+		}
 		if parseError := endpoint.Parse(*uploaded, &input); parseError != nil {
 			return Fail(writer, parseError)
 		}
@@ -339,7 +362,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 		return http.StatusAccepted
 	}
 	if endpoint.Tracked != nil {
-		status, body, location, acceptError := runtime.acceptTracked(ctx, endpoint, identity, replayKey, input, request)
+		status, body, location, acceptError := runtime.acceptTracked(ctx, endpoint, identity, replayKey, input, request, submission)
 		if acceptError != nil {
 			return Fail(writer, endpoint.stale(acceptError))
 		}
@@ -702,10 +725,14 @@ type job[I any] struct {
 
 func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
-	ctx = runtime.metricContext(ctx, featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan})
+	ctx = runtime.metricContext(ctx, featureScope{
+		name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
+		readOnly: endpoint.ReadOnly, scan: endpoint.Scan, isolation: endpoint.Isolation, retries: endpoint.Retries,
+	})
 	started := time.Now()
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
-		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Clock: runtime.Deps.Clock, Flags: item.flags}, item.input)
+		_, workErr := endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Clock: runtime.Deps.Clock, Flags: item.flags}, item.input)
+		return workErr
 	})
 	status, _ := Answer(err)
 	runtime.recordUnit(ctx, started, "job", jobOutcome(err, false))
@@ -713,19 +740,27 @@ func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, item job[I]) error {
 	return err
 }
 
-func (endpoint Endpoint[I, R, O]) runProcess(ctx context.Context, env Env, input I) error {
+func (endpoint Endpoint[I, R, O]) runProcess(ctx context.Context, env Env, input I) (json.RawMessage, error) {
 	var output O
 	if endpoint.Replay != nil {
 		env.replay = &replayScope{
 			ReplaySettings: *endpoint.Replay, audit: endpoint.AuditSettings, feature: endpoint.Name,
 			change: endpoint.Audit(input, output),
 		}
-		return endpoint.Process(ctx, env, input)
 	}
-	if err := endpoint.Process(ctx, env, input); err != nil {
-		return err
+	var err error
+	if endpoint.ProcessResult != nil {
+		output, err = endpoint.ProcessResult(ctx, env, input)
+	} else {
+		err = endpoint.Process(ctx, env, input)
 	}
-	return endpoint.recordAudit(env, input, output)
+	if err == nil && endpoint.Replay == nil {
+		err = endpoint.recordAudit(env, input, output)
+	}
+	if err != nil || endpoint.ProcessResult == nil {
+		return nil, err
+	}
+	return json.Marshal(output)
 }
 
 func (endpoint Endpoint[I, R, O]) recordAudit(env Env, input I, output O) error {

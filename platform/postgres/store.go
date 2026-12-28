@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net"
 	"strings"
@@ -19,6 +20,7 @@ import (
 // Store implements the platform store using an application connection pool.
 type Store struct {
 	pool           *pgxpool.Pool
+	migrations     fs.FS
 	regionalLimits regionalLockLimits
 }
 

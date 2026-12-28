@@ -13,6 +13,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// Tenant is the shared tenant registry row.
+type Tenant struct {
+	ID       string `db:"id"`
+	Region   string `db:"region"`
+	Name     string `db:"name"`
+	Disabled bool   `db:"disabled"`
+	Version  int64  `db:"version"`
+}
+
 // ErrScanLimit reports that a Find matched more than its transaction's scan limit.
 var ErrScanLimit = errors.New("store scan limit exceeded")
 

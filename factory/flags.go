@@ -3,19 +3,19 @@ package factory
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/flag"
 	"github.com/open-feature/go-sdk/openfeature"
 	"go.opentelemetry.io/otel/attribute"
 )
 
 // BoolFlag is the name of a generated boolean flag.
-type BoolFlag = flags.BoolFlag
+type BoolFlag = flag.Key[bool]
 
 // TextFlag is the name of a generated text flag.
-type TextFlag = flags.TextFlag
+type TextFlag = flag.Key[string]
 
 // NumberFlag is the name of a generated integer flag.
-type NumberFlag = flags.NumberFlag
+type NumberFlag = flag.Key[int64]
 
 type flagValues map[string]any
 
@@ -42,7 +42,7 @@ func (values flagValues) Number(flag NumberFlag) int64 {
 }
 
 func (runtime *Runtime) flags(ctx context.Context, tenant string, names []string) Flags {
-	return runtime.captureFlags(ctx, tenant, names, flags.Default)
+	return runtime.captureFlags(ctx, tenant, names, runtime.FlagDefault)
 }
 
 func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names []string, defaultFor func(string) any) flagValues {
@@ -67,7 +67,10 @@ func (runtime *Runtime) captureFlags(ctx context.Context, tenant string, names [
 		}
 		var defaults []string
 		for _, name := range names {
-			fallback := defaultFor(name)
+			var fallback any
+			if defaultFor != nil {
+				fallback = defaultFor(name)
+			}
 			value, failed := fallback, true
 			if client != nil && revisionError == nil && ctx.Err() == nil {
 				value, failed = evaluateFlag(ctx, client, target, name, fallback)

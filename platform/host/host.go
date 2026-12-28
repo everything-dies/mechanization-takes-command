@@ -26,11 +26,11 @@ import (
 )
 
 // Main loads the settings and runs a service until SIGTERM or SIGINT.
-func Main(build func(platform.Dependencies) (factory.Service, error), policies func() map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error)) {
+func Main(build func(platform.Dependencies) (factory.Service, error), policies func() map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error), options ...postgres.Option) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	settings, err := FromEnv()
 	if err == nil {
-		err = Run(ctx, settings, build, policies(), configure)
+		err = Run(ctx, settings, build, policies(), configure, options...)
 	}
 	stop()
 	if err != nil {
@@ -40,7 +40,7 @@ func Main(build func(platform.Dependencies) (factory.Service, error), policies f
 }
 
 // Run serves the configured application until ctx is canceled or a component fails.
-func Run(ctx context.Context, settings Settings, build func(platform.Dependencies) (factory.Service, error), policies map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error)) (err error) {
+func Run(ctx context.Context, settings Settings, build func(platform.Dependencies) (factory.Service, error), policies map[string]factory.SinkPolicy, configure func(platform.Dependencies) (factory.Services, error), options ...postgres.Option) (err error) {
 	ctx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	var routes atomic.Pointer[http.Handler]
@@ -133,7 +133,7 @@ func Run(ctx context.Context, settings Settings, build func(platform.Dependencie
 		pool.Close()
 		return nil
 	})
-	store := postgres.New(pool)
+	store := postgres.New(pool, options...)
 	deps.Store, deps.Deliveries = store, store
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{ID: settings.Name, JobTimeout: settings.JobTimeout})
 	deps.Schedules = postgres.NewScheduleStore(pool)

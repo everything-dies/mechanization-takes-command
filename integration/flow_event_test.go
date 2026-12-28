@@ -69,6 +69,7 @@ func startRebalance(test *testing.T, deps platform.Dependencies, endpoint factor
 	test.Helper()
 	return check.Start(test, deps, func(deps platform.Dependencies) (factory.Service, error) {
 		return factory.Build(deps, func(runtime *factory.Runtime, service *factory.Service) error {
+			runtime.FlagDefault = flags.Default
 			service.FeatureEvents[rebalanceFlow] = []string{rebalanceRequest, rebalanceNotification}
 			service.OutboxRoutes[rebalanceRequest] = []string{rebalanceSink}
 			service.OutboxRoutes[rebalanceNotification] = []string{relaySinkName}

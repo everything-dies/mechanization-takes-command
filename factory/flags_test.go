@@ -31,6 +31,7 @@ func TestFlagSnapshotSurvivesAProviderChange(test *testing.T) {
 		Tokens: fake.Tokens{"clerk": {Tenant: "porto", Grants: map[string][]string{"lisbon": {"write"}}}},
 	}
 	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		runtime.FlagDefault = flags.Default
 		return Serve(runtime, service, Endpoint[struct{}, struct{}, bool]{
 			Name: "preview-tariff", Route: "POST /cities/{city}/tariffs/preview", Permission: "write",
 			Tenant: TenantSource{From: "path", Param: "city"}, Flags: []string{flags.EventSurcharge.Name()},
@@ -66,6 +67,7 @@ func TestFlagSnapshotSurvivesAProviderChange(test *testing.T) {
 func TestFlagProviderErrorUsesAndCountsTheDefault(test *testing.T) {
 	provider := memprovider.NewInMemoryProvider(nil)
 	runtime := New(platform.Dependencies{Flags: flagClient(test, provider)})
+	runtime.FlagDefault = flags.Default
 	snapshot := runtime.flags(test.Context(), "lisbon", []string{flags.EventSurcharge.Name()})
 	if first, second := snapshot.On(flags.EventSurcharge), snapshot.On(flags.EventSurcharge); first || second || runtime.flagDefaults.Load() != 1 {
 		test.Fatalf("default reads = %v and %v, count = %d", first, second, runtime.flagDefaults.Load())

@@ -23,6 +23,9 @@ func TestTableGeneratorGolden(test *testing.T) {
 	for _, name := range []string{"sqlc.yaml", "shared.json", "migrations", "queries"} {
 		copyFixture(test, filepath.Join(source, name), filepath.Join(store, name))
 	}
+	if err := emitCoreSchema(store); err != nil {
+		test.Fatal(err)
+	}
 	runSQLC(test, filepath.Join(store, "sqlc.yaml"))
 	if err := generateTables(store); err != nil {
 		test.Fatal(err)
@@ -395,5 +398,52 @@ func TestTenantExclusionIncludesTenantColumn(test *testing.T) {
 				expect(test, err, "exclusion constraint tariff_exclusion must include tenant")
 			}
 		})
+	}
+}
+
+func TestConsumerForeignKeyToTenants(test *testing.T) {
+	store := test.TempDir()
+	source := filepath.Join("..", "..", "store")
+	for _, name := range []string{"sqlc.yaml", "shared.json", "migrations", "queries"} {
+		copyFixture(test, filepath.Join(source, name), filepath.Join(store, name))
+	}
+	fixture := filepath.Join("testdata", "tenant_fk")
+	copyFixture(test, filepath.Join(fixture, "00046_notes.sql"), filepath.Join(store, "migrations", "00046_notes.sql"))
+	copyFixture(test, filepath.Join(fixture, "notes.sql"), filepath.Join(store, "queries", "notes.sql"))
+	if err := emitCoreSchema(store); err != nil {
+		test.Fatal(err)
+	}
+	runSQLC(test, filepath.Join(store, "sqlc.yaml"))
+	if err := generateTables(store); err != nil {
+		test.Fatal(err)
+	}
+	generated := filepath.Join(store, "internal", "sqlc")
+	for _, name := range []string{"00046_notes.sql", "notes_test.go"} {
+		copyFixture(test, filepath.Join(fixture, name), filepath.Join(generated, name))
+	}
+	files, err := filepath.Glob(filepath.Join(generated, "*.go"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	command := exec.CommandContext(test.Context(), "go", "test", "-count=1")
+	command.Args = append(command.Args, files...)
+	if output, err := command.CombinedOutput(); err != nil {
+		test.Fatalf("run sqlc fixture: %v\n%s", err, output)
+	}
+}
+
+func TestConsumerForeignKeysRejectPrivateCoreTables(test *testing.T) {
+	root := test.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "migrations"), 0700); err != nil {
+		test.Fatal(err)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE notes (id text REFERENCES public.documents);",
+		"ALTER TABLE notes ADD FOREIGN KEY (id) REFERENCES public.documents;",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "migrations", "00001_notes.sql"), []byte(sql), 0600); err != nil {
+			test.Fatal(err)
+		}
+		expect(test, emitCoreSchema(root), "00001_notes.sql", `table "documents" is reserved for the runtime`)
 	}
 }

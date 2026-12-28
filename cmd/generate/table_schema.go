@@ -284,6 +284,12 @@ func recordGuard(tables map[string]*tableDefinition, args []*pgquery.Node) error
 	return nil
 }
 
+func referencesTenantID(constraint *pgquery.Constraint) bool {
+	target := constraint.GetPktable()
+	return target != nil && publicRelation(target) && target.Relname == "tenants" &&
+		(len(constraint.PkAttrs) == 0 || slices.Equal(sqlNames(constraint.PkAttrs), []string{"id"}))
+}
+
 func checkTable(table catalogTable, definition *tableDefinition, tenant bool) error {
 	if definition == nil {
 		return errors.New("missing table declaration in migrations")
@@ -334,6 +340,9 @@ func checkTable(table catalogTable, definition *tableDefinition, tenant bool) er
 	for _, constraint := range definition.constraints {
 		if tenant && constraint.Contype == pgquery.ConstrType_CONSTR_FOREIGN {
 			local, referenced := sqlNames(constraint.FkAttrs), sqlNames(constraint.PkAttrs)
+			if slices.Equal(local, []string{"tenant"}) && referencesTenantID(constraint) {
+				continue
+			}
 			if len(local) != 2 || local[0] != "tenant" || !slices.Equal(referenced, []string{"tenant", "id"}) {
 				return fmt.Errorf("foreign key (%s) must pair (tenant, column) with (tenant, id)", strings.Join(local, ", "))
 			}
@@ -341,7 +350,7 @@ func checkTable(table catalogTable, definition *tableDefinition, tenant bool) er
 	}
 	for _, column := range table.Columns {
 		if tenant && slices.ContainsFunc(definition.columns[column.Name].GetConstraints(), func(constraint *pgquery.Node) bool {
-			return constraint.GetConstraint().GetContype() == pgquery.ConstrType_CONSTR_FOREIGN
+			return constraint.GetConstraint().GetContype() == pgquery.ConstrType_CONSTR_FOREIGN && (column.Name != "tenant" || !referencesTenantID(constraint.GetConstraint()))
 		}) {
 			return fmt.Errorf("foreign key (%s) must pair (tenant, column) with (tenant, id)", column.Name)
 		}

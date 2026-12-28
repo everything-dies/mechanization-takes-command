@@ -46,7 +46,7 @@ func (store *Store) CheckSessionMode(ctx context.Context) error {
 				return err
 			}
 			if before == after {
-				return nil
+				return checkTenantPolicies(ctx, transaction)
 			}
 		}
 		return fmt.Errorf("%w: PostgreSQL requires a direct or session-mode connection", platform.ErrUnavailable)

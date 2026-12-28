@@ -14,9 +14,13 @@ import (
 	"testing"
 	"time"
 
+	core "github.com/fernandocamargo/contracts-experiment/service-contracts/internal/migrations"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 	postgrescontainer "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
@@ -163,7 +167,7 @@ func (server *server) start(ctx context.Context) error {
 		return err
 	}
 	defer templatePool.Close()
-	if err = postgres.Migrate(ctx, templatePool); err != nil {
+	if err = postgres.Migrate(ctx, templatePool, migrations.Files); err != nil {
 		return err
 	}
 	server.login = loginPrefix + server.run
@@ -362,4 +366,30 @@ func randomSuffix() string {
 	var random [12]byte
 	_, _ = rand.Read(random[:])
 	return hex.EncodeToString(random[:])
+}
+
+// CoreMigrations prepares a migrated fixture for rollback of core migrations.
+func CoreMigrations(test *testing.T, admin *pgxpool.Pool) *goose.Provider {
+	test.Helper()
+	database := stdlib.OpenDBFromPool(admin)
+	test.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			test.Error(err)
+		}
+	})
+	app, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	// The consumer trigger depends on the core guard function in migration 39.
+	if _, err = app.DownTo(test.Context(), 39); err != nil {
+		test.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, database, core.Files,
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	return provider
 }

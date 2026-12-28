@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
 
@@ -25,17 +23,7 @@ type pushAttemptRow struct {
 func preparePushAttemptTenant(test *testing.T, rows ...pushAttemptRow) (*pgxpool.Pool, *goose.Provider) {
 	test.Helper()
 	admin := storetest.Admin(test, storetest.New(test))
-	database := stdlib.OpenDBFromPool(admin)
-	test.Cleanup(func() {
-		if closeError := database.Close(); closeError != nil {
-			test.Error(closeError)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
-	if err != nil {
-		test.Fatal(err)
-	}
+	provider := storetest.CoreMigrations(test, admin)
 	if _, downError := provider.DownTo(test.Context(), 36); downError != nil {
 		test.Fatal(downError)
 	}

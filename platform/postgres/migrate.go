@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"path"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -18,14 +19,22 @@ import (
 // The two bootstrap migrations give River its roles and schema.
 const bootstrapVersion = 2
 
-func migrationProvider(database *sql.DB) (*goose.Provider, error) {
-	return goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+const coreVersions = "public.goose_db_version"
+const consumerVersions = "public.goose_consumer_version"
+
+// WithMigrations includes the consumer's embedded migrations in readiness checks.
+func WithMigrations(files fs.FS) Option {
+	return func(store *Store) { store.migrations = files }
 }
 
-// Migrate applies the service and River migrations using a privileged, session-mode migration pool.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	// Hold one lock across both migration sequences, including River's per-migration commits.
+func migrationProvider(database *sql.DB, files fs.FS, table string) (*goose.Provider, error) {
+	return goose.NewProvider(goose.DialectPostgres, database, files,
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName(table))
+}
+
+// Migrate applies the core, River and consumer migrations using a privileged, session-mode migration pool.
+func Migrate(ctx context.Context, pool *pgxpool.Pool, consumer fs.FS) error {
+	// Hold one lock across all migration sequences, including River's per-migration commits.
 	connection, connectionError := pgx.ConnectConfig(ctx, pool.Config().ConnConfig)
 	if connectionError != nil {
 		return mapError(connectionError)
@@ -37,7 +46,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	database := stdlib.OpenDBFromPool(pool)
 	defer func() { _ = database.Close() }()
-	provider, providerError := migrationProvider(database)
+	provider, providerError := migrationProvider(database, migrations.Files, coreVersions)
 	if providerError != nil {
 		return providerError
 	}
@@ -72,25 +81,74 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return mapError(err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("service migrations: %w", mapError(err))
+		return fmt.Errorf("core migrations: %w", mapError(err))
+	}
+	if consumer == nil {
+		return nil
+	}
+	app, err := migrationProvider(database, consumer, consumerVersions)
+	if err != nil {
+		return err
+	}
+	// Goose initializes its version table here, even on an interrupted first run.
+	version, err := app.GetDBVersion(ctx)
+	if err != nil {
+		return mapError(err)
+	}
+	if version == 0 {
+		// Before the split, both lists shared one history. Move only legacy consumer rows atomically.
+		if _, err = pool.Exec(ctx, `WITH moved AS (
+				DELETE FROM public.goose_db_version WHERE version_id IN (12,15,16,18,21,22,30,35,40,41,43)
+				RETURNING id, version_id, is_applied, tstamp
+			) INSERT INTO public.goose_consumer_version(version_id, is_applied, tstamp)
+			  SELECT version_id, is_applied, tstamp FROM moved ORDER BY id`); err != nil {
+			return mapError(err)
+		}
+	}
+	if _, err = pool.Exec(ctx, "GRANT SELECT ON public.goose_consumer_version TO service_contracts_app"); err != nil {
+		return mapError(err)
+	}
+	if _, err = app.Up(ctx); err != nil {
+		return fmt.Errorf("consumer migrations: %w", mapError(err))
 	}
 	return nil
 }
 
-// Pending lists unapplied service migration files and River versions.
+func (store *Store) pendingFiles(ctx context.Context, database *sql.DB, files fs.FS, table string) ([]*goose.Source, error) {
+	provider, err := migrationProvider(database, files, table)
+	if err != nil {
+		return nil, err
+	}
+	var tracked bool
+	if err = store.pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&tracked); err != nil {
+		return nil, mapError(err)
+	}
+	if !tracked {
+		return provider.ListSources(), nil
+	}
+	statuses, err := provider.Status(ctx)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	var pending []*goose.Source
+	for _, status := range statuses {
+		if status.State == goose.StatePending {
+			pending = append(pending, status.Source)
+		}
+	}
+	return pending, nil
+}
+
+// Pending lists unapplied core, River and consumer migrations in execution order.
 func (store *Store) Pending(ctx context.Context) ([]string, error) {
 	database := stdlib.OpenDBFromPool(store.pool)
 	defer func() { _ = database.Close() }()
-	provider, providerError := migrationProvider(database)
-	if providerError != nil {
-		return nil, providerError
-	}
-	var tracked bool
-	if err := store.pool.QueryRow(ctx, "SELECT to_regclass('public.goose_db_version') IS NOT NULL").Scan(&tracked); err != nil {
-		return nil, mapError(err)
+	core, err := store.pendingFiles(ctx, database, migrations.Files, coreVersions)
+	if err != nil {
+		return nil, err
 	}
 	var pending, service []string
-	add := func(source *goose.Source) {
+	for _, source := range core {
 		name := path.Base(source.Path)
 		if source.Version <= bootstrapVersion {
 			pending = append(pending, name)
@@ -98,19 +156,13 @@ func (store *Store) Pending(ctx context.Context) ([]string, error) {
 			service = append(service, name)
 		}
 	}
-	if tracked {
-		statuses, err := provider.Status(ctx)
-		if err != nil {
-			return nil, mapError(err)
+	if store.migrations != nil {
+		app, appError := store.pendingFiles(ctx, database, store.migrations, consumerVersions)
+		if appError != nil {
+			return nil, appError
 		}
-		for _, status := range statuses {
-			if status.State == goose.StatePending {
-				add(status.Source)
-			}
-		}
-	} else {
-		for _, source := range provider.ListSources() {
-			add(source)
+		for _, source := range app {
+			service = append(service, path.Base(source.Path))
 		}
 	}
 

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/migrations"
 	"github.com/jinzhu/inflection"
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -92,24 +93,15 @@ func generateTables(directory string) error {
 		return err
 	}
 
-	var migrations bytes.Buffer
-	entries, err := fs.ReadDir(root.FS(), "migrations")
+	core, err := migrationSQL(migrations.Files, "*.sql")
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
-			continue
-		}
-		source, readError := root.ReadFile(filepath.Join("migrations", entry.Name()))
-		if readError != nil {
-			return readError
-		}
-		up, _, _ := bytes.Cut(source, []byte("-- +goose Down"))
-		migrations.Write(up)
-		migrations.WriteByte('\n')
+	consumer, err := migrationSQL(root.FS(), "migrations/*.sql")
+	if err != nil {
+		return err
 	}
-	schema, err := tableSchema(migrations.String())
+	schema, err := tableSchema(core + consumer)
 	if err != nil {
 		return err
 	}
@@ -133,32 +125,90 @@ func generateTables(directory string) error {
 	return root.WriteFile("tables/zz_guards.json", append(guardJSON, '\n'), 0o600)
 }
 
-func checkAuthorQueries(root *os.Root) error {
-	files, err := fs.Glob(root.FS(), "queries/*.sql")
+func migrationSQL(files fs.FS, pattern string) (string, error) {
+	names, err := fs.Glob(files, pattern)
+	if err != nil {
+		return "", err
+	}
+	var sql strings.Builder
+	for _, name := range names {
+		source, err := fs.ReadFile(files, name)
+		if err != nil {
+			return "", err
+		}
+		up, _, _ := bytes.Cut(source, []byte("-- +goose Down"))
+		sql.Write(up)
+		sql.WriteByte('\n')
+	}
+	return sql.String(), nil
+}
+
+func emitCoreSchema(directory string) error {
+	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
 	}
-	for _, file := range files {
-		source, err := root.ReadFile(file)
+	defer func() { _ = root.Close() }()
+	if err = checkAuthorQueries(root); err != nil {
+		return err
+	}
+	if err = root.MkdirAll("core-schema", 0700); err != nil {
+		return err
+	}
+	output, err := root.OpenRoot("core-schema")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = output.Close() }()
+	stale, err := fs.Glob(output.FS(), "*.sql")
+	if err != nil {
+		return err
+	}
+	for _, name := range stale {
+		if err = output.Remove(name); err != nil {
+			return err
+		}
+	}
+	return os.CopyFS(filepath.Join(directory, "core-schema"), migrations.Files)
+}
+
+func checkAuthorQueries(root *os.Root) error {
+	sql, err := migrationSQL(migrations.Files, "*.sql")
+	if err != nil {
+		return err
+	}
+	core, err := tableSchema(sql)
+	if err != nil {
+		return err
+	}
+	delete(core, "tenants")
+	for _, pattern := range []string{"queries/*.sql", "migrations/*.sql"} {
+		files, err := fs.Glob(root.FS(), pattern)
 		if err != nil {
 			return err
 		}
-		tree, err := pgquery.Parse(string(source))
-		if err != nil {
-			return fmt.Errorf("%s: %w", file, err)
-		}
-		if name := runtimeQueryRelation(tree.ProtoReflect()); name != "" {
-			return fmt.Errorf("%s: table %q is reserved for the runtime", file, name)
+		for _, file := range files {
+			source, err := root.ReadFile(file)
+			if err != nil {
+				return err
+			}
+			tree, err := pgquery.Parse(string(source))
+			if err != nil {
+				return fmt.Errorf("%s: %w", file, err)
+			}
+			if name := runtimeQueryRelation(tree.ProtoReflect(), core); name != "" {
+				return fmt.Errorf("%s: table %q is reserved for the runtime", file, name)
+			}
 		}
 	}
 	return nil
 }
 
-func runtimeQueryRelation(message protoreflect.Message) string {
+func runtimeQueryRelation(message protoreflect.Message, core map[string]*tableDefinition) string {
 	if relation, ok := message.Interface().(*pgquery.RangeVar); ok {
 		name := relation.Relname
-		if slices.Contains(runtimeTables, name) || slices.Contains(flowTables, name) || strings.HasPrefix(name, "river_") ||
-			slices.Contains([]string{"schedule_state", "partner_signatures", "push_attempts", "goose_db_version"}, name) {
+		if core[name] != nil || strings.HasPrefix(name, "river_") ||
+			name == "goose_db_version" || name == "goose_consumer_version" {
 			return name
 		}
 	}
@@ -170,10 +220,10 @@ func runtimeQueryRelation(message protoreflect.Message) string {
 		if field.IsList() {
 			list := value.List()
 			for index := 0; index < list.Len() && name == ""; index++ {
-				name = runtimeQueryRelation(list.Get(index).Message())
+				name = runtimeQueryRelation(list.Get(index).Message(), core)
 			}
 		} else {
-			name = runtimeQueryRelation(value.Message())
+			name = runtimeQueryRelation(value.Message(), core)
 		}
 		return name == ""
 	})
@@ -222,7 +272,7 @@ func renderTables(catalog, models []byte, schema map[string]*tableDefinition, sh
 		Models          []string
 	}{}
 	imports := map[string]string{
-		"relational": strconv.Quote(serviceContractsModule + "/internal/relational"),
+		"genruntime": strconv.Quote(serviceContractsModule + "/genruntime"),
 		"store":      strconv.Quote(serviceContractsModule + "/store"),
 	}
 	var flowModels []string
@@ -354,8 +404,8 @@ func checkTableHandle(root string, setting string, name string) error {
 		if object := file.Scope.Lookup(handle); object != nil && object.Kind == ast.Var {
 			value, _ := object.Decl.(*ast.ValueSpec)
 			if value != nil && len(value.Values) == 1 {
-				if call, ok := value.Values[0].(*ast.CallExpr); ok && len(call.Args) > 1 {
-					if table, ok := call.Args[1].(*ast.BasicLit); ok && table.Value == strconv.Quote(name) {
+				if call, ok := value.Values[0].(*ast.CallExpr); ok && len(call.Args) > 0 {
+					if table, ok := call.Args[0].(*ast.BasicLit); ok && table.Value == strconv.Quote(name) {
 						return nil
 					}
 				}
@@ -433,7 +483,9 @@ func modelColumns(file *ast.File, model string, modelImports, imports map[string
 	return nil, fmt.Errorf("sqlc model %s is missing", model)
 }
 
-var tableTemplate = template.Must(template.New("tables").Parse(`// Package tables provides generated handles for service relations.
+var tableTemplate = template.Must(template.New("tables").Parse(`// Code generated by cmd/generate from sqlc. DO NOT EDIT.
+
+// Package tables provides generated handles for service relations.
 package tables
 {{if or .StandardImports .Imports}}
 import (
@@ -446,7 +498,7 @@ import (
 {{end}}
 {{range .Models}}
 // {{.}} is the generated database row model.
-type {{.}} = sqlc.{{.}}
+type {{.}} = {{if eq . "Tenant"}}store{{else}}sqlc{{end}}.{{.}}
 {{end}}
 {{range .Tables}}
 {{$model := .Model}}
@@ -457,8 +509,8 @@ type {{.ColumnType}} struct {
 }
 
 // {{.Handle}} is the typed handle for the {{.Name}} table.
-var {{.Handle}} = store.NewTable[{{.Model}}](relational.Key(), {{printf "%q" .Name}}, {{.Tenant}}, {{.ColumnType}}{
-	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text[{{$model}}]{Column: {{else if eq .Type "platform.Area"}}store.Shape[{{$model}}]{Column: {{end}}store.NewColumn[{{.Type}}, {{$model}}](relational.Key(), {{printf "%q" .Name}}){{if or (eq .Type "string") (eq .Type "platform.Area")}}}{{end}},
+var {{.Handle}} = genruntime.NewTable[{{.Model}}]({{printf "%q" .Name}}, {{.Tenant}}, {{.ColumnType}}{
+	{{range .Columns}}{{.Field}}: {{if eq .Type "string"}}store.Text[{{$model}}]{Column: {{else if eq .Type "platform.Area"}}store.Shape[{{$model}}]{Column: {{end}}genruntime.NewColumn[{{.Type}}, {{$model}}]({{printf "%q" .Name}}){{if or (eq .Type "string") (eq .Type "platform.Area")}}}{{end}},
 	{{end}}
 })
 {{end}}`))

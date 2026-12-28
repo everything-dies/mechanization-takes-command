@@ -8,11 +8,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,7 +28,7 @@ func TestQueueMigrationsAndReadiness(test *testing.T) {
 	}
 	admin := open(test, server.clone(test, "template0"))
 	ctx := test.Context()
-	store := postgres.New(admin)
+	store := postgres.New(admin, postgres.WithMigrations(migrations.Files))
 	if pending, err := store.Pending(ctx); err != nil || len(pending) < 3 || pending[0] != "00001_base.sql" || !strings.HasPrefix(pending[2], "river/") {
 		test.Fatalf("fresh database pending migrations = %v, %v", pending, err)
 	}
@@ -34,7 +37,7 @@ func TestQueueMigrationsAndReadiness(test *testing.T) {
 		test.Fatalf("readiness created migration tracking: exists=%t, err=%v", trackerExists, err)
 	}
 	for range 2 {
-		if err := postgres.Migrate(ctx, admin); err != nil {
+		if err := postgres.Migrate(ctx, admin, migrations.Files); err != nil {
 			test.Fatal(err)
 		}
 		if pending, err := store.Pending(ctx); err != nil || len(pending) != 0 {
@@ -59,6 +62,65 @@ func TestQueueMigrationsAndReadiness(test *testing.T) {
 	}
 	if both, err := store.Pending(ctx); err != nil || !slices.Equal(both, append([]string{"00002_outbox_messages.sql"}, pending...)) {
 		test.Fatalf("removed both migrations, pending = %v, %v", both, err)
+	}
+}
+
+func TestInterruptedMigrationResumesBothLists(test *testing.T) {
+	server, err := startServer()
+	if err != nil {
+		test.Fatal(err)
+	}
+	admin := open(test, server.clone(test, "template0"))
+	ctx := test.Context()
+	// Both lists start at version 1. The first consumer migration must never replay.
+	files := fstest.MapFS{
+		"00001_notes.sql": {Data: []byte("-- +goose Up\nCREATE TABLE notes (city text REFERENCES public.tenants(id));\n")},
+		"00002_seed.sql":  {Data: []byte("-- +goose Up\nINSERT INTO notes VALUES ('porto');\n")},
+	}
+	store := postgres.New(admin, postgres.WithMigrations(files))
+	var violation *pgconn.PgError
+	if err = postgres.Migrate(ctx, admin, files); !errors.As(err, &violation) || violation.Code != "23503" {
+		test.Fatalf("interrupted upgrade = %v", err)
+	}
+	if pending, pendingError := store.Pending(ctx); pendingError != nil || !slices.Equal(pending, []string{"00002_seed.sql"}) {
+		test.Fatalf("pending after failure = %v, %v", pending, pendingError)
+	}
+	if _, err = admin.Exec(ctx, "INSERT INTO public.tenants (id,region,name) VALUES ('porto','west','Porto')"); err != nil {
+		test.Fatal(err)
+	}
+	if err = postgres.Migrate(ctx, admin, files); err != nil {
+		test.Fatal(err)
+	}
+	if pending, pendingError := store.Pending(ctx); pendingError != nil || len(pending) != 0 {
+		test.Fatalf("pending after resume = %v, %v", pending, pendingError)
+	}
+	var complete bool
+	if err = admin.QueryRow(ctx, `SELECT (SELECT count(*) FROM notes WHERE city='porto')=1 AND
+		(SELECT count(*) FROM public.goose_db_version WHERE version_id=2)=1 AND
+		(SELECT count(*) FROM public.goose_consumer_version WHERE version_id=2)=1`).Scan(&complete); err != nil || !complete {
+		test.Fatalf("completed lists = %t, %v", complete, err)
+	}
+}
+
+func TestMigrateSplitsExistingHistory(test *testing.T) {
+	pool := New(test)
+	admin := Admin(test, pool)
+	ctx := test.Context()
+	if _, err := admin.Exec(ctx, `INSERT INTO public.goose_db_version(version_id,is_applied,tstamp)
+		SELECT version_id,is_applied,tstamp FROM public.goose_consumer_version WHERE version_id>0;
+		DROP TABLE public.goose_consumer_version`); err != nil {
+		test.Fatal(err)
+	}
+	if err := postgres.Migrate(ctx, admin, migrations.Files); err != nil {
+		test.Fatal(err)
+	}
+	store := postgres.New(pool, postgres.WithMigrations(migrations.Files))
+	if pending, err := store.Pending(ctx); err != nil || len(pending) != 0 {
+		test.Fatalf("pending after split = %v, %v", pending, err)
+	}
+	var overlap int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM public.goose_db_version JOIN public.goose_consumer_version USING(version_id) WHERE version_id>0`).Scan(&overlap); err != nil || overlap != 0 {
+		test.Fatalf("overlapping history = %d, %v", overlap, err)
 	}
 }
 

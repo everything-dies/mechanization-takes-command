@@ -3,26 +3,19 @@
 // Package flags names the flags declared for this service.
 package flags
 
-// BoolFlag names a boolean flag.
-type BoolFlag struct{ name string }
+import "github.com/fernandocamargo/contracts-experiment/service-contracts/genruntime"
 
-// Name returns the registry key.
-func (flag BoolFlag) Name() string { return flag.name }
+// BoolFlag names a boolean flag.
+type BoolFlag = genruntime.Flag[bool]
 
 // TextFlag names a text flag.
-type TextFlag struct{ name string }
-
-// Name returns the registry key.
-func (flag TextFlag) Name() string { return flag.name }
+type TextFlag = genruntime.Flag[string]
 
 // NumberFlag names an integer flag.
-type NumberFlag struct{ name string }
-
-// Name returns the registry key.
-func (flag NumberFlag) Name() string { return flag.name }
+type NumberFlag = genruntime.Flag[int64]
 
 // EventSurcharge is the name of the "event-surcharge" flag.
-var EventSurcharge = BoolFlag{name: "event-surcharge"}
+var EventSurcharge = genruntime.NewFlag[bool]("event-surcharge")
 
 // Default returns the value defined in the registry for name.
 func Default(name string) any {

@@ -5,17 +5,13 @@ import (
 	"testing"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 )
 
 func TestFlowMigrationDownThenUp(test *testing.T) {
 	ctx := test.Context()
 	admin := storetest.Admin(test, storetest.New(test))
-	provider := migrationProvider(test, admin)
+	provider := storetest.CoreMigrations(test, admin)
 	assertTables := func(want bool) {
 		test.Helper()
 		for _, table := range []string{"public.flow_runs", "public.flow_guards", "public.flow_run_tenants"} {
@@ -39,7 +35,7 @@ func TestFlowMigrationDownThenUp(test *testing.T) {
 func TestEnsureIntentMigrationRefusesCollidingRollback(test *testing.T) {
 	ctx := test.Context()
 	admin := storetest.Admin(test, storetest.New(test))
-	provider := migrationProvider(test, admin)
+	provider := storetest.CoreMigrations(test, admin)
 	if _, err := provider.DownTo(ctx, 43); err != nil {
 		test.Fatal(err)
 	}
@@ -79,7 +75,7 @@ func TestPilotSampleSizeIsPositive(test *testing.T) {
 func TestGuardMigrationDownThenUp(test *testing.T) {
 	ctx := test.Context()
 	admin := storetest.Admin(test, storetest.New(test))
-	provider := migrationProvider(test, admin)
+	provider := storetest.CoreMigrations(test, admin)
 	assertFunctions := func(want bool) {
 		test.Helper()
 		for _, function := range []string{"public.guard_columns(regclass, text[])", "public.enforce_guarded_columns()"} {
@@ -102,20 +98,4 @@ func TestGuardMigrationDownThenUp(test *testing.T) {
 		test.Fatalf("reapply migration 39: %v", err)
 	}
 	assertFunctions(true)
-}
-
-func migrationProvider(test *testing.T, admin *pgxpool.Pool) *goose.Provider {
-	test.Helper()
-	database := stdlib.OpenDBFromPool(admin)
-	test.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			test.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	return provider
 }

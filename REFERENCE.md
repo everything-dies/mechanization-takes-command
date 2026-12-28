@@ -219,8 +219,10 @@ The host uses an already migrated PostgreSQL database and an application login t
 | `SinkPolicy` | Carries the sink's type, handle, timeout, failure threshold and cooldown. HTTP sinks use the policy from their service folder. |
 | `OutboxPolicies` | Returns a fresh map of declared sink policies, keyed by sink name, before the service is built. |
 | `ConfiguredServices` | Builds the typed HTTP handles for configured service URLs. A configured authenticated service requires client credentials. |
-| `host.Main` | Accepts the service constructor, sink policy function and handle constructor. Loads the environment and handles process signals. |
+| `host.Main` | Accepts the service constructor, sink policy function, handle constructor and PostgreSQL options. Loads the environment and handles process signals. |
 | `host.Run` | Runs the service with explicit settings until cancellation or a component error. |
+| `postgres.Migrate(ctx, pool, migrations.Files)` | Applies the core, River and consumer migrations under one advisory lock. Use a privileged session pool. |
+| `postgres.WithMigrations(migrations.Files)` | Pass this option to `host.Main`, `host.Run` or `postgres.New` to include consumer migrations in `Pending`. |
 | `host.Settings` | Holds the deployment settings and adapter configuration for one instance. |
 | `host.FromEnv` | Loads settings from the environment and checks required values. |
 | `host.JWTSettings` | Holds the JWKS endpoint, expected issuer and audience. |

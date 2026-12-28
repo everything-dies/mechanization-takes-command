@@ -6,11 +6,13 @@ import (
 	"context"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 // Mount adds the feature to a service.
 func Mount(runtime *factory.Runtime, service *factory.Service) error {
+	runtime.FlagDefault = flags.Default
 	return factory.Serve(runtime, service, factory.Endpoint[Input, struct{}, Output]{
 		Name:          "create-tariff",
 		Route:         "POST /cities/{city}/tariffs",

@@ -13,7 +13,7 @@ import (
 // TestIsolationRelationalImports limits direct imports of the relational backend.
 func TestIsolationRelationalImports(test *testing.T) {
 	const module = "github.com/fernandocamargo/contracts-experiment/service-contracts/"
-	allowed := []string{module + "store", module + "store/tables", module + "platform/postgres"}
+	allowed := []string{module + "store", module + "genruntime", module + "platform/postgres"}
 	command := exec.CommandContext(test.Context(), "go", "list", "-deps", "-json", "./...")
 	output, err := command.Output()
 	if err != nil {

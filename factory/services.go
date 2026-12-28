@@ -12,7 +12,6 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -117,7 +116,7 @@ func (tx *traced) CheckTableRowWrite(table string, row any) error {
 	if table != "tenants" {
 		return nil
 	}
-	if tenant, ok := row.(tables.Tenant); ok && tenant.Region == tx.runtime.Deps.Region {
+	if tenant, ok := row.(store.Tenant); ok && tenant.Region == tx.runtime.Deps.Region {
 		return nil
 	}
 	err := fmt.Errorf("%w: tenant region must match deployment region", platform.ErrRejected)

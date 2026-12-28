@@ -8,6 +8,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -36,8 +37,30 @@ import (
 
 func main() {
 	slots := flag.Bool("slots", false, "print the vocabulary manifest without generating files")
+	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
+	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
+	if !*slots {
+		root, err := os.Getwd()
+		if err == nil {
+			err = checkGeneratedImports(context.Background(), root)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if *check {
+			return
+		}
+	}
+	if *emit != "" {
+		if err := emitCoreSchema(*emit); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *schema != "" {
 		if err := generateTables(*schema); err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
@@ -1285,13 +1308,14 @@ func imports(code string) string {
 		{"context", "context"}, {"errors", "errors"}, {"fmt", "fmt"}, {"http", "net/http"}, {"time", "time"},
 		{"factory", "github.com/fernandocamargo/contracts-experiment/service-contracts/factory"},
 		{"platform", serviceContractsModule + "/platform"},
+		{"flags", serviceContractsModule + "/flags"},
 		{"store", serviceContractsModule + "/store"},
 		{"tables", serviceContractsModule + "/store/tables"},
 	}
 	text := []byte("import (\n")
 	local := false
 	for _, each := range all {
-		if !strings.Contains(code, each.name+".") {
+		if !regexp.MustCompile(`\b` + each.name + `\.`).MatchString(code) {
 			continue
 		}
 		if strings.Contains(each.path, ".") && !local {
@@ -1404,9 +1428,13 @@ func common(feature *Feature) string {
 // wiring is the feature's zz_generated.go: the settings of feature.json and the contracts, handed to the runtime.
 func wiring(pkg string, feature *Feature, present map[string]bool, bounds []bound) string {
 	var body, settings string
+	setup := feature.publishWiring()
+	if len(feature.Flags) != 0 {
+		setup += "runtime.FlagDefault = flags.Default\n"
+	}
 	if feature.Kind == "schedule" {
 		code := "// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n" +
-			feature.publishWiring() + feature.scheduleWiring(present) + "}\n\n" +
+			setup + feature.scheduleWiring(present) + "}\n\n" +
 			"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 		return header + "package " + pkg + "\n\n" + imports(code) + code
 	}
@@ -1553,7 +1581,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		text += policies(feature.Calls) + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: Ask,\n})\n", common(feature)+settings+policies(feature.Calls)+bind(bounds)+optional("Transient"), optional("Restrict"))
-			return header + "package " + pkg + "\n\n" + imports(body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", feature.publishWiring(), body)
+			return header + "package " + pkg + "\n\n" + imports(setup+body+" platform.Identity factory.AskEndpoint") + fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n", setup, body)
 		}
 		if feature.Resource != nil {
 			text += "Authorize: Authorize,\n"
@@ -1590,7 +1618,7 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			body = fmt.Sprintf("return factory.Serve(runtime, service, factory.Endpoint[Input, %s, %s]{\n%s})\n", resource, output, text)
 		}
 	}
-	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n", feature.publishWiring(), body) +
+	code := fmt.Sprintf("// Mount adds the feature to a service.\nfunc Mount(runtime *factory.Runtime, service *factory.Service) error {\n%s%s}\n\n", setup, body) +
 		"// NewService is the feature alone, as its tests build it.\nfunc NewService(deps platform.Dependencies) (factory.Service, error) {\nreturn factory.Build(deps, Mount)\n}\n"
 	return header + "package " + pkg + "\n\n" + imports(code) + code
 }

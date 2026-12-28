@@ -9,6 +9,7 @@ module_dir=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+go run ./cmd/generate -check-imports
 git diff --binary > "$scratch/before-generation"
 go generate ./...
 git diff --binary > "$scratch/after-generation"
@@ -65,6 +66,7 @@ echo "Module files are tidy."
 # Separate copies start without generated schema or feature files.
 for copy in first second; do
     find "$scratch/$copy" -type f -name zz_generated.go -delete
+    find "$scratch/$copy/store/core-schema" -type f -name '*.sql' -delete
     find "$scratch/$copy/store/tables" "$scratch/$copy/store/internal/sqlc" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
     (cd "$scratch/$copy" && go generate .)
 done

@@ -12,11 +12,8 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -402,17 +399,7 @@ func TestTickMetricCountsEmptyWorkOnce(test *testing.T) {
 func TestScheduleOutcomeMigrationUpDownUp(test *testing.T) {
 	ctx := test.Context()
 	admin := storetest.Admin(test, storetest.New(test))
-	database := stdlib.OpenDBFromPool(admin)
-	test.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			test.Error(err)
-		}
-	})
-	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
-	if err != nil {
-		test.Fatal(err)
-	}
+	provider := storetest.CoreMigrations(test, admin)
 	const version = 38
 	down := func() {
 		test.Helper()

@@ -91,14 +91,14 @@ func TestZoneLimitMigrationRejectsExistingOverLimitCities(test *testing.T) {
 		}
 	}()
 	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
 	if err != nil {
 		test.Fatal(err)
 	}
 	if _, downError := provider.DownTo(test.Context(), 17); downError != nil {
 		test.Fatal(downError)
 	}
-	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_db_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
+	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_consumer_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
 		test.Fatal(deleteError)
 	}
 	connection, err := admin.Acquire(test.Context())
@@ -123,7 +123,7 @@ func TestZoneLimitMigrationRejectsExistingOverLimitCities(test *testing.T) {
 		test.Fatalf("legacy zone rows = %d, %v; want 501", inserted, countError)
 	}
 	provider, err = goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -143,14 +143,14 @@ func TestZoneLimitMigrationSerializesConcurrentInsert(test *testing.T) {
 		}
 	}()
 	provider, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))
+		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
 	if err != nil {
 		test.Fatal(err)
 	}
 	if _, downError := provider.DownTo(test.Context(), 17); downError != nil {
 		test.Fatal(downError)
 	}
-	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_db_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
+	if _, deleteError := admin.Exec(test.Context(), "DELETE FROM public.goose_consumer_version WHERE version_id = 18 AND NOT is_applied"); deleteError != nil {
 		test.Fatal(deleteError)
 	}
 	const advisoryKey int64 = 824731

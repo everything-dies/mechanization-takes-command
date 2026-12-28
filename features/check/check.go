@@ -12,6 +12,7 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
+	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,7 +22,7 @@ import (
 // Dependencies connects a fixture database to pricing officers in two cities.
 func Dependencies(pool *pgxpool.Pool) platform.Dependencies {
 	return platform.Dependencies{
-		Clock: fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool),
+		Clock: fake.NewClock(), Logger: &fake.Logger{}, Store: postgres.New(pool, postgres.WithMigrations(migrations.Files)),
 		Tokens: fake.Tokens{
 			"officer":    {UserID: "ana", Tenant: "lisbon", Roles: []string{"pricing-officer"}, Grants: map[string][]string{"lisbon": {"write"}}},
 			"colleague":  {UserID: "bruno", Tenant: "lisbon", Roles: []string{"pricing-officer"}, Grants: map[string][]string{"lisbon": {"write"}}},

@@ -249,6 +249,7 @@ func TestRuntimeInstruments(test *testing.T) {
 		test.Fatal(err)
 	}
 
+	runtime.FlagDefault = flags.Default
 	flagContext := runtime.metricContext(test.Context(), featureScope{name: flagFeature})
 	if runtime.flags(flagContext, "lisbon", []string{flags.EventSurcharge.Name()}).On(flags.EventSurcharge) {
 		test.Fatal("expected default surcharge flag")

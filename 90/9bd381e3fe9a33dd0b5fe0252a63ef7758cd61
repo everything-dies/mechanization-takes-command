@@ -1,0 +1,27 @@
+platform/storetest/storetest.go
+  s_80db9dc7870b14::t_a66436a5372295 63,94
+  s_80db9dc7870b14::t_ac396624a95941 337
+  s_80db9dc7870b14::t_70c7cd0b147e6c 313,346,374
+factory/bench_test.go
+  s_80db9dc7870b14::t_e58bec3d7fb12b 1-44,57-102,104-151,153-161,163-215,217-222,224-234,236-329,331-337,339-361,363-445,447-465,467-491,493-509
+  s_80db9dc7870b14::t_4baed09f02caa5 446
+  s_80db9dc7870b14::t_059907649f5acc 152,216,330
+  s_80db9dc7870b14::t_0919c5962ba998 103,162,223,235,338,362,466,492
+  s_80db9dc7870b14::t_66a7e7b4e9d881 45-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "909bd381e3fe9a33dd0b5fe0252a63ef7758cd61",
+  "prompts": {},
+  "sessions": {
+    "s_80db9dc7870b14": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "b62ad842-3738-42e5-9889-e24a67300c58",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

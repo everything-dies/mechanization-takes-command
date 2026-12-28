@@ -153,7 +153,7 @@ func (transaction *transaction) FinishDelivery(ctx context.Context, job platform
 	}
 	state := "sent"
 	if code != "" {
-		if err := jobs.FenceAttempt(ctx, transaction, job, attempt); err != nil {
+		if err = jobs.FenceAttempt(ctx, transaction, job, attempt); err != nil {
 			return err
 		}
 		state = "failed"

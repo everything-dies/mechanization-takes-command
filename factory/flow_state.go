@@ -136,7 +136,7 @@ func (endpoint FlowEndpoint[I, S, R]) commitFlow(ctx context.Context, runtime *R
 			return err
 		}
 		if endpoint.Mode == "callback" && (trigger == flowComplete || trigger == flowCompleteForReview) {
-			if err := endpoint.checkCallbackPartner(run, caller.Partner); err != nil {
+			if err = endpoint.checkCallbackPartner(run, caller.Partner); err != nil {
 				return err
 			}
 		}

@@ -68,11 +68,11 @@ func TestReplaceAdvancesVersion(test *testing.T) {
 			return err
 		}
 		rows[0].FacilityID = "2"
-		if err := coverage.Replace(ctx, tx, filter, rows); err != nil {
+		if err = coverage.Replace(ctx, tx, filter, rows); err != nil {
 			return err
 		}
-		if _, err := coverage.Put(ctx, tx, stale, stale.Version); !errors.Is(err, platform.ErrConflict) {
-			test.Errorf("stale Put returned %v, want ErrConflict", err)
+		if _, putErr := coverage.Put(ctx, tx, stale, stale.Version); !errors.Is(putErr, platform.ErrConflict) {
+			test.Errorf("stale Put returned %v, want ErrConflict", putErr)
 		}
 		got, err := coverage.Get(ctx, tx, stale.ID)
 		if stale.Version != 1 || got.Version != 2 || got.FacilityID != "2" {
@@ -282,7 +282,7 @@ func TestReplaceRejectionsAndRollbackPreserveCoverage(test *testing.T) {
 		repeated[1].ID = repeated[0].ID
 		for _, rows := range [][]tables.DailyCoverageRow{collision, duplicate, repeated} {
 			if err := coverage.Replace(ctx, transaction, filter, rows); !errors.Is(err, platform.ErrConflict) {
-				return fmt.Errorf("expected a key conflict for %s, got %v", rows[0].ID, err)
+				return fmt.Errorf("expected a key conflict for %s, got %w", rows[0].ID, err)
 			}
 		}
 		return nil

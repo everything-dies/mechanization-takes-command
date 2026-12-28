@@ -113,7 +113,7 @@ func (endpoint FlowEndpoint[I, S, R]) recordDispatchFailure(ctx context.Context,
 		if err != nil || retryable && attempt < state.MaxAttempts {
 			return err
 		}
-		if err := runtime.Deps.Jobs.FenceAttempt(ctx, tx, job, attempt); err != nil {
+		if err = runtime.Deps.Jobs.FenceAttempt(ctx, tx, job, attempt); err != nil {
 			return err
 		}
 		outcome, err = endpoint.fireFlow(ctx, runtime, tx, run, platform.Identity{Tenant: run.Tenant}, flowDispatchFailed,

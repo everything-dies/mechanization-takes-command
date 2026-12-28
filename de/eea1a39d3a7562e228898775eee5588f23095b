@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_76df4ae59ec36c::t_1b2e60c7a46c40 48-51
+tools/verify-consumer.sh
+  s_76df4ae59ec36c::t_9949045959831b 37-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "deeea1a39d3a7562e228898775eee5588f23095b",
+  "prompts": {},
+  "sessions": {
+    "s_76df4ae59ec36c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc62-5d08-7043-905f-c7a0cbc26977",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

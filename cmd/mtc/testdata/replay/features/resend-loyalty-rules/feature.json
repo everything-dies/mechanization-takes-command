@@ -1,0 +1,12 @@
+{
+  "route": "POST /cities/{city}/loyalty-rules/resends",
+  "tenant": {"from": "path", "param": "city"},
+  "permission": "write",
+  "regionSwitch": true,
+  "work": "process",
+  "capacity": {"waiting": 20, "workers": 1},
+  "tracked": {"route": "GET /cities/{city}/loyalty-rules/resends/{operation}", "attempts": 3, "timeout": "2m", "retain": "720h"},
+  "idempotent": true,
+  "replay": {"sink": "loyalty-rules", "maxItems": 100},
+  "audit": {"action": "loyalty-rules.resent"}
+}

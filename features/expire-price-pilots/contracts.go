@@ -5,9 +5,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/store"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
 type Item = tables.PricePilot

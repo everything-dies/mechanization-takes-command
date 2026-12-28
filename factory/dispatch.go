@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/failsafe-go/failsafe-go"
 	"github.com/failsafe-go/failsafe-go/retrypolicy"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 )
 
 var errScheduleEarly = errors.New("schedule occurrence is early")

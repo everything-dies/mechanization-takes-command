@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package occupancy.v1;
 
-option go_package = "github.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client;occupancy";
+option go_package = "github.com/everything-dies/mechanization-takes-command/services/occupancy/client;occupancy";
 
 service Occupancy {
   rpc GetOccupancy(GetOccupancyRequest) returns (GetOccupancyResponse);

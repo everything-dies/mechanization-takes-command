@@ -1,4 +1,4 @@
-module github.com/fernandocamargo/contracts-experiment/service-contracts/tools/proto
+module github.com/everything-dies/mechanization-takes-command/tools/proto
 
 go 1.27.5
 

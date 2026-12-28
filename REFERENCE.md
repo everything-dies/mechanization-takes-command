@@ -63,6 +63,8 @@ The build does these things for every feature. **Do not write them yourself:**
 
 5. If the build stops, read its message. It names the function, the decision, and the exact signature to declare. Correct the function and run the build again.
 
+The build runs `go tool mtc -schema store`, `go tool sqlc generate -f store/sqlc.yaml`, `go tool mtc -tables store` and `go tool mtc` from the consumer root. Declare `tool github.com/everything-dies/mechanization-takes-command/cmd/mtc` in the consumer’s `go.mod` alongside the core requirement.
+
 Run database tests with `go test -race -p 1 ./...` so that one package at a time uses the PostgreSQL fixture server.
 
 Look at the examples in `features/`. There is one for each kind of work:
@@ -84,7 +86,7 @@ Look at the examples in `features/`. There is one for each kind of work:
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
-**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. Under `github.com/fernandocamargo/contracts-experiment/service-contracts`, the allowed packages are `platform`, `factory`, `app`, `store`, `store/tables`, `flags`, `services/...`, and `lib/...` as they become available.
+**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. The core module `github.com/everything-dies/mechanization-takes-command` supplies `platform`, `factory` and `store`. The consumer module supplies `app`, `store/tables`, `flags`, `services/...` and `lib/...`.
 
 ### 1.3 Errors, and the answers that they give
 

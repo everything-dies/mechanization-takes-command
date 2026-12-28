@@ -10,9 +10,9 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/driver"
 	"gocloud.dev/gcerrors"

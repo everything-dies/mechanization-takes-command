@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	syncparkingfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/sync-parking-facilities"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	syncparkingfacilities "github.com/everything-dies/mechanization-takes-command/features/sync-parking-facilities"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 )
 
 func TestAssetRegisterFacilitySync(test *testing.T) {

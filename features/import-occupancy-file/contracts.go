@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
 // Event names an occupancy file in the city's import bucket.

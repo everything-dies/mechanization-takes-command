@@ -1,0 +1,17 @@
+{
+  "publish": {
+    "pilot.promotion-history": null
+  },
+  "kind": "saga",
+  "route": "POST /price-pilots/{id}/promotions",
+  "permission": "write",
+  "deadline": "10s",
+  "status": 201,
+  "steps": [
+    {
+      "name": "reserve",
+      "undo": true
+    }
+  ],
+  "audit": false
+}

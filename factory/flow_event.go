@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // DecodeFlowEvent decodes a completion message and binds it to Correlate and Complete.

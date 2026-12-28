@@ -13,8 +13,8 @@ import (
 
 	cehttp "github.com/cloudevents/sdk-go/v2/protocol/http"
 	"github.com/cloudevents/sdk-go/v2/types"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/jwtauth"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/jwtauth"
 )
 
 // Protocol decodes CloudEvents and answers HTTP Webhook Abuse Protection requests.

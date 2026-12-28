@@ -1,0 +1,26 @@
+{
+  "kind": "flow",
+  "routes": {
+    "submit": "POST /cities/{city}/zones/{zoneId}/rebalance-prices",
+    "status": "GET /cities/{city}/zone-rebalances/{runId}"
+  },
+  "completion": {
+    "mode": "event",
+    "topic": "zone-rebalance.completed"
+  },
+  "attempts": 3,
+  "tenant": {
+    "from": "path",
+    "param": "city"
+  },
+  "permission": "write",
+  "maxAge": "24h",
+  "retain": "720h",
+  "stateVersion": 1,
+  "publish": {
+    "zone-rebalance.requested": [
+      "zone-rebalance"
+    ]
+  },
+  "audit": false
+}

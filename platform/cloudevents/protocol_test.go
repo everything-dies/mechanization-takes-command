@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 )
 
 func TestCloudEventsBinaryAndStructuredDeliveries(test *testing.T) {

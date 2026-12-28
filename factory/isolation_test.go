@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 )
 
 type isolationStore struct {

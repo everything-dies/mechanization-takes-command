@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
+	"github.com/everything-dies/mechanization-takes-command/internal/relational"
 	"github.com/huandu/go-sqlbuilder"
 )
 

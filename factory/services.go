@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/everything-dies/mechanization-takes-command/internal/documents"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/store"
 	"go.opentelemetry.io/otel/attribute"
 )
 

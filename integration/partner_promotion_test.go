@@ -12,14 +12,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
 
-	joinparkingpromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/join-parking-promotion"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	joinparkingpromotion "github.com/everything-dies/mechanization-takes-command/features/join-parking-promotion"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 	"github.com/riverqueue/river"
 	"github.com/yaronf/httpsign"
 )

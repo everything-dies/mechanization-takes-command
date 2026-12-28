@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 type featureMount struct {

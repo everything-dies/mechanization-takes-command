@@ -6,23 +6,24 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
-	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
-	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
-	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	activatepromotion "github.com/everything-dies/mechanization-takes-command/features/activate-promotion"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	importfacilities "github.com/everything-dies/mechanization-takes-command/features/import-facilities"
+	pilothistory "github.com/everything-dies/mechanization-takes-command/features/pilot-history"
+	promotionevents "github.com/everything-dies/mechanization-takes-command/features/promotion-events"
+	showpilothistory "github.com/everything-dies/mechanization-takes-command/features/show-pilot-history"
+	"github.com/everything-dies/mechanization-takes-command/internal/documents"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 const (
 	activationPath = "/price-pilots/off-peak/promotions"

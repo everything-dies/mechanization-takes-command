@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	experimentation "github.com/everything-dies/mechanization-takes-command/services/experimentation/client"
 )
 
 func Ensure(ctx context.Context, services app.Services, _ factory.Tick) error {

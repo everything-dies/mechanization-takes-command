@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/dunglas/httpsfv"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/yaronf/httpsign"
 )
 

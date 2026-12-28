@@ -5,14 +5,15 @@ import (
 	"net/http"
 	"testing"
 
-	approvetariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/approve-tariff"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	approvetariff "github.com/everything-dies/mechanization-takes-command/features/approve-tariff"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 const path = "/tariff-approvals/central"
 const body = `{"hourly":5000}`

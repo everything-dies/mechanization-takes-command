@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 func (service *Service) route(route string, handler http.HandlerFunc) (err error) {

@@ -9,15 +9,16 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestATenantCannotReachTheRowsOfAnother(test *testing.T) {
 	pool := storetest.New(test)

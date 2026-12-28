@@ -4,12 +4,13 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	zoneofposition "github.com/fernandocamargo/contracts-experiment/service-contracts/features/zone-of-position"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	zoneofposition "github.com/everything-dies/mechanization-takes-command/features/zone-of-position"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestZoneOfPositionInTheRequestedCity(test *testing.T) {
 	dependencies := check.Dependencies(storetest.New(test, `INSERT INTO public.zones (tenant, id, name, boundary) VALUES

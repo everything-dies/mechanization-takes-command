@@ -10,8 +10,8 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

@@ -9,17 +9,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestAnotherCityTariffReturns404(test *testing.T) {
 	deps := parking(test, "porto")

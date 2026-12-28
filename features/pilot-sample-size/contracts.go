@@ -5,11 +5,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	experimentation "github.com/fernandocamargo/contracts-experiment/service-contracts/services/experimentation/client"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	experimentation "github.com/everything-dies/mechanization-takes-command/services/experimentation/client"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
 // Input identifies the pilot and the smallest occupancy effect it should measure.

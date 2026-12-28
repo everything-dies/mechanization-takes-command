@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/store"
 )
 
 type answerTestStore struct {

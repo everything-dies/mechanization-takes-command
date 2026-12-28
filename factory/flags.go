@@ -3,7 +3,7 @@ package factory
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/flag"
+	"github.com/everything-dies/mechanization-takes-command/internal/flag"
 	"github.com/open-feature/go-sdk/openfeature"
 	"go.opentelemetry.io/otel/attribute"
 )

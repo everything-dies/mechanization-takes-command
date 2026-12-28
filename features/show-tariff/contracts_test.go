@@ -4,12 +4,13 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	showtariff "github.com/everything-dies/mechanization-takes-command/features/show-tariff"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestShowTariffReadsOnlyTheRequestedCity(test *testing.T) {
 	deps := check.Dependencies(storetest.New(test))

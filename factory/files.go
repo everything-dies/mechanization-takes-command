@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // FilePolicy grants one feature a mode and maximum size for a bucket.

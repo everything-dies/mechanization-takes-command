@@ -3,7 +3,7 @@ package factory
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 type resourceTable[Row any] interface {

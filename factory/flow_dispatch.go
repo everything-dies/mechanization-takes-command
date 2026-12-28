@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *Runtime,

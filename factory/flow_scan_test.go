@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 func addFlowRuns(test *testing.T, runtime *Runtime, runs ...platform.FlowRun) {

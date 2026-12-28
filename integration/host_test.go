@@ -29,11 +29,11 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -271,7 +271,7 @@ func TestHostBinaryDependencies(test *testing.T) {
 			test.Fatalf("list %s: %v", check.target, err)
 		}
 		for _, path := range strings.Fields(string(output)) {
-			relative := strings.TrimPrefix(path, "github.com/fernandocamargo/contracts-experiment/service-contracts/")
+			relative := strings.TrimPrefix(path, "github.com/everything-dies/mechanization-takes-command/")
 			for _, name := range check.forbidden {
 				if relative == name || strings.HasPrefix(relative, name+"/") {
 					test.Errorf("%s imports %s", check.target, path)

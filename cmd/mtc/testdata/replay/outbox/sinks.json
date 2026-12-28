@@ -1,0 +1,1 @@
+{"loyalty-rules":{"type":"broker","handle":"events","attempts":3,"workers":1,"timeout":"1s","failures":3,"cooldown":"5s"}}

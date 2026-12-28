@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // DeadLetter is a message the broker removed along with the reason.

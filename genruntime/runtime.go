@@ -2,9 +2,9 @@
 package genruntime
 
 import (
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/flag"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/everything-dies/mechanization-takes-command/internal/flag"
+	"github.com/everything-dies/mechanization-takes-command/internal/relational"
+	"github.com/everything-dies/mechanization-takes-command/store"
 )
 
 // NewTable binds a generated row and column set to a table.

@@ -3,15 +3,16 @@ package promotionevents_test
 import (
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	promotionevents "github.com/everything-dies/mechanization-takes-command/features/promotion-events"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestThreePromotionDeliveriesHaveOneEffectAndPoisonIsDeadLettered(test *testing.T) {
 	deps := check.ConsumerDependencies(storetest.New(test))

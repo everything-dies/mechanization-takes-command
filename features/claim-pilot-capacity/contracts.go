@@ -5,8 +5,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // Input identifies the facility claiming a place in the pilot.

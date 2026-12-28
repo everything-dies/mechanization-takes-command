@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	claimpilotcapacity "github.com/fernandocamargo/contracts-experiment/service-contracts/features/claim-pilot-capacity"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	claimpilotcapacity "github.com/everything-dies/mechanization-takes-command/features/claim-pilot-capacity"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestTwoHundredFacilitiesClaimFiftyPilotPlaces(test *testing.T) {
 	deps := check.Dependencies(storetest.New(test))

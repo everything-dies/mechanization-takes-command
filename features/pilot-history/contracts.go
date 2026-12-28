@@ -4,8 +4,8 @@ package pilothistory
 import (
 	"slices"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
 )
 
 // Event is one sequenced promotion update for a pilot.

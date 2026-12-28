@@ -1,0 +1,9 @@
+{
+  "kind": "schedule",
+  "trigger": "startup",
+  "scope": "tenant",
+  "task": "run",
+  "regionSwitch": true,
+  "deadline": "2m",
+  "audit": false
+}

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/jackc/pgx/v5"
 )
 

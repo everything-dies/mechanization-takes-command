@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // AskEndpoint forwards a request to an outside service without a store transaction.

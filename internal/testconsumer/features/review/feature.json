@@ -1,0 +1,37 @@
+{
+  "kind": "flow",
+  "routes": {
+    "submit": "POST /cities/{city}/price-pilots/{pilotId}/sample-size",
+    "status": "GET /cities/{city}/pilot-sample-size-runs/{runId}",
+    "apply": "POST /cities/{city}/pilot-sample-size-runs/{runId}/apply",
+    "discard": "POST /cities/{city}/pilot-sample-size-runs/{runId}/discard"
+  },
+  "completion": {
+    "mode": "poll"
+  },
+  "tenant": {
+    "from": "path",
+    "param": "city"
+  },
+  "permission": "write",
+  "guard": {
+    "row": "price-pilots",
+    "param": "pilotId",
+    "columns": [
+      "starts_at",
+      "ends_at"
+    ]
+  },
+  "review": {
+    "maxAge": "72h"
+  },
+  "maxAge": "24h",
+  "dispatch": {
+    "attempts": 3,
+    "timeout": "30s",
+    "workers": 2
+  },
+  "retain": "720h",
+  "stateVersion": 1,
+  "audit": false
+}

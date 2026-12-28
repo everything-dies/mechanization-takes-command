@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/failsafe-go/failsafe-go"
 	"github.com/failsafe-go/failsafe-go/circuitbreaker"
 	"github.com/failsafe-go/failsafe-go/retrypolicy"
 	"github.com/failsafe-go/failsafe-go/timeout"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
 	"golang.org/x/oauth2"
 )
 

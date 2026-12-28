@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"sync"
@@ -14,9 +15,8 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/fernandocamargo/contracts-experiment/service-contracts/internal/migrations"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/migrations"
+	core "github.com/everything-dies/mechanization-takes-command/internal/migrations"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -50,6 +50,7 @@ var (
 )
 
 var sharedServer *server
+var consumerMigrations fs.FS
 
 var startServer = sync.OnceValues(func() (*server, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -103,8 +104,9 @@ func Admin(test *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
 }
 
 // Run runs a test binary and cleans up its template, login and optional container.
-// Call it from TestMain in a package that uses New.
-func Run(tests *testing.M) {
+// Call it from TestMain with the consumer migrations, or nil for core tables only.
+func Run(tests *testing.M, files fs.FS) {
+	consumerMigrations = files
 	code := tests.Run()
 	if sharedServer != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -167,7 +169,7 @@ func (server *server) start(ctx context.Context) error {
 		return err
 	}
 	defer templatePool.Close()
-	if err = postgres.Migrate(ctx, templatePool, migrations.Files); err != nil {
+	if err = postgres.Migrate(ctx, templatePool, consumerMigrations); err != nil {
 		return err
 	}
 	server.login = loginPrefix + server.run
@@ -377,14 +379,16 @@ func CoreMigrations(test *testing.T, admin *pgxpool.Pool) *goose.Provider {
 			test.Error(err)
 		}
 	})
-	app, err := goose.NewProvider(goose.DialectPostgres, database, migrations.Files,
-		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
-	if err != nil {
-		test.Fatal(err)
-	}
-	// The consumer trigger depends on the core guard function in migration 39.
-	if _, err = app.DownTo(test.Context(), 39); err != nil {
-		test.Fatal(err)
+	if consumerMigrations != nil {
+		app, err := goose.NewProvider(goose.DialectPostgres, database, consumerMigrations,
+			goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_consumer_version"))
+		if err != nil {
+			test.Fatal(err)
+		}
+		// The consumer trigger depends on the core guard function in migration 39.
+		if _, err = app.DownTo(test.Context(), 39); err != nil {
+			test.Fatal(err)
+		}
 	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, database, core.Files,
 		goose.WithDisableGlobalRegistry(true), goose.WithTableName("public.goose_db_version"))

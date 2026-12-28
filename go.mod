@@ -1,4 +1,4 @@
-module github.com/fernandocamargo/contracts-experiment/service-contracts
+module github.com/everything-dies/mechanization-takes-command
 
 go 1.27.5
 
@@ -40,6 +40,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0
 	gocloud.dev v0.50.0
 	gocloud.dev/pubsub/kafkapubsub v0.50.0
+	golang.org/x/mod v0.43.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
@@ -182,7 +183,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
-	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
@@ -196,6 +196,7 @@ require (
 )
 
 tool (
+	github.com/everything-dies/mechanization-takes-command/cmd/mtc
 	github.com/ogen-go/ogen/cmd/ogen
 	github.com/sqlc-dev/sqlc/cmd/sqlc
 	google.golang.org/grpc/cmd/protoc-gen-go-grpc

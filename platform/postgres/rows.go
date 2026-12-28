@@ -3,7 +3,7 @@ package postgres
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/relational"
+	"github.com/everything-dies/mechanization-takes-command/internal/relational"
 	"github.com/jackc/pgx/v5"
 	pgxgeom "github.com/twpayne/pgx-geom"
 )

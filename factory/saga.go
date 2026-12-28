@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/documents"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/internal/documents"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // ---- Sagas (rules 24 to 28) -----------------------------------------------------------------------------------

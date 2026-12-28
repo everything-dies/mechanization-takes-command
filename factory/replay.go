@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // ReplaySettings binds a tracked process to one sink and its replay limits.

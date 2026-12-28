@@ -5,18 +5,19 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
-	showpilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-pilot-history"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	pilothistory "github.com/everything-dies/mechanization-takes-command/features/pilot-history"
+	showpilothistory "github.com/everything-dies/mechanization-takes-command/features/show-pilot-history"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestPilotHistoryAppliesEventsOnceAndInSequence(test *testing.T) {
 	deps := check.ConsumerDependencies(storetest.New(test))

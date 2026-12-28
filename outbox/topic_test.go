@@ -13,7 +13,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
 	"github.com/IBM/sarama/mocks"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"

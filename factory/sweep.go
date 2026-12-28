@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/store"
 )
 
 // RegisterSweep connects a table's typed predicate and locked item contract to a schedule.

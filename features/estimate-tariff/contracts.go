@@ -4,9 +4,9 @@ package estimatetariff
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	optimizer "github.com/everything-dies/mechanization-takes-command/services/optimizer/client"
 )
 
 // Input contains the request values sent to the optimizer.

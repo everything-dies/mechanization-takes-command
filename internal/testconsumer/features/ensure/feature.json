@@ -1,0 +1,14 @@
+{
+  "kind": "schedule",
+  "trigger": "startup",
+  "scope": "region",
+  "task": "ensure",
+  "regionSwitch": true,
+  "deadline": "2m",
+  "calls": {
+    "optimizer": {
+      "attempts": 1
+    }
+  },
+  "audit": false
+}

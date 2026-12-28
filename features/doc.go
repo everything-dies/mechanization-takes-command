@@ -2,4 +2,4 @@
 // decisions). The build writes each folder's zz_generated.go and the service.
 package features
 
-//go:generate go run -C .. ./cmd/generate
+//go:generate go tool -C .. mtc

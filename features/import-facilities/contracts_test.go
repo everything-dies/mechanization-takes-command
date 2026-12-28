@@ -8,16 +8,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	importfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/import-facilities"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	importfacilities "github.com/everything-dies/mechanization-takes-command/features/import-facilities"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestFacilityImportRateLimitIsPerKeyAndRefills(test *testing.T) {
 	deps, clock := imports(test)

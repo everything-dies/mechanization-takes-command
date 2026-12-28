@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/qmuntal/stateless"
 	"go.opentelemetry.io/otel/attribute"
 )

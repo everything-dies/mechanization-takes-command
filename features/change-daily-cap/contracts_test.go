@@ -4,14 +4,15 @@ import (
 	"net/http"
 	"testing"
 
-	changedailycap "github.com/fernandocamargo/contracts-experiment/service-contracts/features/change-daily-cap"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	changedailycap "github.com/everything-dies/mechanization-takes-command/features/change-daily-cap"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 func TestAStaleDailyCapIsRefusedAndNoUpdateIsLost(test *testing.T) {
 	deps := check.Dependencies(storetest.New(test))

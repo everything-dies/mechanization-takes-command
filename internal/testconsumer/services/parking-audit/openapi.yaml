@@ -1,0 +1,26 @@
+openapi: 3.0.3
+info:
+  title: Test delivery
+  version: 1.0.0
+paths:
+  /events:
+    post:
+      operationId: PublishEvent
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '204':
+          description: Event acknowledged
+        '403':
+          description: Event refused

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // TenantSource selects the city scope of an HTTP route. The zero value uses the token.

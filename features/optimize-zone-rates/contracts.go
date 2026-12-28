@@ -5,10 +5,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	optimizer "github.com/everything-dies/mechanization-takes-command/services/optimizer/client"
 )
 
 // Input identifies the parking zone.

@@ -10,27 +10,27 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	activatepromotion "github.com/fernandocamargo/contracts-experiment/service-contracts/features/activate-promotion"
-	checkdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/check-driver-groups"
-	ensurepilotlayers "github.com/fernandocamargo/contracts-experiment/service-contracts/features/ensure-pilot-layers"
-	expirepricepilots "github.com/fernandocamargo/contracts-experiment/service-contracts/features/expire-price-pilots"
-	optimizezonerates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/optimize-zone-rates"
-	pilothistory "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-history"
-	pilotsamplesize "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
-	promotionevents "github.com/fernandocamargo/contracts-experiment/service-contracts/features/promotion-events"
-	rebalancezoneprices "github.com/fernandocamargo/contracts-experiment/service-contracts/features/rebalance-zone-prices"
-	refreshdrivergroups "github.com/fernandocamargo/contracts-experiment/service-contracts/features/refresh-driver-groups"
-	seedtarifftemplates "github.com/fernandocamargo/contracts-experiment/service-contracts/features/seed-tariff-templates"
-	showtariff "github.com/fernandocamargo/contracts-experiment/service-contracts/features/show-tariff"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/service"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/app"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/callback"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/consume"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/ensure"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/event"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/poll"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/project"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/read"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/refresh"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/reserve"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/review"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/seed"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/sweep"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/service"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store"
 	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"
@@ -42,56 +42,56 @@ func TestEveryKindCompilesAgainstOneDependencySet(test *testing.T) {
 
 	// Check the signature of one concrete implementation of each available kind.
 	var (
-		_ = factory.Endpoint[showtariff.Input, showtariff.Resource, showtariff.Output]{Steps: showtariff.Steps}
-		_ = factory.SagaEndpoint[activatepromotion.Input, activatepromotion.State, activatepromotion.Output]{Finish: activatepromotion.Finish}
-		_ = factory.Subscriber[promotionevents.Event]{Handle: promotionevents.Handle}
-		_ = factory.Projection[pilothistory.Event, pilothistory.View]{Project: pilothistory.Project}
+		_ = factory.Endpoint[read.Input, read.Resource, read.Output]{Steps: read.Steps}
+		_ = factory.SagaEndpoint[reserve.Input, reserve.State, reserve.Output]{Finish: reserve.Finish}
+		_ = factory.Subscriber[consume.Event]{Handle: consume.Handle}
+		_ = factory.Projection[project.Event, project.View]{Project: project.Project}
 	)
 
 	// Schedule: run, ensure, sweep, poll, refresh and export.
 	var (
-		_ = factory.ScheduleTask{Run: seedtarifftemplates.Run}
+		_ = factory.ScheduleTask{Run: seed.Run}
 		_ = struct {
 			Ensure func(context.Context, app.Services, factory.Tick) error
-		}{Ensure: ensurepilotlayers.Ensure}
+		}{Ensure: ensure.Ensure}
 
 		_ = struct {
-			Select    func(factory.Tick) store.Filter[expirepricepilots.Item]
-			Reconcile func(context.Context, factory.Env, expirepricepilots.Item, factory.Tick) error
-		}{Select: expirepricepilots.Select, Reconcile: expirepricepilots.Reconcile}
+			Select    func(factory.Tick) store.Filter[sweep.Item]
+			Reconcile func(context.Context, factory.Env, sweep.Item, factory.Tick) error
+		}{Select: sweep.Select, Reconcile: sweep.Reconcile}
 		_ = struct {
-			Select    func(factory.Tick) store.Filter[checkdrivergroups.Item]
-			Observe   func(context.Context, app.Services, checkdrivergroups.Item, factory.Tick) (checkdrivergroups.Observation, error)
-			Reconcile func(context.Context, factory.Env, checkdrivergroups.Item, checkdrivergroups.Observation, factory.Tick) error
-		}{Select: checkdrivergroups.Select, Observe: checkdrivergroups.Observe, Reconcile: checkdrivergroups.Reconcile}
+			Select    func(factory.Tick) store.Filter[poll.Item]
+			Observe   func(context.Context, app.Services, poll.Item, factory.Tick) (poll.Observation, error)
+			Reconcile func(context.Context, factory.Env, poll.Item, poll.Observation, factory.Tick) error
+		}{Select: poll.Select, Observe: poll.Observe, Reconcile: poll.Reconcile}
 		_ = struct {
-			Fetch     func(context.Context, app.Services, factory.Tick, factory.PageRequest) (factory.Page[refreshdrivergroups.Observation], error)
-			Reconcile func(context.Context, factory.Env, refreshdrivergroups.Observation, factory.Tick) error
-		}{Fetch: refreshdrivergroups.Fetch, Reconcile: refreshdrivergroups.Reconcile}
+			Fetch     func(context.Context, app.Services, factory.Tick, factory.PageRequest) (factory.Page[refresh.Observation], error)
+			Reconcile func(context.Context, factory.Env, refresh.Observation, factory.Tick) error
+		}{Fetch: refresh.Fetch, Reconcile: refresh.Reconcile}
 		_ func(context.Context, factory.ReadEnv, factory.Tick) (Dataset, error)
 	)
 
 	// Flow: poll, callback, event and review.
 	var (
 		_ = struct {
-			Dispatch func(context.Context, app.Services, string, *pilotsamplesize.State) error
-			Poll     func(context.Context, app.Services, pilotsamplesize.State) (factory.PollOutcome[pilotsamplesize.Result], error)
-		}{Dispatch: pilotsamplesize.Dispatch, Poll: pilotsamplesize.Poll}
+			Dispatch func(context.Context, app.Services, string, *review.State) error
+			Poll     func(context.Context, app.Services, review.State) (factory.PollOutcome[review.Result], error)
+		}{Dispatch: review.Dispatch, Poll: review.Poll}
 		_ = struct {
-			Dispatch func(context.Context, app.Services, string, *optimizezonerates.State) error
-		}{Dispatch: optimizezonerates.Dispatch}
+			Dispatch func(context.Context, app.Services, string, *callback.State) error
+		}{Dispatch: callback.Dispatch}
 
-		_ = factory.FlowEndpoint[pilotsamplesize.Input, pilotsamplesize.State, pilotsamplesize.Result]{
-			Begin: pilotsamplesize.Begin,
-			Apply: pilotsamplesize.Apply, Discard: pilotsamplesize.Discard,
+		_ = factory.FlowEndpoint[review.Input, review.State, review.Result]{
+			Begin: review.Begin,
+			Apply: review.Apply, Discard: review.Discard,
 		}
-		_ = factory.FlowEndpoint[optimizezonerates.Input, optimizezonerates.State, optimizezonerates.Result]{
-			Begin: optimizezonerates.Begin, CompleteFile: optimizezonerates.Complete,
+		_ = factory.FlowEndpoint[callback.Input, callback.State, callback.Result]{
+			Begin: callback.Begin, CompleteFile: callback.Complete,
 		}
-		_ = factory.FlowEndpoint[rebalancezoneprices.Input, rebalancezoneprices.State, rebalancezoneprices.Result]{
-			Begin: rebalancezoneprices.Begin,
-			Event: factory.DecodeFlowEvent[rebalancezoneprices.State, rebalancezoneprices.Event, rebalancezoneprices.Result](
-				rebalancezoneprices.Correlate, rebalancezoneprices.Complete),
+		_ = factory.FlowEndpoint[event.Input, event.State, event.Result]{
+			Begin: event.Begin,
+			Event: factory.DecodeFlowEvent[event.State, event.Event, event.Result](
+				event.Correlate, event.Complete),
 		}
 	)
 
@@ -411,9 +411,9 @@ func TestServiceLifecycle(test *testing.T) {
 		})
 		instance, err := service.NewService(platform.Dependencies{
 			Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
-				"pilot-sample-size.sweep": time.Hour, "pilot-sample-size.poll": time.Hour,
-				"optimize-zone-rates.sweep":   time.Hour,
-				"rebalance-zone-prices.sweep": time.Hour,
+				"review.sweep": time.Hour, "review.poll": time.Hour,
+				"callback.sweep": time.Hour,
+				"event.sweep":    time.Hour,
 			}},
 			Clock: fake.NewControlledClock(), Logger: &fake.Logger{}, Store: postgres.New(pool), Flags: lifecycleFlagClient{api.NewClient()},
 			Tenants:    postgres.NewTenants(pool, platform.Deployment{Region: "eu-central"}),

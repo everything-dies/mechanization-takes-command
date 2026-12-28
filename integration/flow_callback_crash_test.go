@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	zone "github.com/fernandocamargo/contracts-experiment/service-contracts/features/optimize-zone-rates"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
-	optimizer "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	zone "github.com/everything-dies/mechanization-takes-command/features/optimize-zone-rates"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
+	optimizer "github.com/everything-dies/mechanization-takes-command/services/optimizer/client"
 	"gocloud.dev/blob"
 )
 

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/flags"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/flags"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/open-feature/go-sdk/openfeature/isolated"
 	"github.com/open-feature/go-sdk/openfeature/memprovider"

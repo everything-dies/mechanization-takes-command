@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 func TestAnswerCacheStepsNeverSeeACaller(test *testing.T) {

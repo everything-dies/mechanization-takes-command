@@ -20,14 +20,14 @@ import (
 	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/fake"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/postgres"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/app"
+	client "github.com/everything-dies/mechanization-takes-command/internal/testconsumer/services/optimizer/client"
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 )
 
 func TestEnvExcludesOutsideServices(test *testing.T) {

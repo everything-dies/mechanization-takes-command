@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // PushIngress declares a POST route and its configured protocol.

@@ -4,9 +4,9 @@ package promotionevents
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // Event records a garage's participation in a promotion.

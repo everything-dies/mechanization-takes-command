@@ -7,18 +7,19 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	orderassignmentrules "github.com/fernandocamargo/contracts-experiment/service-contracts/features/order-assignment-rules"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	orderassignmentrules "github.com/everything-dies/mechanization-takes-command/features/order-assignment-rules"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 )
 
 // TestMain runs the tests with PostgreSQL fixture cleanup.
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 // TestConcurrentReordersPreservePositionsAndRetry checks the final order and recorded retries under contention.
 func TestConcurrentReordersPreservePositionsAndRetry(test *testing.T) {

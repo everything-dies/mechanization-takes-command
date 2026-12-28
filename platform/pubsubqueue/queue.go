@@ -12,7 +12,7 @@ import (
 	gcp "cloud.google.com/go/pubsub/v2"
 	pubsubapi "cloud.google.com/go/pubsub/v2/apiv1"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/googleapis/gax-go/v2"
 	"gocloud.dev/pubsub"
 	"gocloud.dev/pubsub/batcher"

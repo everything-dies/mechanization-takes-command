@@ -8,19 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	listfacilities "github.com/fernandocamargo/contracts-experiment/service-contracts/features/list-facilities"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	listfacilities "github.com/everything-dies/mechanization-takes-command/features/list-facilities"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/store"
+	"github.com/everything-dies/mechanization-takes-command/store/migrations"
+	"github.com/everything-dies/mechanization-takes-command/store/tables"
 )
 
 const facilitiesRoute = "/cities/lisbon/facilities"
 
 // TestMain runs the tests with PostgreSQL fixture cleanup.
-func TestMain(tests *testing.M) { storetest.Run(tests) }
+func TestMain(tests *testing.M) { storetest.Run(tests, migrations.Files) }
 
 // TestFacilityPagesStayStableAcrossInsertsAndDeletes checks seek order and filtered totals under changes.
 func TestFacilityPagesStayStableAcrossInsertsAndDeletes(test *testing.T) {

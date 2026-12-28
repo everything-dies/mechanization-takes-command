@@ -3,7 +3,7 @@ package importzones
 import (
 	"testing"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
+	"github.com/everything-dies/mechanization-takes-command/factory"
 )
 
 func TestParseGeoJSONUsesThePlatformArea(test *testing.T) {

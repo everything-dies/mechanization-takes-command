@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/maypok86/otter/v2"
 	"golang.org/x/time/rate"
 )

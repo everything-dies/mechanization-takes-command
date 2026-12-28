@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // FlowEndpoint configures a durable flow and its routes.

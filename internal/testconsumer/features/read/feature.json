@@ -1,0 +1,16 @@
+{
+  "route": "GET /cities/{city}/tariffs/{id}",
+  "tenant": {
+    "from": "path",
+    "param": "city"
+  },
+  "permission": "read",
+  "resource": {
+    "row": "tariffs",
+    "param": "id"
+  },
+  "readonly": true,
+  "flags": [
+    "event-surcharge"
+  ]
+}

@@ -9,7 +9,19 @@ module_dir=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-go run ./cmd/generate -check-imports
+# Follow test dependencies too, including external test packages and shared fixtures.
+module=$(go list -m)
+go list -deps -test . ./cmd/mtc/... ./factory/... ./genruntime/... ./internal/... ./outbox/... ./platform/... ./store |
+    awk -v prefix="$module/" '
+        index($1, prefix) == 1 && substr($1, length(prefix)+1) ~ /^(examples|features|services|flags|store\/(tables|migrations|internal)|app|service|lib|integration|cmd\/host)(\/|$)/ {
+            print "Core depends on " $1 > "/dev/stderr"
+            invalid = 1
+        }
+        END { exit invalid }
+    '
+echo "Core packages and tests are independent of examples."
+
+go tool mtc -check-imports
 git diff --binary > "$scratch/before-generation"
 go generate ./...
 git diff --binary > "$scratch/after-generation"
@@ -66,9 +78,11 @@ echo "Module files are tidy."
 # Separate copies start without generated schema or feature files.
 for copy in first second; do
     find "$scratch/$copy" -type f -name zz_generated.go -delete
-    find "$scratch/$copy/store/core-schema" -type f -name '*.sql' -delete
-    find "$scratch/$copy/store/tables" "$scratch/$copy/store/internal/sqlc" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
-    (cd "$scratch/$copy" && go generate .)
+    for consumer in "$scratch/$copy" "$scratch/$copy/internal/testconsumer"; do
+        find "$consumer/store/core-schema" -type f -name '*.sql' -delete
+        find "$consumer/store/tables" "$consumer/store/internal/sqlc" -type f \( -name 'zz_*' -o -name '*.sql.go' \) -delete
+        (cd "$consumer" && go generate .)
+    done
 done
 diff -r "$scratch/first" "$scratch/second"
 

@@ -1,0 +1,6 @@
+{
+  "protocol": "http",
+  "contract": "openapi.yaml",
+  "calls": {"attempts": 3, "base": "100ms", "max": "1s", "timeout": "5s", "failures": 5, "cooldown": "30s"},
+  "repeatable": ["GetGroup"]
+}

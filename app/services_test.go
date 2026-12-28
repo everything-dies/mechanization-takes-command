@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	driverschema "github.com/fernandocamargo/contracts-experiment/service-contracts/services/driver-schema/client"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	driverschema "github.com/everything-dies/mechanization-takes-command/services/driver-schema/client"
 )
 
 func TestConfiguredAndInjectedMountsShareBreakers(test *testing.T) {

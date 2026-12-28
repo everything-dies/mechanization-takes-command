@@ -4,10 +4,10 @@ package showpilothistory
 import (
 	"context"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/app"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/lib/parking"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/app"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/lib/parking"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // Input has no arguments beyond the pilot path.

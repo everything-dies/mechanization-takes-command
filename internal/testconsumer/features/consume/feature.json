@@ -1,0 +1,6 @@
+{
+  "kind": "consumer",
+  "topic": "promotion.events",
+  "attempts": 3,
+  "audit": false
+}

@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/huandu/go-sqlbuilder"
 )
 

@@ -1,0 +1,34 @@
+openapi: 3.0.3
+info:
+  title: Test groups
+  version: 1.0.0
+servers:
+  - url: http://localhost
+paths:
+  /groups/{id}:
+    get:
+      operationId: GetGroup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Current driver group
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DriverGroup'}
+        '404': {description: Driver group not found}
+        '429': {description: Rate limited}
+        '500': {description: Service failure}
+        '503': {description: Temporarily unavailable}
+components:
+  schemas:
+    DriverGroup:
+      type: object
+      required: [id, revision, name]
+      properties:
+        id: {type: string}
+        revision: {type: string}
+        name: {type: string}

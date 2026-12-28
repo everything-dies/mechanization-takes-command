@@ -4,7 +4,6 @@
 // 	protoc        (unknown)
 // source: occupancy.proto
 
-
 // Package occupancy contains the generated gRPC client.
 package occupancy
 
@@ -131,7 +130,7 @@ const file_occupancy_proto_rawDesc = "" +
 	"\x0foccupied_spaces\x18\x01 \x01(\x05R\x0eoccupiedSpaces\x12\x1a\n" +
 	"\bcapacity\x18\x02 \x01(\x05R\bcapacity2b\n" +
 	"\tOccupancy\x12U\n" +
-	"\fGetOccupancy\x12!.occupancy.v1.GetOccupancyRequest\x1a\".occupancy.v1.GetOccupancyResponseBgZegithub.com/fernandocamargo/contracts-experiment/service-contracts/services/occupancy/client;occupancyb\x06proto3"
+	"\fGetOccupancy\x12!.occupancy.v1.GetOccupancyRequest\x1a\".occupancy.v1.GetOccupancyResponseB\\ZZgithub.com/everything-dies/mechanization-takes-command/services/occupancy/client;occupancyb\x06proto3"
 
 var (
 	file_occupancy_proto_rawDescOnce sync.Once

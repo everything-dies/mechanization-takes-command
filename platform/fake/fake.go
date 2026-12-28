@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 // Clock is a clock that tests can advance without waiting for wall time.

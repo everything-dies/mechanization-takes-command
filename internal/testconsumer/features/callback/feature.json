@@ -1,0 +1,42 @@
+{
+  "kind": "flow",
+  "routes": {
+    "submit": "POST /cities/{city}/zones/{zoneId}/optimize-rates",
+    "status": "GET /cities/{city}/zone-rate-runs/{runId}",
+    "callback": "POST /cities/{city}/zone-rate-runs/{runId}/complete"
+  },
+  "completion": {
+    "mode": "callback"
+  },
+  "callbackAuth": {
+    "kind": "hmac",
+    "partner": "optimizer",
+    "maxSkew": "5m"
+  },
+  "callbackFile": {
+    "bucket": "results",
+    "maxBytes": 262144,
+    "types": [
+      "application/json"
+    ]
+  },
+  "tenant": {
+    "from": "path",
+    "param": "city"
+  },
+  "permission": "write",
+  "calls": {
+    "optimizer": {
+      "attempts": 1
+    }
+  },
+  "maxAge": "24h",
+  "dispatch": {
+    "attempts": 3,
+    "timeout": "30s",
+    "workers": 2
+  },
+  "retain": "720h",
+  "stateVersion": 1,
+  "audit": false
+}

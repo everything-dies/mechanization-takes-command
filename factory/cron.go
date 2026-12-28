@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/adhocore/gronx"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 )
 
 var errInvalidCron = errors.New("cron must be a valid five-field UTC expression")

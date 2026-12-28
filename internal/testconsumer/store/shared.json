@@ -1,0 +1,3 @@
+{
+  "shared": ["tenants", "service_settings", "zone_counts", "tracked_capacity_slots", "flow_run_tenants"]
+}

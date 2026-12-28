@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"path"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/internal/migrations"
+	"github.com/everything-dies/mechanization-takes-command/internal/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"

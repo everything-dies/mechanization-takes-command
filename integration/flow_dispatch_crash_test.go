@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/factory"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/features/check"
-	pilot "github.com/fernandocamargo/contracts-experiment/service-contracts/features/pilot-sample-size"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
+	"github.com/everything-dies/mechanization-takes-command/factory"
+	"github.com/everything-dies/mechanization-takes-command/features/check"
+	pilot "github.com/everything-dies/mechanization-takes-command/features/pilot-sample-size"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 )
 
 func TestFlowKillBeforeDispatch(test *testing.T) {

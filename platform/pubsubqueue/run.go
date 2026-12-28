@@ -8,7 +8,7 @@ import (
 	"time"
 
 	gcp "cloud.google.com/go/pubsub/v2"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"golang.org/x/sync/errgroup"
 )
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/blobfiles"
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 )
 
 // JWTSettings identifies a remote signing key set and the tokens it issues.

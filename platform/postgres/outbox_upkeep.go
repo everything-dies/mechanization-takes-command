@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 )

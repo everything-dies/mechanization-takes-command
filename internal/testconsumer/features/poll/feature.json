@@ -1,0 +1,23 @@
+{
+  "kind": "schedule",
+  "trigger": "cron",
+  "cron": "poll",
+  "scope": "tenant",
+  "task": "poll",
+  "regionSwitch": true,
+  "source": {
+    "row": "driver-groups"
+  },
+  "pageSize": 100,
+  "lock": {
+    "min": "5s",
+    "max": "4m"
+  },
+  "deadline": "3m",
+  "calls": {
+    "optimizer": {
+      "attempts": 1
+    }
+  },
+  "audit": false
+}

@@ -164,8 +164,8 @@ func TestFlowReviewApplyRollback(test *testing.T) {
 	endpoint := sampleSizeReviewFlow()
 	reachedFailure := false
 	endpoint.Apply = func(ctx context.Context, env factory.Env, state pilot.State, result pilot.Result) error {
-		if env.Has("experimentation") || env.Clock != deps.Clock {
-			test.Errorf("Apply got experimentation = %t and clock = %v, want only the configured clock", env.Has("experimentation"), env.Clock)
+		if env.Clock != deps.Clock {
+			test.Errorf("Apply got clock = %v, want the configured clock", env.Clock)
 		}
 		if err := pilot.Apply(ctx, env, state, result); err != nil {
 			return err

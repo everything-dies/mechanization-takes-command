@@ -107,7 +107,7 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	flags := runtime.flags(ctx, city, endpoint.Flags)
 	run, err := endpoint.transitionFlow(ctx, runtime, *caller, id, trigger, needed,
 		func(tx *traced, run *platform.FlowRun, state S) error {
-			env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+			env := Env{Tx: tx, Caller: *caller, Clock: runtime.Deps.Clock, Flags: flags}
 			result, completeError := complete(ctx, env, state)
 			if completeError != nil {
 				return completeError

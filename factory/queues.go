@@ -17,6 +17,8 @@ import (
 
 // ---- Consumers (rules 10, 18, 21, 22) -------------------------------------------------------------------------
 
+type deliveryWork = func(context.Context, platform.Tx, platform.Message) error
+
 // Consumer says how the build consumes one topic with Identify or Stamp, Handle and Poison.
 type Consumer struct {
 	name         string
@@ -30,7 +32,8 @@ type Consumer struct {
 	Tenant       func(context.Context, platform.Message) (string, error)
 	Shared       []string
 	Handle       func(ctx context.Context, tx platform.Tx, message platform.Message) error
-	prepareFile  func(context.Context, platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error)
+	prepare      func(context.Context, platform.Message) (deliveryWork, error)
+	file         bool
 	prepareFlow  func(*Consumer)
 	completeFlow func(context.Context, string) error
 	Poison       func(err error) bool
@@ -105,26 +108,32 @@ func (runtime *Runtime) consume(ctx context.Context, consumer Consumer, message 
 	if !validTenant(message.Tenant) {
 		return runtime.deadLetter(ctx, *message, ErrNoTenant)
 	}
+	key := message.ID
+	var at time.Time
+	if consumer.Stamp != nil {
+		key, at = consumer.Stamp(*message)
+		if key == "" || at.IsZero() {
+			return runtime.deadLetter(ctx, *message, ErrMalformed)
+		}
+	} else if consumer.Identify != nil {
+		key = consumer.Identify(*message)
+	}
 	var err error
+	if consumer.prepare != nil && !consumer.file {
+		consumer.Handle, err = consumer.prepare(ctx, *message)
+		if err != nil {
+			return runtime.consumerFailure(ctx, consumer, message, err)
+		}
+	}
 	switch {
 	case consumer.completeFlow != nil:
 		err = consumer.completeFlow(ctx, message.Tenant)
 	case consumer.Stamp != nil:
-		key, at := consumer.Stamp(*message)
-		if key == "" || at.IsZero() {
-			return runtime.deadLetter(ctx, *message, ErrMalformed)
-		}
 		err = runtime.consumeLatest(ctx, consumer, *message, key, at)
+	case consumer.file:
+		err = runtime.consumeFile(ctx, consumer, *message, key)
 	default:
-		id := message.ID
-		if consumer.Identify != nil {
-			id = consumer.Identify(*message)
-		}
-		if consumer.prepareFile != nil {
-			err = runtime.consumeFile(ctx, consumer, *message, id)
-		} else {
-			err = runtime.consumeOnce(ctx, consumer, *message, id)
-		}
+		err = runtime.consumeOnce(ctx, consumer, *message, key)
 	}
 	switch {
 	case err == nil:
@@ -169,7 +178,7 @@ func (runtime *Runtime) consumeFile(ctx context.Context, consumer Consumer, mess
 	}
 	acquired, err := locker.WithRegionalLock(ctx, runtime.Deps.Region, consumer.name, func(preparation context.Context) error {
 		var err error
-		consumer.Handle, err = consumer.prepareFile(preparation, message)
+		consumer.Handle, err = consumer.prepare(preparation, message)
 		return err
 	}, func(commit context.Context) error {
 		return runtime.consumeOnce(commit, consumer, message, id)
@@ -229,7 +238,7 @@ func (runtime *Runtime) registerConsumer(service *Service, consumer Consumer, pu
 		return fmt.Errorf("two features consume %s", consumer.Topic)
 	}
 	feature.topic = consumer.Topic
-	feature.fileConsumer = consumer.prepareFile != nil
+	feature.fileConsumer = consumer.file
 	if push != (PushIngress{}) {
 		return runtime.registerPush(service, consumer, push, feature, routes...)
 	}

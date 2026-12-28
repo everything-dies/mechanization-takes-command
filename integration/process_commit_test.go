@@ -44,6 +44,11 @@ func (admissionJobs) Start(context.Context) error { return nil }
 
 func trackedService(test *testing.T, ctx context.Context, store platform.Store, jobs platform.TrackedJobs, attempts int, work rollbackWork) factory.Service {
 	test.Helper()
+	return mountRollback(test, ctx, store, jobs, attempts, work, nil)
+}
+
+func mountRollback(test *testing.T, ctx context.Context, store platform.Store, jobs platform.TrackedJobs, attempts int, work rollbackWork, prepare factory.Preparation[rollbackInput]) factory.Service {
+	test.Helper()
 	deps := platform.Dependencies{
 		Deployment: platform.Deployment{Region: "eu-central"}, Store: store, Jobs: jobs, Operations: postgres.Operations{}, Logger: &fake.Logger{},
 		Tokens: fake.Tokens{"member": {UserID: "ana", Grants: map[string][]string{"lisbon": {"write"}}}},
@@ -56,7 +61,7 @@ func trackedService(test *testing.T, ctx context.Context, store platform.Store, 
 			Tracked: &factory.TrackedSettings{Route: "GET /cities/{city}/tariff-rollbacks/{operation}", Attempts: attempts,
 				Timeout: 10 * time.Second, Retain: time.Hour},
 			Validate: func(rollbackInput) error { return nil }, Authorize: func(platform.Identity, struct{}, rollbackInput) error { return nil },
-			Process: work,
+			Process: work, Prepare: prepare,
 		})
 	})
 	if err != nil {
@@ -165,6 +170,52 @@ func assertRollbackStatus(test *testing.T, ctx context.Context, handler http.Han
 		strings.Contains(response.Body.String(), privateRollbackDetail) {
 		test.Fatalf("status = %s, want state %q and code %q with timestamps and no private detail", response.Body, wantState, wantCode)
 	}
+}
+
+func prepareRollback(wantID string, calls *atomic.Int32) factory.Preparation[rollbackInput] {
+	return factory.PrepareWork(func(ctx context.Context, services factory.Services, input rollbackInput) (string, error) {
+		if factory.OperationID(ctx) != wantID || platform.TraceID(ctx) != "tariff-rollback-trace" || input.Revision != privateRollbackDetail || services.Logger == nil {
+			return "", errors.New("Prepare lost the accepted command context")
+		}
+		calls.Add(1)
+		return factory.OperationID(ctx), nil
+	}, func(ctx context.Context, env factory.Env, input rollbackInput, prepared string) error {
+		if prepared != factory.OperationID(ctx) || prepared == "" {
+			return errors.New("Process lost its prepared operation key")
+		}
+		return writeRollback(ctx, env, input)
+	})
+}
+
+func TestTrackedCrashAfterPrepare(test *testing.T) {
+	if point := os.Getenv(crashPointEnv); point != "" {
+		pool := crashWorkerPool(test)
+		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
+		store := &crashStore{Store: postgres.New(pool), point: point}
+		mountRollback(test, test.Context(), store, jobs, 3, nil, prepareRollback(os.Getenv("SC_PREPARED_ID"), &store.prepared))
+		<-test.Context().Done()
+		return
+	}
+	ctx, cancel := context.WithTimeout(test.Context(), 25*time.Second)
+	defer cancel()
+	pool := storetest.New(test)
+	store := postgres.New(pool)
+	config := river.Config{TestOnly: true}
+	admission := trackedService(test, ctx, store, admissionJobs{postgres.NewWorkerJobs(pool, config)}, 3, writeRollback)
+	location := submitRollback(test, ctx, admission.HTTP)
+	id := strings.TrimPrefix(location, tariffRollbackRoute+"/")
+	crashRiverWorker(test, ctx, pool, "after-prepare", "TestTrackedCrashAfterPrepare", "SC_PREPARED_ID="+id)
+	waitForRollbackJob(test, ctx, pool, "running", 1)
+	assertRollbackEffects(test, ctx, pool, location, 0)
+	ageInterruptedJob(test, ctx, pool, "rollback-city-tariffs")
+	var calls atomic.Int32
+	mountRollback(test, ctx, store, postgres.NewWorkerJobs(pool, config), 3, nil, prepareRollback(id, &calls))
+	waitForRollbackJob(test, ctx, pool, "completed", 2)
+	if calls.Load() != 1 {
+		test.Fatalf("Prepare ran %d times after restart, want one", calls.Load())
+	}
+	assertRollbackEffects(test, ctx, pool, location, 1)
+	assertRollbackStatus(test, ctx, admission.HTTP, location, "succeeded", "")
 }
 
 func TestProcessCrashBoundaries(test *testing.T) {
@@ -368,6 +419,7 @@ type crashStore struct {
 	platform.Store
 	point        string
 	transactions atomic.Int32
+	prepared     atomic.Int32
 }
 
 func reachCrashBoundary(ctx context.Context) {
@@ -380,7 +432,7 @@ func (store *crashStore) Transaction(ctx context.Context, options platform.TxOpt
 		return store.Store.Transaction(ctx, options, work)
 	}
 	attempt := store.transactions.Add(1)
-	if store.point == "interrupted-failure" && attempt == 3 {
+	if store.point == "interrupted-failure" && attempt == 3 || store.point == "after-prepare" && attempt == 2 && store.prepared.Load() == 1 {
 		reachCrashBoundary(ctx)
 	}
 	err := store.Store.Transaction(ctx, options, func(tx platform.Tx) error {

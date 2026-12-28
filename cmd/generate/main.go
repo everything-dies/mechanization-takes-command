@@ -144,6 +144,7 @@ type Feature struct {
 	Exclusive string               `json:"exclusive"`
 
 	name           string // the folder
+	prepare        bool
 	replayAttempts int
 	publishCatalog sinkCatalog
 }
@@ -1182,11 +1183,12 @@ type mount struct {
 
 // build checks one feature's contracts and writes its zz_generated.go. Without contracts, it writes the stub.
 func build(dir string, feature *Feature, sharedTables []string, registry flagRegistry) (string, error) {
-	kinds, contracts := feature.contracts()
 	found, err := parse(dir, sharedTables, feature, registry)
 	if err != nil {
 		return "", err
 	}
+	feature.prepare = found.functions["Prepare"] != nil
+	kinds, contracts := feature.contracts()
 	if found.files == 0 {
 		found.pkg = feature.generatedName()
 		if writeError := write(filepath.Join(dir, "contracts.go"), stub(found.pkg, feature, kinds, contracts)); writeError != nil {
@@ -1463,6 +1465,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			duration(feature.MaxAge), duration(feature.Retain), feature.StateVersion, dispatch, bind(bounds), completion, optional("Transient"))
 	case "consumer":
 		handler := "Handle: Handle,\n"
+		if present["Prepare"] {
+			handler = "Prepare: factory.PrepareWork(Prepare, Handle),\n"
+		}
 		if feature.File != nil {
 			settings += feature.fileWiring()
 			handler = "HandleFile: Handle,\n"
@@ -1569,7 +1574,11 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		case "claim":
 			text += "Claim: Claim,\n"
 		case "process":
-			text += "Process: Process,\n"
+			if present["Prepare"] {
+				text += "Prepare: factory.PrepareWork(Prepare, Process),\n"
+			} else {
+				text += "Process: Process,\n"
+			}
 		default:
 			if feature.Resource != nil {
 				text += "Steps: Steps,\n"

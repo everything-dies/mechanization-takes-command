@@ -57,7 +57,7 @@ func (settings AuditSettings) recordFlow(tx *traced, caller platform.Identity, f
 		return nil
 	}
 	settings.Action += "." + state
-	env := Env{Tx: tx, Caller: caller, Services: Services{Clock: tx.runtime.Deps.Clock}}
+	env := Env{Tx: tx, Caller: caller, Clock: tx.runtime.Deps.Clock}
 	return settings.stage(env, tx, feature, change, nil, nil)
 }
 

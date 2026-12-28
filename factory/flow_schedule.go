@@ -27,10 +27,11 @@ func (endpoint FlowEndpoint[I, S, R]) registerSchedules(runtime *Runtime, servic
 	}
 	task.Name, task.Interval, task.Task, task.sweep = endpoint.Name+".poll", endpoint.Name+".poll", "poll", nil
 	task.Policies, task.Transient = endpoint.Policies, endpoint.Transient
-	task.poll = func(ctx, parent context.Context, env Env, tick Tick, lease platform.Lease) (bool, error) {
+	task.poll = func(ctx, parent context.Context, _ Env, tick Tick, lease platform.Lease) (bool, error) {
+		services := scheduleServices(runtime, task)
 		return endpoint.scanRuns(ctx, parent, runtime, tick, lease, flowRunning, false,
 			func(ctx, fenced context.Context, run platform.FlowRun, _ bool) (bool, error) {
-				return endpoint.pollRun(ctx, fenced, runtime, env.Services, run)
+				return endpoint.pollRun(ctx, fenced, runtime, services, run)
 			})
 	}
 	return RegisterSchedule(runtime, service, task)

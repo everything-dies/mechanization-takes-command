@@ -23,8 +23,24 @@ type Env struct {
 	Tx     platform.Tx
 	Caller platform.Identity
 	Flags  Flags
-	Services
+	Clock  platform.Clock
 	replay *replayScope
+}
+
+// Preparation binds one attempt's outside result to its transactional work.
+type Preparation[T any] func(context.Context, Services, T) (func(context.Context, Env, T) error, error)
+
+// PrepareWork keeps the prepared value local to one invocation of Process or Handle.
+func PrepareWork[T, P any](prepare func(context.Context, Services, T) (P, error), work func(context.Context, Env, T, P) error) Preparation[T] {
+	return func(ctx context.Context, services Services, input T) (func(context.Context, Env, T) error, error) {
+		prepared, err := prepare(ctx, services, input)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, env Env, input T) error {
+			return work(ctx, env, input, prepared)
+		}, nil
+	}
 }
 
 // ReadEnv gives a snapshot contract a transaction opened with read-only options.

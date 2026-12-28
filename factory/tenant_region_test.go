@@ -63,7 +63,7 @@ func TestTenantsWritesStayInDeploymentRegion(test *testing.T) {
 					return err
 				},
 			}
-			err := endpoint.process(runtime, Services{}, job[struct{}]{caller: platform.Identity{Tenant: "lisbon"}})
+			err := endpoint.process(runtime, job[struct{}]{caller: platform.Identity{Tenant: "lisbon"}})
 			if scenario.rejected && !errors.Is(err, platform.ErrRejected) || !scenario.rejected && err != nil {
 				test.Fatalf("city setup transaction = %v, want rejection %v", err, scenario.rejected)
 			}

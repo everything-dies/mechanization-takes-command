@@ -86,6 +86,8 @@ func TestTrackedProcessWorkerIsDocumented(test *testing.T) {
 }
 
 var referenceFeatures = []*Feature{
+	{Kind: "http", Work: "process", Tracked: &Tracked{}, prepare: true},
+	{Kind: "consumer", prepare: true},
 	{Kind: "http", Work: "steps"},
 	{Kind: "http", Work: "apply", Resource: &Resource{Row: "tariffs", Param: "id"}, Restrict: true},
 	{Kind: "http", Work: "steps", Resource: &Resource{Table: "t", Param: "id"}, Idempotent: true},

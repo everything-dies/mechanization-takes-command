@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -202,6 +203,23 @@ func (feature *Feature) withTenant(contracts ...contract) []contract {
 // contracts returns the types and the contracts a feature needs.
 func (feature *Feature) contracts() ([]kind, []contract) {
 	kinds, contracts := feature.workContracts()
+	if feature.Kind == "http" && feature.Work == "process" && feature.Tracked != nil ||
+		feature.Kind == "consumer" && feature.File == nil {
+		for i, work := range contracts {
+			if work.name != "Process" && work.name != "Handle" {
+				continue
+			}
+			prepare := contract{name: "Prepare", params: []param{ctxParam, servicesParam, work.params[2]},
+				results: []string{"Prepared", "error"}, doc: "Prepare runs before the transaction and must be safe to repeat. Declare Prepared and pass it as the last argument to " + work.name + ".",
+				stub: "return Prepared{}, errors.New(\"not decided yet\")"}
+			if feature.prepare {
+				kinds = append(kinds, kind{"Prepared", "Prepared holds the result of Prepare for this attempt."})
+				contracts[i].params = append(contracts[i].params, p("prepared", "Prepared"))
+			}
+			contracts = slices.Insert(contracts, i, prepare)
+			break
+		}
+	}
 	if feature.Audit.Action == "" || feature.automaticAudit() || feature.Kind == "schedule" && feature.Task == "ensure" {
 		return kinds, contracts
 	}

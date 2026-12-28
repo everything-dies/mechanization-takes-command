@@ -538,8 +538,8 @@ func TestEventFlowCompleteRollback(test *testing.T) {
 		if err := env.Tx.(interface{ CheckTableWrite(string, bool) error }).CheckTableWrite("tenants", false); err != nil {
 			test.Errorf("completion cannot write its declared shared table: %v", err)
 		}
-		if env.Caller.Tenant != "lisbon" || env.Clock == nil || env.Optimizer != nil {
-			test.Errorf("completion environment has city %q, clock %v, optimizer %v, want Lisbon with only the clock", env.Caller.Tenant, env.Clock, env.Optimizer)
+		if env.Caller.Tenant != "lisbon" || env.Clock == nil {
+			test.Errorf("completion environment has city %q, clock %v, want Lisbon with only the clock", env.Caller.Tenant, env.Clock)
 		}
 		result, err := rebalance.Complete(ctx, env, state, event)
 		if err != nil {

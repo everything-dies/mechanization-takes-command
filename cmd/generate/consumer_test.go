@@ -65,3 +65,47 @@ func TestConsumerAndProjectionDeliveryWiring(test *testing.T) {
 		}
 	}
 }
+
+func TestPrepareSelectsTransactionalSignature(test *testing.T) {
+	const submit = `{"route":"POST /work","work":"process","capacity":{"waiting":2,"workers":1}`
+	const tracked = submit + `,"tracked":{"route":"GET /work/{operation}","attempts":2,"timeout":"1m","retain":"1h"}}`
+	const process = head + `
+type Input struct{}
+type Prepared struct{}
+func Validate(input Input) error { return nil }
+func Authorize(caller platform.Identity, input Input) error { return nil }
+func Prepare(ctx context.Context, services factory.Services, input Input) (Prepared, error) { return Prepared{}, nil }
+func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) error { return nil }
+`
+	const latest = `{"kind":"consumer","topic":"events","mode":"latest"}`
+	event := strings.Replace(facilityConsumer, "event Event)", "event Event, prepared Prepared)", 1) + stampFacility + `
+type Prepared struct{}
+func Prepare(ctx context.Context, services factory.Services, event Event) (Prepared, error) { return Prepared{}, nil }
+`
+	for _, fixture := range []struct{ name, spec, contracts, want, problem string }{
+		{"process", tracked, process, "factory.PrepareWork(Prepare, Process)", ""},
+		{"latest", latest, event, "factory.PrepareWork(Prepare, Handle)", ""},
+		{"untracked", submit + "}", process, "", "unknown contract Prepare"},
+		{"missing-type", tracked, strings.Replace(process, "type Prepared struct{}", "", 1), "", "type Prepared is missing"},
+		{"short-process", tracked, strings.Replace(process, ", prepared Prepared", "", 1), "", "Process has the wrong signature"},
+		{"short-handle", latest, strings.Replace(event, ", prepared Prepared", "", 1), "", "Handle has the wrong signature"},
+		{"bad-prepare", latest, strings.Replace(event, "services factory.Services", "env factory.Env", 1), "", "Prepare has the wrong signature"},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			feature(test, root, fixture.name, fixture.spec, fixture.contracts)
+			err := run(test, root)
+			if fixture.problem != "" {
+				expect(test, err, fixture.problem)
+				return
+			}
+			if err != nil {
+				test.Fatal(err)
+			}
+			raw := readFixture(test, filepath.Join(root, "features", fixture.name, "zz_generated.go"))
+			if !strings.Contains(string(raw), fixture.want) {
+				test.Errorf("missing %s in %s", fixture.want, raw)
+			}
+		})
+	}
+}

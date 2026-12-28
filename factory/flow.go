@@ -239,7 +239,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 			}
 		}
 		// Begin runs in the transaction, so it gets no outside service. Dispatch calls them after the commit.
-		env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+		env := Env{Tx: tx, Caller: *caller, Clock: runtime.Deps.Clock, Flags: flags}
 		state, err := endpoint.Begin(ctx, env, id, input)
 		if err != nil {
 			return 0, nil, err
@@ -339,7 +339,7 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 			if err := json.Unmarshal(run.Result, &result); err != nil {
 				return err
 			}
-			env := Env{Tx: tx, Caller: *caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+			env := Env{Tx: tx, Caller: *caller, Clock: runtime.Deps.Clock, Flags: flags}
 			return work(ctx, env, state, result)
 		})
 	if err != nil {

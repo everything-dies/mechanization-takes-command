@@ -247,3 +247,86 @@ func TestLatestConflictsUseAttemptBudget(test *testing.T) {
 		test.Fatalf("dead letters at the limit: %v", dead)
 	}
 }
+
+func TestConsumerPrepareRacingDeliveries(test *testing.T) {
+	for _, mode := range []string{"once", "latest"} {
+		test.Run(mode, func(test *testing.T) {
+			pool := storetest.New(test)
+			store := postgres.New(pool)
+			queue := &fake.Queue{Topics: map[string]bool{assetTopic: true}}
+			deps := platform.Dependencies{Store: store, Queue: queue, Jobs: pushStubJobs{}, Logger: &fake.Logger{}}
+			entered, resume := make(chan struct{}), make(chan struct{})
+			var prepared, handled atomic.Int32
+			sub := Subscriber[facilitySnapshot]{
+				Name: assetConsumer, Topic: assetTopic, Attempts: latestAttempts,
+				Prepare: PrepareWork(func(ctx context.Context, services Services, event facilitySnapshot) (int, error) {
+					if services.Logger != deps.Logger {
+						return 0, errors.New("missing services")
+					}
+					switch prepared.Add(1) {
+					case 1:
+						close(entered)
+						select {
+						case <-resume:
+						case <-ctx.Done():
+							return 0, ctx.Err()
+						}
+					case 2:
+						return 0, platform.ErrUnavailable
+					}
+					return event.Capacity + 1, nil
+				}, func(_ context.Context, env Env, event facilitySnapshot, capacity int) error {
+					handled.Add(1)
+					_, err := env.Tx.Put("asset-registry-facilities", event.Key, capacity, platform.Any)
+					return err
+				}),
+			}
+			if mode == "once" {
+				sub.Identify = func(event facilitySnapshot) string { return event.Key }
+			} else {
+				sub.Stamp = func(event facilitySnapshot) (string, time.Time) { return event.Key, event.At }
+			}
+			service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+				return Subscribe(runtime, service, sub)
+			})
+			if err != nil {
+				test.Fatal(err)
+			}
+			startTestService(test, service)
+			handler := service.Subscriptions[assetTopic].Handler
+			ctx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
+			defer cancel()
+			at := time.Date(2026, 6, 10, 8, 0, 0, 0, time.UTC)
+			first := facilityMessage(test, "first", "berlin", facilitySnapshot{"garage", at, 20})
+			second := facilityMessage(test, "second", "berlin", facilitySnapshot{"garage", at.Add(time.Second), 40})
+			done := make(chan error, 1)
+			go func() { done <- handler(ctx, first) }()
+			select {
+			case <-entered:
+			case err := <-done:
+				test.Fatalf("first delivery finished before Prepare: %v", err)
+			case <-ctx.Done():
+				test.Fatal(ctx.Err())
+			}
+			if err := handler(ctx, second); !errors.Is(err, platform.ErrUnavailable) || handled.Load() != 0 {
+				test.Fatalf("failed Prepare: %v, Handle calls %d", err, handled.Load())
+			}
+			second.Attempt++
+			if err := handler(ctx, second); err != nil {
+				test.Fatal(err)
+			}
+			close(resume)
+			if err := <-done; err != nil {
+				test.Fatal(err)
+			}
+			var capacity int
+			if !readDocument(test, store, "berlin", "asset-registry-facilities", "garage", &capacity) ||
+				capacity != 41 || handled.Load() != 1 || prepared.Load() != 3 || len(queue.DeadLetters()) != 0 {
+				test.Fatalf("capacity=%d, prepared=%d, handled=%d, dead letters=%v", capacity, prepared.Load(), handled.Load(), queue.DeadLetters())
+			}
+			if mode == "latest" {
+				assertFacilityStamp(test, storetest.Admin(test, pool), "berlin", at.Add(time.Second))
+			}
+		})
+	}
+}

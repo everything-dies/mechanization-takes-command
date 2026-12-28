@@ -17,6 +17,7 @@ func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Serv
 	}
 	task.Task = "poll"
 	task.poll = func(ctx, parent context.Context, env Env, tick Tick, lease platform.Lease) (bool, error) {
+		services := scheduleServices(runtime, task)
 		stopAt := runtime.Deps.Clock.Now().Add(task.Deadline)
 		filter := selectRows(tick)
 		read := (featureScope{name: task.Name, readOnly: true}).context(ctx)
@@ -43,7 +44,7 @@ func RegisterPoll[Row, Columns, Observation any](runtime *Runtime, service *Serv
 				return false, err
 			}
 			observedIdentity := identity(observed)
-			answer, err := observe(ctx, env.Services, observed, tick)
+			answer, err := observe(ctx, services, observed, tick)
 			if err != nil {
 				return true, err
 			}

@@ -130,7 +130,7 @@ func TestAReservedTenantNeverReachesAnAuthor(test *testing.T) {
 				{"projection", func(test *testing.T) { deliver(test, "project") }},
 				{"saga-http", func(test *testing.T) { request(test, "/saga") }},
 				{"background-work", func(test *testing.T) {
-					if err := background.process(runtime, Services{}, job[struct{}]{caller: caller}); !errors.Is(err, errReservedTenant) {
+					if err := background.process(runtime, job[struct{}]{caller: caller}); !errors.Is(err, errReservedTenant) {
 						test.Errorf("background error = %v", err)
 					}
 				}},

@@ -68,7 +68,7 @@ func (endpoint FlowEndpoint[I, S, R]) completeEvent(ctx context.Context, runtime
 			return true, nil
 		},
 		func(tx *traced, run *platform.FlowRun, state S) error {
-			env := Env{Tx: tx, Caller: caller, Services: Services{Clock: runtime.Deps.Clock}, Flags: flags}
+			env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: flags}
 			result, err := complete(ctx, env, state)
 			if err != nil {
 				return err

@@ -44,7 +44,7 @@ func RegisterRefresh[Observation any](runtime *Runtime, service *Service, task S
 					return worked, errors.Join(firstError, err)
 				}
 				err := runtime.transaction(fenced, tick.Tenant, func(tx *traced) error {
-					env := Env{Tx: tx, Caller: platform.Identity{Tenant: tick.Tenant}, Services: services,
+					env := Env{Tx: tx, Caller: platform.Identity{Tenant: tick.Tenant}, Clock: runtime.Deps.Clock,
 						Flags: runtime.flags(fenced, tick.Tenant, task.Flags)}
 					return reconcile(fenced, env, item, tick)
 				})

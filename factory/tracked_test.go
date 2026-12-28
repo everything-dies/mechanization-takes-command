@@ -118,3 +118,44 @@ func operationID(body []byte) string {
 	_ = json.Unmarshal(body, &response)
 	return response.ID
 }
+
+func TestTrackedStaleAttemptAfterPrepare(test *testing.T) {
+	ctx := test.Context()
+	pool := storetest.New(test)
+	store := postgres.New(pool)
+	runtime := New(platform.Dependencies{
+		Deployment: platform.Deployment{Region: "eu-central"}, Store: store,
+		Jobs: postgres.NewJobs(nil), Operations: postgres.Operations{},
+	})
+	endpoint := Endpoint[trackedAcceptanceInput, struct{}, struct{}]{
+		Name: "tracked-test", Capacity: &Capacity{Waiting: 1, Workers: 1},
+		Tracked: &TrackedSettings{Route: "GET /cities/{city}/work/{operation}", Attempts: 2, Timeout: time.Minute, Retain: time.Hour},
+	}
+	caller := platform.Identity{UserID: "ana", Tenant: "lisbon"}
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/cities/lisbon/work", nil)
+	request.SetPathValue("city", "lisbon")
+	_, body, _, acceptErr := runtime.acceptTracked(ctx, endpoint, caller, "", trackedAcceptanceInput{"rev-1"}, request)
+	if acceptErr != nil {
+		test.Fatal(acceptErr)
+	}
+	job := platform.JobRef{Queue: endpoint.Name}
+	if err := pool.QueryRow(ctx, "UPDATE public.river_job SET state = 'running', attempt = 1, attempted_at = now() WHERE queue = $1 RETURNING id", job.Queue).Scan(&job.ID); err != nil {
+		test.Fatal(err)
+	}
+	endpoint.Prepare = PrepareWork(func(ctx context.Context, _ Services, input trackedAcceptanceInput) (string, error) {
+		_, err := pool.Exec(ctx, "UPDATE public.river_job SET attempt = 2 WHERE id = $1", job.ID)
+		return input.Revision, err
+	}, func(_ context.Context, env Env, _ trackedAcceptanceInput, revision string) error {
+		test.Error("stale worker entered Process")
+		_, err := env.Tx.Put("revisions", revision, true, platform.Absent)
+		return err
+	})
+	id := operationID(body)
+	if err := endpoint.runTracked(ctx, runtime, Services{}, job, caller.Tenant, id, 1); !errors.Is(err, platform.ErrUnavailable) {
+		test.Fatalf("stale attempt returned %v", err)
+	}
+	op, err := runtime.lookupTracked(ctx, caller.Tenant, endpoint.Name, id, false)
+	if err != nil || op.State != "running" || op.FailureCode != "" || documentCount(test, store, caller.Tenant, "revisions") != 0 {
+		test.Fatalf("stale attempt changed operation or business data: state=%s, failure=%s, err=%v", op.State, op.FailureCode, err)
+	}
+}

@@ -40,9 +40,9 @@ func sampleSizeCallbackFlow(test *testing.T, deps platform.Dependencies, endpoin
 	endpoint.CallbackRoute = "POST /cities/{city}/pilot-sample-size-runs/{runId}/complete"
 	endpoint.CallbackAuth = factory.FlowCallbackAuth{Partner: callbackPartner, MaxSkew: 5 * time.Minute}
 	endpoint.Complete = factory.DecodeFlowCallback(func(ctx context.Context, env factory.Env, state pilot.State, callback sampleSizeCallback) (pilot.Result, error) {
-		if env.Caller.Partner != callbackPartner || env.Caller.Tenant != "lisbon" || env.Has("experimentation") || env.Clock != deps.Clock || state.PilotID != "central" {
-			test.Errorf("Complete got caller %+v, experimentation %t, clock %v and pilot %q, want Lisbon optimizer, only the configured clock and central pilot",
-				env.Caller, env.Has("experimentation"), env.Clock, state.PilotID)
+		if env.Caller.Partner != callbackPartner || env.Caller.Tenant != "lisbon" || env.Clock != deps.Clock || state.PilotID != "central" {
+			test.Errorf("Complete got caller %+v, clock %v and pilot %q, want Lisbon optimizer, only the configured clock and central pilot",
+				env.Caller, env.Clock, state.PilotID)
 		}
 		if _, err := tables.PricePilots.Get(ctx, env.Tx, state.PilotID); err != nil {
 			return pilot.Result{}, err

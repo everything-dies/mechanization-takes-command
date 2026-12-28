@@ -115,6 +115,7 @@ type Endpoint[I, R, O any] struct {
 	Apply     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
 	Claim     func(ctx context.Context, env Env, resource R, input I) (R, O, error)
 	Process   func(ctx context.Context, env Env, input I) error
+	Prepare   Preparation[I]
 	Optional  func(ctx context.Context, services Services, resource R, input I, output *O) error
 	list      func(*http.Request) (readList[I, O], error)
 	cache     *answerCache
@@ -146,7 +147,7 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 	var workers *Workers[job[I]]
 	if endpoint.Process != nil && endpoint.Tracked == nil {
 		workers = newWorkers(endpoint.Capacity.Waiting, endpoint.Capacity.Workers, func(_ context.Context, item job[I]) error {
-			return endpoint.process(runtime, services, item)
+			return endpoint.process(runtime, item)
 		})
 	}
 	handler := func(writer http.ResponseWriter, request *http.Request) {
@@ -186,8 +187,12 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 }
 
 func (endpoint Endpoint[I, R, O]) check() error {
+	process := endpoint.Process != nil || endpoint.Prepare != nil
+	if endpoint.Prepare != nil && (endpoint.Tracked == nil || endpoint.Process != nil) {
+		return errors.New("a prepared endpoint requires tracked work and cannot also set Process")
+	}
 	works := 0
-	for _, set := range []bool{endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, endpoint.Process != nil, endpoint.list != nil} {
+	for _, set := range []bool{endpoint.Steps != nil, endpoint.Apply != nil, endpoint.Claim != nil, process, endpoint.list != nil} {
 		if set {
 			works++
 		}
@@ -206,13 +211,13 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a cached endpoint cannot record an audit, because a cache hit skips Steps and so skips the write")
 	case endpoint.Cache != nil && endpoint.Bind != nil && endpoint.list == nil:
 		return errors.New("a cached steps endpoint cannot use Bind, which can fill a field that the cache key does not hold")
-	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || endpoint.Process != nil || endpoint.Idempotent):
+	case endpoint.Permission == "read" && (endpoint.Apply != nil || endpoint.Claim != nil || process || endpoint.Idempotent):
 		return errors.New("a writing endpoint cannot require only read permission")
 	case (endpoint.Apply != nil || endpoint.Claim != nil) && (endpoint.Resource == nil || (endpoint.Resource.Table == "" && endpoint.Row == nil)):
 		return errors.New("to change a resource with Apply or Claim, feature.json needs a document or row resource")
-	case endpoint.Process != nil && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent && endpoint.Tracked == nil):
+	case process && (endpoint.Capacity == nil || endpoint.Capacity.Waiting < 1 || endpoint.Resource != nil || endpoint.Idempotent && endpoint.Tracked == nil):
 		return errors.New("a Process endpoint needs a capacity, and idempotency requires tracked work")
-	case endpoint.Tracked != nil && (endpoint.Process == nil || endpoint.Tracked.Route == "" || endpoint.Tracked.Attempts < 1 || endpoint.Tracked.Timeout <= 0 || endpoint.Tracked.Retain <= 0):
+	case endpoint.Tracked != nil && (!process || endpoint.Tracked.Route == "" || endpoint.Tracked.Attempts < 1 || endpoint.Tracked.Timeout <= 0 || endpoint.Tracked.Retain <= 0):
 		return errors.New("tracked settings require process work, a status route and positive attempts, timeout and retention")
 	case endpoint.Tracked != nil && (endpoint.ReadOnly || endpoint.Capacity.Workers < 1):
 		return errors.New("tracked process requires a writable transaction and positive workers")
@@ -226,7 +231,7 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a list takes no resource, idempotent or optional")
 	case endpoint.Optional != nil && endpoint.Idempotent:
 		return errors.New("an idempotent feature stores its answer, so it cannot leave optional parts out")
-	case endpoint.Isolation == platform.Serializable && (endpoint.Policies != nil || endpoint.Optional != nil || endpoint.Process != nil):
+	case endpoint.Isolation == platform.Serializable && (endpoint.Policies != nil || endpoint.Optional != nil || process):
 		return errors.New("serializable isolation takes no calls, optional or process")
 	case endpoint.Retries < 0:
 		return errors.New("retries must be nonnegative")
@@ -248,7 +253,7 @@ func (endpoint Endpoint[I, R, O]) check() error {
 		return errors.New("a file response needs a positive limit and Format contract")
 	case endpoint.Response.Format != "file" && endpoint.Format != nil:
 		return errors.New("format requires a file response")
-	case endpoint.Response.Format == "file" && (endpoint.Optional != nil || endpoint.Process != nil):
+	case endpoint.Response.Format == "file" && (endpoint.Optional != nil || process):
 		return errors.New("a file response cannot be optional or process work")
 	}
 	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
@@ -363,7 +368,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, s
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Services: services, Flags: flagValues}
+		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {
 			key := request.PathValue(source.Param)
 			resource, current, loadError := endpoint.loadResource(ctx, raw, key)
@@ -656,12 +661,12 @@ type job[I any] struct {
 	flags   Flags
 }
 
-func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, services Services, item job[I]) error {
+func (endpoint Endpoint[I, R, O]) process(runtime *Runtime, item job[I]) error {
 	ctx := platform.WithTrace(context.Background(), item.traceID)
 	ctx = runtime.metricContext(ctx, featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared, readOnly: endpoint.ReadOnly, scan: endpoint.Scan})
 	started := time.Now()
 	err := runtime.transaction(ctx, item.caller.Tenant, func(tx *traced) error {
-		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Services: services, Flags: item.flags}, item.input)
+		return endpoint.runProcess(ctx, Env{Tx: tx, Caller: item.caller, Clock: runtime.Deps.Clock, Flags: item.flags}, item.input)
 	})
 	status, _ := Answer(err)
 	runtime.recordUnit(ctx, started, "job", jobOutcome(err, false))
@@ -787,12 +792,10 @@ func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEnd
 	if endpoint.Status == 0 {
 		endpoint.Status = http.StatusCreated
 	}
-	services := runtime.Services
-	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
 	runner, err := Register(runtime, Saga[S]{Name: endpoint.Name, Deadline: endpoint.Deadline, Steps: endpoint.Steps,
 		Finish: func(ctx context.Context, tx platform.Tx, id string, state S) (int, any, error) {
 			caller, _ := ctx.Value(sagaCallerKey{}).(platform.Identity)
-			env := Env{Tx: tx, Caller: caller, Services: services}
+			env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock}
 			output, err := endpoint.Finish(ctx, env, id, state)
 			if err == nil && endpoint.Audit != nil {
 				err = endpoint.AuditSettings.Record(env, endpoint.Name, endpoint.Audit(state, output))
@@ -911,6 +914,7 @@ type Subscriber[E any] struct {
 	Tenant           func(event E) (string, error)
 	Shared           []string
 	Handle           func(ctx context.Context, env Env, event E) error
+	Prepare          Preparation[E]
 	File             *FileImport[E]
 	HandleFile       func(ctx context.Context, env Env, event E, rows [][]string) error
 	Poison           func(err error) bool
@@ -921,24 +925,18 @@ type Subscriber[E any] struct {
 
 // Subscribe declares the consumer and its start-up gates.
 func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[E]) error {
-	if subscriber.File == nil && ((subscriber.Identify == nil) == (subscriber.Stamp == nil) || subscriber.Handle == nil || subscriber.HandleFile != nil) {
+	if subscriber.File == nil && ((subscriber.Identify == nil) == (subscriber.Stamp == nil) || (subscriber.Handle == nil) == (subscriber.Prepare == nil) || subscriber.HandleFile != nil) {
 		return fmt.Errorf("%s: Handle and exactly one of Identify and Stamp are needed", subscriber.Name)
 	}
 	if file := subscriber.File; file != nil && (subscriber.Identify == nil || subscriber.Stamp != nil || subscriber.Handle != nil ||
-		subscriber.HandleFile == nil || subscriber.Push != (PushIngress{}) || file.Name == nil) {
+		subscriber.Prepare != nil || subscriber.HandleFile == nil || subscriber.Push != (PushIngress{}) || file.Name == nil) {
 		return fmt.Errorf("%s: file consumption requires an object name, Identify and HandleFile with queue delivery", subscriber.Name)
 	}
 	services := runtime.Services.WithPolicies(subscriber.Policies).WithTransient(subscriber.Transient)
 	services.Clock, services.Logger = runtime.Deps.Clock, runtime.Deps.Logger
-	handle := func(ctx context.Context, tx platform.Tx, message platform.Message, event E, rows [][]string) error {
-		env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: services, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
-		var err error
-		if subscriber.File != nil {
-			err = subscriber.HandleFile(ctx, env, event, rows)
-		} else {
-			err = subscriber.Handle(ctx, env, event)
-		}
-		if err != nil {
+	handle := func(ctx context.Context, tx platform.Tx, message platform.Message, event E, work func(context.Context, Env, E) error) error {
+		env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Clock: runtime.Deps.Clock, Flags: runtime.flags(ctx, message.Tenant, subscriber.Flags)}
+		if err := work(ctx, env, event); err != nil {
 			return err
 		}
 		if subscriber.Audit != nil {
@@ -958,23 +956,35 @@ func Subscribe[E any](runtime *Runtime, service *Service, subscriber Subscriber[
 			if err != nil {
 				return ErrMalformed
 			}
-			return handle(ctx, tx, message, event, nil)
+			return handle(ctx, tx, message, event, subscriber.Handle)
 		},
 		Poison: poison(subscriber.Poison),
 	}
-	if file := subscriber.File; file != nil {
-		consumer.prepareFile = func(ctx context.Context, message platform.Message) (func(context.Context, platform.Tx, platform.Message) error, error) {
+	if subscriber.Prepare != nil || subscriber.File != nil {
+		consumer.file = subscriber.File != nil
+		consumer.prepare = func(ctx context.Context, message platform.Message) (deliveryWork, error) {
 			event, err := decodeEvent[E](message.Body)
 			if err != nil {
 				return nil, err
 			}
-			files := NewFiles(runtime.Deps.Files, message.Tenant, file.Policies)
-			rows, err := file.read(ctx, files, file.Name(event))
-			if err != nil {
-				return nil, err
+			var work func(context.Context, Env, E) error
+			if file := subscriber.File; file != nil {
+				files := NewFiles(runtime.Deps.Files, message.Tenant, file.Policies)
+				rows, readErr := file.read(ctx, files, file.Name(event))
+				if readErr != nil {
+					return nil, readErr
+				}
+				work = func(ctx context.Context, env Env, event E) error {
+					return subscriber.HandleFile(ctx, env, event, rows)
+				}
+			} else {
+				work, err = subscriber.Prepare(ctx, services, event)
+				if err != nil {
+					return nil, err
+				}
 			}
 			return func(ctx context.Context, tx platform.Tx, message platform.Message) error {
-				return handle(ctx, tx, message, event, rows)
+				return handle(ctx, tx, message, event, work)
 			}, nil
 		}
 	}
@@ -1085,7 +1095,7 @@ func Follow[E, V any](runtime *Runtime, service *Service, projection Projection[
 			if err != nil || !changed || projection.Audit == nil {
 				return err
 			}
-			env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Services: Services{Clock: runtime.Deps.Clock}}
+			env := Env{Tx: tx, Caller: platform.Identity{Tenant: message.Tenant}, Clock: runtime.Deps.Clock}
 			return projection.AuditSettings.Record(env, projection.Name, projection.Audit(event))
 		},
 		Poison: poison(projection.Poison),

@@ -140,7 +140,6 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 			scope := featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared}
 			invocation = runtime.metricContext(platform.WithTrace(invocation, NewID()), scope)
 			started := time.Now()
-			services := scheduleServices(runtime, task)
 			var err error
 			if task.Task == "ensure" {
 				if task.AuditSettings.Action != "" {
@@ -148,14 +147,14 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 					store := deps.Store.(platform.EnsureIntentStore)
 					invocation = context.WithValue(invocation, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
 				}
-				err = task.Ensure(invocation, services, tick)
+				err = task.Ensure(invocation, scheduleServices(runtime, task), tick)
 			} else {
 				for range 3 {
 					if err = invocation.Err(); err != nil {
 						break
 					}
 					err = runtime.transaction(invocation, tenant, func(tx *traced) error {
-						env := Env{Tx: tx, Services: services, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
+						env := Env{Tx: tx, Clock: runtime.Deps.Clock, Caller: platform.Identity{Tenant: tenant}, Flags: runtime.flags(invocation, tenant, task.Flags)}
 						return task.Run(invocation, env, tick)
 					})
 					if !errors.Is(err, platform.ErrConflict) {

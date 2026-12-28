@@ -25,7 +25,7 @@ func (recorder ensureIntentRecorder) close(ctx context.Context, intent platform.
 		if err != nil || action == "" {
 			return err
 		}
-		env := Env{Tx: tx, Caller: platform.Identity{Tenant: intent.Tenant}, Services: Services{Clock: runtime.Deps.Clock}}
+		env := Env{Tx: tx, Caller: platform.Identity{Tenant: intent.Tenant}, Clock: runtime.Deps.Clock}
 		return (AuditSettings{Action: action}).stage(env, tx, intent.Feature, Change{
 			Subject: intent.DefinitionHash, Detail: map[string]any{"outcome": outcome},
 		}, nil, nil)

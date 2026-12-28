@@ -131,7 +131,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 	invocation = worker.runtime.metricContext(invocation, featureScope{name: task.Name, regional: task.Scope == "region", shared: task.Shared})
 	started := time.Now()
 	env := Env{Caller: platform.Identity{Tenant: tick.Tenant}, Flags: worker.runtime.flags(invocation, tick.Tenant, task.Flags),
-		Services: scheduleServices(worker.runtime, task)}
+		Clock: worker.runtime.Deps.Clock}
 	var err error
 	worked := true
 	switch {
@@ -140,7 +140,7 @@ func (worker *scheduleWorker) invoke(ctx context.Context, lease platform.Lease) 
 	case task.poll != nil:
 		worked, err = task.poll(invocation, trace, env, tick, lease)
 	case task.refresh != nil:
-		worked, err = task.refresh(invocation, trace, env.Services, tick, lease)
+		worked, err = task.refresh(invocation, trace, scheduleServices(worker.runtime, task), tick, lease)
 	default:
 		fenced := context.WithValue(invocation, scheduleLeaseKey{}, lease)
 		err = worker.runtime.transaction(fenced, tick.Tenant, func(tx *traced) error {

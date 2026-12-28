@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform"
@@ -25,6 +27,20 @@ import (
 	client "github.com/fernandocamargo/contracts-experiment/service-contracts/services/optimizer/client"
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/store/tables"
 )
+
+func TestEnvExcludesOutsideServices(test *testing.T) {
+	env := reflect.TypeFor[Env]()
+	if _, ok := env.FieldByName("Services"); ok {
+		test.Error("transactional Env exposes Services")
+	}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[Services]()) {
+		if field.IsExported() && field.Name != "Clock" {
+			if _, ok := env.FieldByName(field.Name); ok {
+				test.Errorf("transactional Env exposes %s", field.Name)
+			}
+		}
+	}
+}
 
 func TestOptimizerMapsEveryHTTPErrorClass(test *testing.T) {
 	cases := []struct {
@@ -338,13 +354,41 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 		test.Fatal(err)
 	}
 	service, pool := rateParkingRoute(test, handle)
-	request := httptest.NewRequestWithContext(test.Context(), http.MethodPut, "/cities/lisbon/tariffs/central/rate", nil)
-	request.Header.Set("Authorization", "Bearer clerk")
-	request.Header.Set(platform.TraceHeader, "parking-request-7")
-	response := httptest.NewRecorder()
-	service.HTTP.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || requests.Load() != 2 || traceID.Load() != "parking-request-7" {
-		test.Fatalf("successful route=%d, requests=%d, trace=%v, body=%s", response.Code, requests.Load(), traceID.Load(), response.Body)
+	rate := func(id, want string) {
+		test.Helper()
+		ctx, cancel := context.WithTimeout(test.Context(), 15*time.Second)
+		defer cancel()
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/cities/lisbon/rates", strings.NewReader(`{"id":"`+id+`"}`))
+		request.Header.Set("Authorization", "Bearer clerk")
+		request.Header.Set(platform.TraceHeader, "parking-request-7")
+		response := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(response, request)
+		if response.Code != http.StatusAccepted {
+			test.Fatalf("submission=%d, body=%s", response.Code, response.Body)
+		}
+		location := response.Header().Get("Location")
+		for ctx.Err() == nil {
+			request = httptest.NewRequestWithContext(ctx, http.MethodGet, location, nil)
+			request.Header.Set("Authorization", "Bearer clerk")
+			response = httptest.NewRecorder()
+			service.HTTP.ServeHTTP(response, request)
+			var status platform.Status
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &status) != nil {
+				test.Fatalf("status=%d, body=%s", response.Code, response.Body)
+			}
+			if status.FinishedAt != nil {
+				if status.State != want || want == "failed" && (status.Error == nil || status.Error.Code != "refused") {
+					test.Fatalf("unexpected operation status: %s", response.Body)
+				}
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		test.Fatal(ctx.Err())
+	}
+	rate("central", "succeeded")
+	if requests.Load() != 2 || traceID.Load() != "parking-request-7" {
+		test.Fatalf("requests=%d, trace=%v", requests.Load(), traceID.Load())
 	}
 	var tariff tables.Tariff
 	if err := postgres.New(pool).Transaction(test.Context(), platform.TxOptions{Tenant: "lisbon", ReadOnly: true}, func(tx platform.Tx) error {
@@ -357,13 +401,7 @@ func TestRateOptimizerRetriesWithoutChangingParkingState(test *testing.T) {
 	if messages := outboxMessages(test, pool, "tariff.rated"); len(messages) != 1 {
 		test.Fatalf("successful route outbox events=%d, want 1", len(messages))
 	}
-	request = httptest.NewRequestWithContext(test.Context(), http.MethodPut, "/cities/lisbon/tariffs/failed/rate", nil)
-	request.Header.Set("Authorization", "Bearer clerk")
-	response = httptest.NewRecorder()
-	service.HTTP.ServeHTTP(response, request)
-	if response.Code != http.StatusUnprocessableEntity {
-		test.Fatalf("failed outside service route=%d, body=%s", response.Code, response.Body)
-	}
+	rate("failed", "failed")
 	if err := postgres.New(pool).Transaction(test.Context(), platform.TxOptions{Tenant: "lisbon", ReadOnly: true}, func(tx platform.Tx) error {
 		_, err := tables.Tariffs.Get(test.Context(), tx, "failed")
 		if !errors.Is(err, platform.ErrNotFound) {
@@ -509,10 +547,7 @@ func TestRateOptimizerBreakerOpensAndFailsFast(test *testing.T) {
 }
 
 type parkingRateInput struct {
-	ID string `path:"id"`
-}
-type parkingRateOutput struct {
-	Rated bool `json:"rated"`
+	ID string `json:"id"`
 }
 type estimateOutput struct {
 	Price   int     `json:"price"`
@@ -523,28 +558,29 @@ func rateParkingRoute(test *testing.T, optimizer *Optimizer) (Service, *pgxpool.
 	test.Helper()
 	pool := storetest.New(test)
 	dependencies := platform.Dependencies{Store: postgres.New(pool), Clock: fake.NewClock(), Logger: &fake.Logger{},
-		Tokens: fake.Tokens{"clerk": {Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read", "write"}}}}}
-	service, err := Build(dependencies, func(runtime *Runtime, service *Service) error {
-		runtime.Services.Optimizer = optimizer
+		Deployment: platform.Deployment{Region: "eu-central"}, Operations: postgres.Operations{}, Jobs: postgres.NewWorkerJobs(pool, river.Config{TestOnly: true}),
+		Tokens: fake.Tokens{"clerk": {UserID: "clerk", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read", "write"}}}}}
+	service, err := BuildWithServices(dependencies, Services{Optimizer: optimizer}, func(runtime *Runtime, service *Service) error {
 		service.FeatureEvents["rate-tariff"] = []string{"tariff.rated"}
-		return Serve(runtime, service, Endpoint[parkingRateInput, struct{}, parkingRateOutput]{
-			Name: "rate-tariff", Route: "PUT /cities/{city}/tariffs/{id}/rate", Tenant: TenantSource{From: "path", Param: "city"}, Permission: "write",
-			Bind: func(input *parkingRateInput, request *http.Request) error {
-				input.ID = Text(request, "id", "")
-				return nil
-			},
+		return Serve(runtime, service, Endpoint[parkingRateInput, struct{}, struct{}]{
+			Name: "rate-tariff", Route: "POST /cities/{city}/rates", Tenant: TenantSource{From: "path", Param: "city"}, Permission: "write",
+			Capacity: &Capacity{Waiting: 1, Workers: 1},
+			Tracked:  &TrackedSettings{Route: "GET /cities/{city}/rates/{operation}", Attempts: 1, Timeout: time.Minute, Retain: time.Hour},
 			Validate: func(parkingRateInput) error { return nil }, Authorize: func(platform.Identity, struct{}, parkingRateInput) error { return nil },
-			Steps: func(ctx context.Context, env Env, _ struct{}, input parkingRateInput) (parkingRateOutput, error) {
+			Prepare: PrepareWork(func(ctx context.Context, services Services, input parkingRateInput) (float64, error) {
+				result, err := services.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1})
+				if err != nil {
+					return 0, err
+				}
+				return result.(*client.EstimateResponse).Revenue, nil
+			}, func(ctx context.Context, env Env, input parkingRateInput, revenue float64) error {
 				row := tables.Tariff{ID: input.ID, Name: "Central", Status: "draft"}
 				row.UpdatedAt.Time, row.UpdatedAt.Valid = env.Clock.Now(), true
 				if _, err := tables.Tariffs.Put(ctx, env.Tx, row, platform.Absent); err != nil {
-					return parkingRateOutput{}, err
+					return err
 				}
-				if _, err := env.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1}); err != nil {
-					return parkingRateOutput{}, err
-				}
-				return parkingRateOutput{Rated: true}, env.Publish("tariff.rated", map[string]string{"tariff": input.ID})
-			},
+				return env.Publish("tariff.rated", map[string]any{"tariff": input.ID, "revenue": revenue})
+			}),
 		})
 	})
 	if err != nil {
@@ -586,12 +622,15 @@ func rateEstimateRoutes(test *testing.T, optimizer *Optimizer, refuseRetry bool)
 					return nil
 				}
 			} else {
-				endpoint.Steps = func(ctx context.Context, env Env, _ struct{}, input parkingRateInput) (estimateOutput, error) {
-					if _, err := env.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1}); err != nil {
-						return estimateOutput{}, err
-					}
-					return estimateOutput{Price: 12}, nil
-				}
+				return Ask(runtime, service, AskEndpoint[parkingRateInput, estimateOutput]{
+					Name: name, Route: route, Tenant: endpoint.Tenant, Permission: "read",
+					Bind: endpoint.Bind, Validate: endpoint.Validate, Transient: endpoint.Transient,
+					Authorize: func(platform.Identity, parkingRateInput) error { return nil },
+					Ask: func(ctx context.Context, services Services, input parkingRateInput) (estimateOutput, error) {
+						_, err := services.Optimizer.EstimateRates(ctx, &client.EstimateRequest{FacilityId: input.ID, Days: 1})
+						return estimateOutput{Price: 12}, err
+					},
+				})
 			}
 			return Serve(runtime, service, endpoint)
 		}

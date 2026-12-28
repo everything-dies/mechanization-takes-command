@@ -13,7 +13,7 @@ import (
 
 type operationIDKey struct{}
 
-// OperationID returns the stable identity of the tracked Process running in ctx.
+// OperationID returns the stable identity for both Prepare and Process of a tracked attempt.
 func OperationID(ctx context.Context) string {
 	id, _ := ctx.Value(operationIDKey{}).(string)
 	return id
@@ -49,6 +49,7 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 	if scope.regional {
 		tenant = ""
 	}
+	var accepted platform.Operation
 	err := runtime.transaction(ctx, tenant, func(tx *traced) error {
 		operation, err := operations.Lock(ctx, tx, endpoint.Name, id)
 		if err != nil {
@@ -67,6 +68,7 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 		if state.State != "running" || state.Attempts != attempt {
 			return platform.ErrUnavailable
 		}
+		accepted = operation
 		if operation.State == "succeeded" {
 			return nil
 		}
@@ -82,12 +84,39 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 
 	// A changed River row must invalidate the snapshot used to complete this attempt.
 	scope.isolation = platform.RepeatableRead
-	business := scope.context(ctx)
+	business := scope.context(platform.WithTrace(ctx, accepted.TraceID))
+	business = context.WithValue(business, operationIDKey{}, id)
+	recordFailure := func(failure error) error {
+		// The attempt context may already be cancelled.
+		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), endpoint.Tracked.Timeout)
+		defer cancel()
+		return endpoint.recordTrackedFailure(persist, runtime, tenant, id, attempt, failure)
+	}
+	var input I
+	caller := platform.Identity{Tenant: tenant}
+	if accepted.State != "succeeded" {
+		if decodeErr := decodeTracked(accepted, &caller, &input); decodeErr != nil {
+			return recordFailure(decodeErr)
+		}
+		if endpoint.Prepare != nil {
+			endpoint.Process, err = endpoint.Prepare(business, services, input)
+			if err != nil {
+				return recordFailure(err)
+			}
+		}
+	}
 	var failure error
 	err = runtime.transaction(business, tenant, func(tx *traced) error {
 		operation, lockError := operations.Lock(business, tx, endpoint.Name, id)
 		if lockError != nil {
 			return lockError
+		}
+		state, stateErr := jobs.State(business, tx, job)
+		if stateErr != nil {
+			return stateErr
+		}
+		if operation.Job != job || operation.Region != runtime.Deps.Region || state.State != "running" || state.Attempts != attempt {
+			return platform.ErrUnavailable
 		}
 		if operation.State == "succeeded" {
 			return jobs.Complete(business, tx, job)
@@ -99,7 +128,8 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 			return platform.ErrUnavailable
 		}
 
-		failure = endpoint.executeTracked(business, runtime, services, tx, operation)
+		env := Env{Tx: tx, Caller: caller, Clock: runtime.Deps.Clock, Flags: runtime.flags(business, tenant, endpoint.Flags)}
+		failure = endpoint.runProcess(business, env, input)
 		tx.publishMutex.Lock()
 		if tx.firstStageError != nil {
 			failure = tx.firstStageError
@@ -119,19 +149,14 @@ func (endpoint Endpoint[I, R, O]) runTracked(ctx context.Context, runtime *Runti
 		return err
 	}
 
-	// The attempt context may already be cancelled. Record the outcome after rollback.
-	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), endpoint.Tracked.Timeout)
-	defer cancel()
-	return endpoint.recordTrackedFailure(persist, runtime, tenant, id, attempt, err)
+	return recordFailure(err)
 }
 
-func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *Runtime, services Services, tx *traced, operation platform.Operation) error {
+func decodeTracked[I any](operation platform.Operation, caller *platform.Identity, input *I) error {
 	var stored trackedInput
-	var input I
-	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || json.Unmarshal(stored.Input, &input) != nil {
+	if json.Unmarshal(operation.Input, &stored) != nil || stored.Version != 1 || json.Unmarshal(stored.Input, input) != nil {
 		return ErrMalformed
 	}
-	caller := platform.Identity{Tenant: tx.tenant}
 	kind, principal, ok := strings.Cut(operation.Principal, ":")
 	switch {
 	case ok && kind == "user" && principal != "":
@@ -141,10 +166,7 @@ func (endpoint Endpoint[I, R, O]) executeTracked(ctx context.Context, runtime *R
 	default:
 		return ErrMalformed
 	}
-	ctx = platform.WithTrace(ctx, operation.TraceID)
-	ctx = context.WithValue(ctx, operationIDKey{}, operation.ID)
-	tx.ctx = ctx
-	return endpoint.runProcess(ctx, Env{Tx: tx, Caller: caller, Services: services, Flags: runtime.flags(ctx, caller.Tenant, endpoint.Flags)}, input)
+	return nil
 }
 
 func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runtime *Runtime, tenant string, id string, attempt int, failure error) error {
@@ -172,6 +194,9 @@ func (endpoint Endpoint[I, R, O]) recordTrackedFailure(ctx context.Context, runt
 		}
 		if state.State != "running" || state.Attempts != attempt {
 			return nil
+		}
+		if err := runtime.Deps.Jobs.FenceAttempt(ctx, tx, operation.Job, attempt); err != nil {
+			return err
 		}
 		operation.FailureCode = code
 		if code != "retryable" {

@@ -152,8 +152,8 @@ func TestFlowSubmissionSettings(test *testing.T) {
 	endpoint.Roles, endpoint.Allowance = []string{"pricing-officer"}, &factory.Allowance{Rate: 0.001, Burst: 1}
 	begin := endpoint.Begin
 	endpoint.Begin = func(ctx context.Context, env factory.Env, id string, input pilot.Input) (pilot.State, error) {
-		if env.Has("experimentation") || env.Clock == nil {
-			test.Errorf("Begin has the outside service = %t, a clock = %t, want only the clock", env.Has("experimentation"), env.Clock != nil)
+		if env.Clock == nil {
+			test.Errorf("Begin did not receive the clock")
 		}
 		return begin(ctx, env, id, input)
 	}

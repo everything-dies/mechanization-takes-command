@@ -128,7 +128,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 func (env Env) Region() string
 ```
 
-**`factory.Services`** gives `Optional` and saga steps the runtime clock. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
+**`factory.Services`** provides outside service handles, the logger and the clock to functions such as `Prepare`, `Ask`, `Optional` and saga steps. Transactional functions receive `factory.Env`, which has no service handles. Use `env.Clock` or `services.Clock` for current time and waits. The generator rejects `time.Now` and `time.Sleep` in feature code.
 
 **`platform.Tx`** (the type of `env.Tx`):
 
@@ -179,6 +179,7 @@ Declare the types that the build names, with these exact names. Their fields are
 | `State` | saga, flow | what the work knows and remembers |
 | `Callback` | callback flow | the decoded signed JSON body or an alias of `factory.StoredFile` for a file callback |
 | `Result` | flow | the public result of the outside work |
+| `Prepared` | tracked process, consumer | data returned by `Prepare` for one attempt |
 | `Event` | consumer, projection | the body of one message |
 | `View` | projection | the read model of one key |
 | `Tick` | schedule | the invocation's region, optional tenant, scheduled time, start time, stable key and optional cutoff |
@@ -692,7 +693,16 @@ An idempotent declaration also requires `Same`. Admission commits the operation,
 
 At `finishedAt + tracked.retain`, a terminal status and its acceptance stop being served. A River cleanup job runs at leader startup and hourly, deleting expired terminal operation records and their keyed acceptances in the same city transaction.
 
-Tracked process inputs cannot use `path`, `query` or `form` binding tags, or omit a field with `json:"-"`. Tracked endpoints cannot use a custom `Bind` function. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+Tracked process inputs cannot use `path`, `query` or `form` binding tags, or omit a field with `json:"-"`. Tracked endpoints cannot use a custom `Bind` function. A route can still select the city through its tenant declaration. A tracked worker restores the principal, trace, and any city scope from the acceptance record. Regional work has no city scope and can write only to its declared shared tables. `func OperationID(ctx context.Context) string` returns the operation's stable identity to `Prepare` and `Process`. Its writes, `succeeded` status and River job completion share one transaction. A redelivery can complete a committed operation without applying it again.
+
+A tracked process that needs an outside service declares `Prepared` and both functions in `contracts.go`.
+
+```go
+func Prepare(ctx context.Context, services factory.Services, input Input) (Prepared, error)
+func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) error
+```
+
+The worker claims the attempt, runs `Prepare` outside the transaction, then checks the attempt again before calling `Process`. A crash can repeat `Prepare`. Pass `factory.OperationID(ctx)` as the stable key for each outside write. Use a saga or flow for work that cannot safely repeat. Omit `Prepare` to keep the three-argument `Process`.
 
 Tracked work requires a writable transaction. Transient errors use the job's attempt budget, and delayed retries count toward waiting capacity. Refusals end the operation immediately. A terminal status contains a fixed `error.code` of `refused`, `failed`, `discarded` or `cancelled`. Status reads reconcile discarded and cancelled jobs with River after a worker crash.
 
@@ -983,6 +993,15 @@ func Poison(err error) bool      // optional
 func Transient(err error) bool   // optional
 ```
 
+A consumer in `once` or `latest` mode can declare `Prepared` and these two functions to use an outside service.
+
+```go
+func Prepare(ctx context.Context, services factory.Services, event Event) (Prepared, error)
+func Handle(ctx context.Context, env factory.Env, event Event, prepared Prepared) error
+```
+
+The runtime calls `Prepare` after resolving the tenant and identity or stamp, before opening the transaction that checks the marker or watermark. Duplicate and stale deliveries can therefore repeat `Prepare`. Use `Identify(event)` as the stable key for an outside write in `once` mode. In `latest` mode use a stable event identity and account for out-of-order deliveries. Use a saga or flow if the call cannot safely repeat. A preparation error follows the delivery failure policy and leaves the marker or watermark unchanged.
+
 For a file consumer, use this signature for `Handle`. It receives the decoded rows in file order.
 
 ```go
@@ -1190,8 +1209,8 @@ func Discard(ctx context.Context, env factory.Env, state State, result Result) e
 func Transient(err error) bool // optional in poll and callback modes
 ```
 
-`Begin` returns the initial `State` to save. It runs in the submission's transaction, so
-`env.Services` holds the clock and no outside service. In poll and callback modes, `Dispatch` sends one
+`Begin` returns the initial `State` to save. It runs in the submission's transaction
+with access to `env.Clock`. In poll and callback modes, `Dispatch` sends one
 outside attempt per job using the supplied key. Declare the start operation without `repeatable` in the service
 catalogue. Submission commits the run and its tracked job together. The queue is named for the
 flow and `Dispatch` receives `<runId>/dispatch`. `Poll` observes pending, successful or failed
@@ -1209,7 +1228,7 @@ The runtime checks the run in a read-only city transaction, then conditionally c
 the completion transaction. It can reuse an existing object when its checksum and size match. `factory.StoredFile`
 carries the bucket, object name, content type, size and SHA-256 checksum. `Complete` gets this reference when the
 runtime locks the run and commits the result, completion hash and any notification together.
-`Complete` runs in the city transaction with the saved state. Its `env.Services` contains only the clock.
+`Complete` runs in the city transaction with the saved state.
 An error of `Complete` rolls back the transaction. The partner can sign a retry to reuse any saved file.
 A callback can complete a pending run before dispatch finishes. A successful callback saves the result and moves the run to `completed`, or to `ready` with review.
 The same body bytes with a fresh signature return the current stored status for a completed or reviewed run.
@@ -1227,7 +1246,7 @@ while the run is pending.
 Malformed events, empty run IDs and city mismatches go straight to the dead letter queue. An unknown
 run uses its attempts. A run with a newer saved state is retried without counting an attempt. A completion
 for an open run after expiry commits `timed_out` and is acknowledged. A run in `ready` or an ended state
-acknowledges repeats. `Complete` receives only the clock in `env.Services`. Its result and any publications
+acknowledges repeats. The result of `Complete` and any publications
 commit together, or roll back on error.
 
 A successful poll saves the result and moves a reviewed run to `ready`. The decision routes
@@ -1236,7 +1255,7 @@ city and 503 for a newer saved state version. The first valid decision ends the 
 that decision returns 200 with the saved status. The opposite decision and decisions on other
 ineligible states return 409. A decision after `expiresAt` ends the run as `timed_out` and
 returns 409. `Apply` or `Discard` runs in the city transaction with the saved
-state and result after guard removal. Its `env.Services` contains only the clock. A contract
+state and result after guard removal. A contract
 error rolls back the decision, the guard removal and any business writes.
 
 A flow with a `guard` protects one row while its run is open. The submission first saves the

@@ -114,7 +114,7 @@ func TestAFailedPublishRollsBackTheTransaction(test *testing.T) {
 					Name:    "example",
 					Process: func(_ context.Context, env Env, _ struct{}) error { return work(env) },
 				}
-				err := endpoint.process(runtime, Services{}, job[struct{}]{caller: platform.Identity{Tenant: "acme"}})
+				err := endpoint.process(runtime, job[struct{}]{caller: platform.Identity{Tenant: "acme"}})
 				if scenario.marshal {
 					var unsupported *json.UnsupportedTypeError
 					if !errors.As(err, &unsupported) {

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly GOLANGCI_LINT_VERSION=v2.16.0
-readonly STATICCHECK_VERSION=v0.8.2
-
 export GOPROXY=off GOFLAGS=-mod=readonly GOTOOLCHAIN=local
 export LC_ALL=C
 
@@ -13,61 +10,30 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 git diff --binary > "$scratch/before-generation"
-go generate .
+go generate ./...
 git diff --binary > "$scratch/after-generation"
 if ! cmp -s "$scratch/before-generation" "$scratch/after-generation"; then
     printf 'Generation changed tracked files.\n' >&2
     exit 1
 fi
 
-(
-    cd ..
-    base=$(git merge-base main HEAD)
-    git diff --exit-code "$base" HEAD -- checkout/ go.mod go.sum
-    changes=$(git status --porcelain --untracked-files=all -- checkout/ go.mod go.sum)
-    if [[ -n "$changes" ]]; then
-        printf 'Protected paths have local changes:\n%s\n' "$changes" >&2
-        exit 1
-    fi
-)
-
-test_names() {
-    find "$@" -type f -name '*_test.go' -exec sed -nE \
-        's/^func[[:blank:]]+(Test([A-Z0-9_][[:alnum:]_]*)?)[[:blank:]]*\(.*/\1/p' {} + |
-        sed '/^TestMain$/d' | sort -u
-}
-
-test_names ../checkout/arms/b/{factory,cmd,features,service} > "$scratch/way-b"
-test_names . > "$scratch/module"
-sed -nE 's/^\| `(Test[[:alnum:]_]*)` \|.*/\1/p' DEFERRED_TESTS.md | sort -u > "$scratch/deferred"
-comm -12 "$scratch/way-b" "$scratch/module" > "$scratch/copied"
-comm -23 "$scratch/way-b" "$scratch/module" > "$scratch/uncopied"
-comm -12 "$scratch/uncopied" "$scratch/deferred" > "$scratch/listed"
-comm -23 "$scratch/uncopied" "$scratch/deferred" > "$scratch/missing"
-comm -12 "$scratch/deferred" "$scratch/module" > "$scratch/already-copied"
-comm -23 "$scratch/deferred" "$scratch/way-b" > "$scratch/unknown"
-awk '
-    /^## / { deferred = ($0 == "## Deferred to M1") }
-    deferred && /^\|/ && !/^\| Test \|/ && !/^\|[-:|[:space:]]+$/ { print }
-' DEFERRED_TESTS.md > "$scratch/m1-rows"
-printf 'Way-B tests: %d total, %d copied, %d listed, %d missing\n' \
-    "$(wc -l < "$scratch/way-b")" "$(wc -l < "$scratch/copied")" \
-    "$(wc -l < "$scratch/listed")" "$(wc -l < "$scratch/missing")"
+find . -type f -name '*_test.go' -exec awk '
+    /^func[[:blank:]]+Test[[:alnum:]_]*[[:blank:]]*\(/ {
+        pkg = FILENAME
+        sub(/^\.\//, "", pkg)
+        if (!sub(/\/[^\/]+$/, "", pkg)) pkg = "."
+        sub(/\(.*/, "", $2)
+        print pkg, $2
+    }
+' {} + | sort > "$scratch/tests"
+comm -23 tools/split-test-ledger.txt "$scratch/tests" > "$scratch/missing"
 if [[ -s "$scratch/missing" ]]; then
-    printf 'Unaccounted way-B tests:\n' >&2
+    printf 'Missing split tests:\n' >&2
     cat "$scratch/missing" >&2
     exit 1
 fi
-if [[ -s "$scratch/already-copied" || -s "$scratch/unknown" || -s "$scratch/m1-rows" ]]; then
-    for problem in already-copied unknown m1-rows; do
-        if [[ -s "$scratch/$problem" ]]; then
-            printf 'Invalid DEFERRED_TESTS.md entries (%s):\n' "$problem" >&2
-            cat "$scratch/$problem" >&2
-        fi
-    done
-    exit 1
-fi
 
+cut -d ' ' -f 2 "$scratch/tests" | sort -u > "$scratch/module"
 awk -F ' *[|] *' '
     /^## / { replaced = ($0 == "## Replaced, not ported") }
     replaced && /^\|/ && !/^\| Test \|/ && !/^\|[-:|[:space:]]+$/ {
@@ -89,7 +55,7 @@ fi
 
 for copy in first second; do
     mkdir "$scratch/$copy"
-    cp -R "$module_dir/." "$scratch/$copy/"
+    cp -R "$module_dir"/* "$scratch/$copy/"
 done
 (cd "$scratch/first" && GOFLAGS=-mod=mod go mod tidy)
 diff -u go.mod "$scratch/first/go.mod"

@@ -1,0 +1,93 @@
+# Mechanization Takes Command
+
+**mtc** is a contract-first Go backend framework. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
+
+| Kind | Use it for |
+| --- | --- |
+| `http` | A request, from authorization through a typed response |
+| `saga` | A sequence of external steps with compensation |
+| `consumer` | Message handling with deduplication and retries |
+| `projection` | An ordered read model built from events |
+| `schedule` | Recurring work, sweeps and polling |
+| `flow` | Durable work that waits for callbacks, events or deadlines |
+
+## Where the transaction starts
+
+Generated service clients live in `app.Services`. Transactional contracts receive a service-free `factory.Env`. Calling a generated client through that environment fails at compile time. For a tracked process that needs a remote result, declare both functions.
+
+```go
+func Prepare(ctx context.Context, services app.Services, input Input) (Prepared, error)
+func Process(ctx context.Context, env factory.Env, input Input, prepared Prepared) error
+```
+
+`Prepare` runs before the transaction and can repeat after a crash. Use a stable idempotency key for remote writes. A consumer can use the same split with `Event` and `Handle`. Use a saga or flow when repeating the call would be unsafe.
+
+The store targets PostgreSQL 17 with PostGIS 3.5. Core and application migrations have separate histories under one advisory lock. At startup the service checks forced row-level security and the policy definitions on tenant tables before serving traffic. Business writes and transactional outbox deliveries commit together. River runs the delivery jobs.
+
+## Quick start
+
+From a checkout with Go 1.27.5, a C compiler and a disposable PostgreSQL 17 / PostGIS 3.5 server, run the following. Set `STORETEST_DATABASE_URL` privately to an administrative connection that can create roles and databases. With it unset, the test fixture starts a container through Docker.
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local
+go mod download
+go mod tidy -diff
+./tools/verify-consumer.sh
+```
+
+The [script](tools/verify-consumer.sh) packages this checkout as `v0.1.0-test` in a temporary file proxy. It uses a fresh module cache and the existing download cache for dependencies. The version is local to this test. The [starter](tools/testdata/minimal/) contains a migration, a sqlc query, one HTTP feature and its test.
+
+Inside the empty application directory, with `repo` pointing to the checkout and the proxy configured, the script runs these commands without a `replace` directive.
+
+```sh
+core=github.com/everything-dies/mechanization-takes-command
+version=v0.1.0-test
+go mod init example.com/minimal-app
+go mod edit -require="$core@$version" -tool="$core/cmd/mtc" -tool=github.com/sqlc-dev/sqlc/cmd/sqlc
+go mod tidy
+cp -R "$repo/tools/testdata/minimal/." .
+GOFLAGS="-modcacherw -mod=mod" go generate ./...
+go mod tidy
+go build ./...
+go test -count=1 -v .
+```
+
+[`generate.go`](tools/testdata/minimal/generate.go) runs the following stages in order.
+
+```sh
+go tool mtc -schema store
+go tool sqlc generate -f store/sqlc.yaml
+go tool mtc -tables store
+go tool mtc
+```
+
+The first stage writes the matching core schema to `store/core-schema/`. Ignore that directory in Git. sqlc reads it alongside `store/migrations/`. The last two stages generate typed table handles and mount the feature.
+
+The test applies migrations, starts the generated service and sends `POST /notes` over loopback. The handler inserts and reads a note. After HTTP 201 the test opens fresh transactions to check that the writer's tenant can read the committed row and a second tenant gets `ErrNotFound`.
+
+## Working in this repository
+
+See the [contract reference](REFERENCE.md) for signatures and the [city parking service](examples/parking/) for a complete application. Its module path is `example.com/parking` so Go enforces the same `internal` boundary as for an external consumer. Its local replacement points to this checkout.
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local
+go mod download
+go -C tools/proto tool buf --version
+go -C examples/parking mod download
+go mod tidy -diff
+go -C examples/parking mod tidy -diff
+./verify.sh
+./examples/parking/verify.sh
+./tools/verify-consumer.sh
+./lint.sh
+```
+
+Each module checks generation, builds, runs vet and tests with the race detector. The [test ledger](tools/split-test-ledger.txt) records the baseline by package. Lint runs across both modules.
+
+## Merzbow — *Mechanization Takes Command*
+
+[![Mechanization Takes Command, Old Europa Cafe 2CD cover](https://www.oldeuropacafe.com/arch/img/13340/Merzbow---Mechanizatio-Takes-Command---OK---2xCD-.jpg)](https://www.oldeuropacafe.com/catalog/options/mechanization-takes-command.html)
+
+Masami Akita (Merzbow), *Mechanization Takes Command*. Released on cassette by ZSF in 1983 and [reissued on two CDs by Old Europa Cafe (OECD 336, 2024)](https://www.soundohm.com/product/mechanization-takes-comma). Dario Pontrandolfo designed the reissue cover shown above, drawing on Akita’s original cassette artwork.
+
+The code is licensed under [Apache-2.0](LICENSE). The repository license does not cover the album artwork.

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package occupancy.v1;
+
+option go_package = "example.com/parking/services/occupancy/client;occupancy";
+
+service Occupancy {
+  rpc GetOccupancy(GetOccupancyRequest) returns (GetOccupancyResponse);
+}
+
+message GetOccupancyRequest {
+  string facility_id = 1;
+}
+
+message GetOccupancyResponse {
+  int32 occupied_spaces = 1;
+  int32 capacity = 2;
+}

@@ -1,0 +1,49 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+      STORETEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/proto/go.sum
+            examples/parking/go.sum
+      - name: Populate the module cache for offline verification
+        run: |
+          go mod download
+          go -C tools/proto tool buf --version
+          go -C examples/parking mod download
+          go mod tidy -diff
+          go -C examples/parking mod tidy -diff
+      - run: ./verify.sh
+      - run: ./examples/parking/verify.sh
+      - run: ./tools/verify-consumer.sh
+      - run: ./lint.sh

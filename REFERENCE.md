@@ -1,6 +1,6 @@
 # The reference of the contracts
 
-This reference is for the agent that writes a feature. Read Part 1 completely. Then read only the part for the `kind` in your `feature.json`.
+Read Part 1 before writing a feature. Then read only the part for the `kind` in your `feature.json`.
 
 | Your `feature.json` has | Read |
 |---|---|
@@ -67,7 +67,7 @@ The build runs `go tool mtc -schema store`, `go tool sqlc generate -f store/sqlc
 
 Run database tests with `go test -race -p 1 ./...` so that one package at a time uses the PostgreSQL fixture server.
 
-Look at the examples in `features/`. There is one for each kind of work:
+The [parking features](examples/parking/features/) illustrate the contracts. Paths below are relative to the consumer module.
 
 | Example | It shows |
 |---|---|

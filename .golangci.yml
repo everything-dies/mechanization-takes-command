@@ -1,6 +1,3 @@
-# The Go framework's linters (way B: checkout/arms/b, without B+'s harness in plus/). Run them with ./lint.sh.
-# This file stays at the repository root: the runner copies only checkout/arms/b, the platform, the team rules and
-# go.mod into an agent's workspace, so no agent sees it.
 version: "2"
 run:
   tests: true

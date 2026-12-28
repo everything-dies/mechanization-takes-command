@@ -1,0 +1,66 @@
+cmd/mtc/cache.go
+  s_6411ebd89054a8::t_1f7497ec3eb635 10-11
+factory/outbox_replay_test.go
+  s_6411ebd89054a8::t_4a88d445dc2ee8 57-61
+  s_6411ebd89054a8::t_3472e4f61bf0c9 6,9-11,32-56
+  s_6411ebd89054a8::t_4d211ad9ec5423 62
+cmd/mtc/declaration.go
+  s_6411ebd89054a8::t_ae33fbba25189e 56
+cmd/mtc/outbox.go
+  s_6411ebd89054a8::t_0fcb37389c9c13 36
+  s_6411ebd89054a8::t_fc0773074465cd 48-50
+  s_6411ebd89054a8::t_199b9918db728f 37,51-52
+cmd/mtc/vocabulary.go
+  s_6411ebd89054a8::t_ae33fbba25189e 483
+  s_6411ebd89054a8::t_0fcb37389c9c13 56-58
+factory/endpoint.go
+  s_6411ebd89054a8::t_1f7497ec3eb635 206-207,400,402-424,428-429,431,477-480
+  s_6411ebd89054a8::t_fc0773074465cd 224
+  s_6411ebd89054a8::t_323ad42c7418d4 363,365-369,401,481
+  s_6411ebd89054a8::t_9ba625a198c5e9 364
+  s_6411ebd89054a8::t_bd14f830fbadea 285
+  s_6411ebd89054a8::t_bbe5eee919705c 425-427,430
+cmd/mtc/replay_test.go
+  s_6411ebd89054a8::t_ef450e148ba5c0 37-41,44-49
+  s_6411ebd89054a8::t_0fcb37389c9c13 42-43
+  s_6411ebd89054a8::t_ae33fbba25189e 21
+REFERENCE.md
+  s_6411ebd89054a8::t_9ba625a198c5e9 391
+  s_6411ebd89054a8::t_ef450e148ba5c0 201,305,409,455
+  s_6411ebd89054a8::t_87607889081826 312
+cmd/mtc/main.go
+  s_6411ebd89054a8::t_fc0773074465cd 1596,1600
+  s_6411ebd89054a8::t_bd14f830fbadea 987-992,1397,1399-1400,1599
+  s_6411ebd89054a8::t_0fcb37389c9c13 1597-1598
+  s_6411ebd89054a8::t_ae33fbba25189e 364-365
+  s_6411ebd89054a8::t_ef450e148ba5c0 1398
+factory/cache_test.go
+  s_6411ebd89054a8::t_ef450e148ba5c0 305-332,361-362
+  s_6411ebd89054a8::t_4a88d445dc2ee8 350,363-400
+  s_6411ebd89054a8::t_f8a62a06250019 334,337,339-340,342,344,346-349,355-357,360,401-435
+  s_6411ebd89054a8::t_b8f2999c211c8b 7,333,335-336,338,341,343,345,351-354,358-359
+cmd/mtc/cache_test.go
+  s_6411ebd89054a8::t_23b3455dd40b7e 97-98,171-183
+factory/cache_caller_test.go
+  s_6411ebd89054a8::t_19392d435ce614 116
+factory/replay.go
+  s_6411ebd89054a8::t_fb2682a80d01ae 4,10,20,68-80
+platform/postgres/outbox.go
+  s_6411ebd89054a8::t_b618bba40a2115 87-90,98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "52cc7ab9c5eab8763ec1d0f344d95f193e19d7d2",
+  "prompts": {},
+  "sessions": {
+    "s_6411ebd89054a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be4b-fa4a-7730-9be2-8d62534783a3",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

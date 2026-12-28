@@ -60,7 +60,7 @@ var startServer = sync.OnceValues(func() (*server, error) {
 })
 
 // New gives the test a migrated pool running as the application role, after any privileged fixture setup.
-func New(test *testing.T, setup ...string) *pgxpool.Pool {
+func New(test testing.TB, setup ...string) *pgxpool.Pool {
 	test.Helper()
 	server, err := startServer()
 	if err != nil {
@@ -91,7 +91,7 @@ func New(test *testing.T, setup ...string) *pgxpool.Pool {
 }
 
 // Admin returns a privileged connection to the same cloned database as pool.
-func Admin(test *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
+func Admin(test testing.TB, pool *pgxpool.Pool) *pgxpool.Pool {
 	test.Helper()
 	server, err := startServer()
 	if err != nil {
@@ -310,7 +310,7 @@ func (server *server) stop(ctx context.Context) error {
 	return cleanupError
 }
 
-func (server *server) clone(test *testing.T, template string) *pgxpool.Config {
+func (server *server) clone(test testing.TB, template string) *pgxpool.Config {
 	test.Helper()
 	name := server.databaseName()
 	test.Cleanup(func() {
@@ -334,7 +334,7 @@ func (server *server) clone(test *testing.T, template string) *pgxpool.Config {
 	}
 	config := server.admin.Config()
 	config.ConnConfig.Database = name
-	config.MaxConns = 4
+	config.MaxConns = 16
 	return config
 }
 
@@ -343,7 +343,7 @@ func (server *server) drop(ctx context.Context, name string) error {
 	return err
 }
 
-func open(test *testing.T, config *pgxpool.Config) *pgxpool.Pool {
+func open(test testing.TB, config *pgxpool.Config) *pgxpool.Pool {
 	test.Helper()
 	pool, err := pgxpool.NewWithConfig(test.Context(), config)
 	if err != nil {
@@ -371,7 +371,7 @@ func randomSuffix() string {
 }
 
 // CoreMigrations prepares a migrated fixture for rollback of core migrations.
-func CoreMigrations(test *testing.T, admin *pgxpool.Pool) *goose.Provider {
+func CoreMigrations(test testing.TB, admin *pgxpool.Pool) *goose.Provider {
 	test.Helper()
 	database := stdlib.OpenDBFromPool(admin)
 	test.Cleanup(func() {

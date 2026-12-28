@@ -34,7 +34,8 @@ go run "$scratch/pack.go" "$core" "$version" > "$proxy/$version.zip"
 
 # A fresh cache prevents a previous build of the same test version from winning.
 downloads=$(go env GOMODCACHE)/cache/download
-export GOPROXY="file://$scratch/proxy,file://$downloads"
+proxy_tail=${MTC_CONSUMER_PROXY_FALLBACK:-}
+export GOPROXY="file://$scratch/proxy,file://$downloads${proxy_tail:+,$proxy_tail}"
 export GOMODCACHE="$scratch/cache" GOSUMDB=off GOFLAGS=-modcacherw
 cd "$scratch/app"
 go mod init example.com/minimal-app

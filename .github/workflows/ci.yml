@@ -45,5 +45,8 @@ jobs:
           go -C examples/parking mod tidy -diff
       - run: ./verify.sh
       - run: ./examples/parking/verify.sh
-      - run: ./tools/verify-consumer.sh
+      - name: Verify external consumer via file proxy
+        env:
+          MTC_CONSUMER_PROXY_FALLBACK: https://proxy.golang.org,direct
+        run: ./tools/verify-consumer.sh
       - run: ./lint.sh

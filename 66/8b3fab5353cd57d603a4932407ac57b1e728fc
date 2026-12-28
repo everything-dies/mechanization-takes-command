@@ -1,0 +1,63 @@
+cmd/mtc/main.go
+  s_1cd92b198c16cd::t_a320d58642a732 442-445,1096,1595,1603-1607
+cmd/mtc/vocabulary.go
+  s_1cd92b198c16cd::t_a320d58642a732 47,168,272-273,277-281,294-297,309,314-317,319,519
+factory/flow_callback.go
+  s_1cd92b198c16cd::t_b3b7e49f4bedb0 70-84
+cmd/mtc/flow.go
+  s_1cd92b198c16cd::t_a320d58642a732 54-57,146-150,174,179-180,195,222,224
+  s_1cd92b198c16cd::t_d7991be439b380 223
+REFERENCE.md
+  s_1cd92b198c16cd::t_02a8f2bde7c478 1246-1247,1253,1255-1256,1258,1272,1280-1281,1288,1298-1300,1302,1307-1308,1312,1316-1320,1325-1329,1360-1362,1371-1376,1383-1401,1406-1409,1470
+platform/flows.go
+  s_1cd92b198c16cd::t_4debe27ad30f76 35-67
+cmd/mtc/declaration.go
+  s_1cd92b198c16cd::t_a320d58642a732 56
+factory/lifecycle.go
+  s_1cd92b198c16cd::t_b3b7e49f4bedb0 171,179-183,190
+factory/flow_access_test.go
+  s_1cd92b198c16cd::t_f717ce4c162f62 1-98,100,105-155,166-237
+  s_1cd92b198c16cd::t_93d37ae0ac7eec 99,101-104
+  s_1cd92b198c16cd::t_3e9f8654f47d0a 156-165
+factory/flow_schedule.go
+  s_1cd92b198c16cd::t_b3b7e49f4bedb0 138-139,141
+examples/parking/integration/flow_callback_test.go
+  s_1cd92b198c16cd::t_9d631c6343e844 347
+  s_1cd92b198c16cd::t_93d37ae0ac7eec 324-346,348-393
+platform/postgres/flows.go
+  s_1cd92b198c16cd::t_4debe27ad30f76 19,201,204-216,218-220,222,224-232,236-239,242-270
+  s_1cd92b198c16cd::t_3e9f8654f47d0a 241
+  s_1cd92b198c16cd::t_6f8bdd30fce005 221,223
+cmd/mtc/reference_test.go
+  s_1cd92b198c16cd::t_a320d58642a732 107
+cmd/mtc/flow_test.go
+  s_1cd92b198c16cd::t_37ff9256ddbc45 164-219
+factory/flow_access.go
+  s_1cd92b198c16cd::t_4debe27ad30f76 1-94
+factory/flow_state.go
+  s_1cd92b198c16cd::t_b3b7e49f4bedb0 194,196-201,234-242
+  s_1cd92b198c16cd::t_e718e4275a6ba7 243
+factory/flow.go
+  s_1cd92b198c16cd::t_3e9f8654f47d0a 70-72,158-160
+  s_1cd92b198c16cd::t_b3b7e49f4bedb0 37-53,60,64,73-76,87-88,94,99-102,128-132,145,157,161,168-173,193-195,245-250,305,324-325
+  s_1cd92b198c16cd::t_6f8bdd30fce005 285-286,297,304
+  s_1cd92b198c16cd::t_fd48d2521ddd09 251,326
+cmd/mtc/generate_test.go
+  s_1cd92b198c16cd::t_a320d58642a732 230-231,274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "668b3fab5353cd57d603a4932407ac57b1e728fc",
+  "prompts": {},
+  "sessions": {
+    "s_1cd92b198c16cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be86-4b70-78a0-9ded-6f90477f1c53",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

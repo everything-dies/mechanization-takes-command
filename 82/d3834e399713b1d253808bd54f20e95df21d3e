@@ -1,0 +1,77 @@
+internal/migrations/00046_tracked_result.sql
+  s_917a59938b714b::t_eff8a882b42ba9 1-9
+factory/tracked_test.go
+  s_917a59938b714b::t_f128210c873f56 54,137
+platform/work.go
+  s_917a59938b714b::t_eff8a882b42ba9 72
+factory/process_worker.go
+  s_917a59938b714b::t_5f7c4cdd03034b 11,28-33,94-96,106,109,114-122,130,152-162,164,179-217,219,231-233
+REFERENCE.md
+  s_917a59938b714b::t_cf503d5e7a5482 201,761-762
+  s_917a59938b714b::t_32ebabead072b9 183,195,395,401,423,436,706-708,719-760,846
+  s_917a59938b714b::t_494840ac0d670d 771
+  s_917a59938b714b::t_2a2dbb75205a0f 763
+cmd/mtc/list_test.go
+  s_917a59938b714b::t_f47e1d69027eda 46
+factory/contracts.go
+  s_917a59938b714b::t_5f7c4cdd03034b 44
+cmd/mtc/main.go
+  s_917a59938b714b::t_cf503d5e7a5482 999-1002
+  s_917a59938b714b::t_f47e1d69027eda 131,180,246,329-330,333-345,378-379,608-614,649-650,973-976,991,996-998,1003-1006,1013,1266-1268,1339,1477-1482,1611-1613,1634-1636,1688-1693,1695
+  s_917a59938b714b::t_2c15444531c336 331-332
+factory/tracked_process_test.go
+  s_917a59938b714b::t_2c15444531c336 179,186,189
+  s_917a59938b714b::t_de998601370106 1-89,91-103,126-178,180-185,187-188,190-246,252-269
+  s_917a59938b714b::t_cf503d5e7a5482 90,104-125,248-250
+  s_917a59938b714b::t_c86c8e2c6656ba 247,251
+cmd/mtc/vocabulary.go
+  s_917a59938b714b::t_f47e1d69027eda 230-232,459-467,493
+platform/postgres/operation_retention.go
+  s_917a59938b714b::t_c86c8e2c6656ba 22-23,49,57,62
+  s_917a59938b714b::t_de998601370106 21,24-25,38-48,55-56,58-61,63-68
+cmd/mtc/tracked_test.go
+  s_917a59938b714b::t_c86c8e2c6656ba 4,82-132
+  s_917a59938b714b::t_36d96fb0ad9080 133-135
+factory/tracked.go
+  s_917a59938b714b::t_2c15444531c336 78,82-83,107,111
+  s_917a59938b714b::t_214dca766d54f2 18,21-22,39,48,102,168
+  s_917a59938b714b::t_494840ac0d670d 90-91
+  s_917a59938b714b::t_5f7c4cdd03034b 5-6,9,19-20,24-28,49-62,64-66,68-77,103-104,141,148-167
+  s_917a59938b714b::t_eff8a882b42ba9 237-239
+  s_917a59938b714b::t_b3dda10013ec62 169
+factory/services.go
+  s_917a59938b714b::t_5f7c4cdd03034b 46,49-58
+  s_917a59938b714b::t_f128210c873f56 45,47-48,59-60
+factory/endpoint.go
+  s_917a59938b714b::t_5f7c4cdd03034b 107-124,193-194,227-230,278-279,329-334,337,743,751-761,763
+  s_917a59938b714b::t_cf503d5e7a5482 197-200,335-336,728-731
+  s_917a59938b714b::t_f128210c873f56 96,192,226,240-241,277,327,365,734-735
+internal/documents/names.go
+  s_917a59938b714b::t_5f7c4cdd03034b 9-10
+examples/parking/store/internal/sqlc/zz_models.go
+  s_917a59938b714b::t_e9e24ed5df63b0 274
+platform/postgres/operations.go
+  s_917a59938b714b::t_eff8a882b42ba9 78,100,120,123
+factory/flow_callback.go
+  s_917a59938b714b::t_214dca766d54f2 197,206,209-210,213,221
+internal/testconsumer/store/internal/sqlc/zz_models.go
+  s_917a59938b714b::t_832021e1287219 274
+internal/testconsumer/store/tables/zz_catalog.json
+  s_917a59938b714b::t_1cf919e15e05d6 1542-1567
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "82d3834e399713b1d253808bd54f20e95df21d3e",
+  "prompts": {},
+  "sessions": {
+    "s_917a59938b714b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2be59-0758-7113-a1fd-5e618b1b2181",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

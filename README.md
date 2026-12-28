@@ -86,7 +86,7 @@ Each module checks generation, builds, runs vet and tests with the race detector
 
 ## Merzbow — *Mechanization Takes Command*
 
-[![Merzbow — Mechanization Takes Command (1983 ZSF Produkt ZSFM 02 C-90 cassette J-card)](docs/mechanization-takes-command-1983-cover.jpg)](https://www.youtube.com/watch?v=QXr6IFam7Ec)
+[![Merzbow — Mechanization Takes Command (1983 ZSF Produkt ZSFM 02 C-90 cassette J-card)](docs/mechanization-takes-command-1983-jcard.jpg)](https://www.youtube.com/watch?v=QXr6IFam7Ec)
 
 The project takes its name from **Merzbow** (Masami Akita)’s 1983 C-90 cassette album ***Mechanization Takes Command*** (`ZSFM 02`, click the J-card above to listen on YouTube), originally released on his Tokyo imprint **ZSF Produkt** and later [reissued as a 2CD edition by Old Europa Cafe (OECD 336, 2024)](https://www.soundohm.com/product/mechanization-takes-comma).
 

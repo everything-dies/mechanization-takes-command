@@ -146,17 +146,22 @@ func TestFlowSweepReleasesPilotGuard(test *testing.T) {
 	}
 }
 
-func TestFlowGuardRace(test *testing.T) {
+func TestFlowGuardRaceIsolationAndReplace(test *testing.T) {
 	for _, isolation := range []platform.Isolation{platform.ReadCommitted, platform.RepeatableRead, platform.Serializable} {
 		for _, order := range []string{"submission first", "edit first"} {
 			test.Run(string(isolation)+"/"+order, func(test *testing.T) {
-				runGuardRace(test, isolation, order == "submission first")
+				runGuardRace(test, isolation, order == "submission first", false)
 			})
 		}
 	}
+	for _, order := range []string{"submission first", "replace first"} {
+		test.Run("replace/"+order, func(test *testing.T) {
+			runGuardRace(test, platform.ReadCommitted, order == "submission first", true)
+		})
+	}
 }
 
-func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst bool) {
+func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst, replace bool) {
 	test.Helper()
 	pool := sampleSizePool(test)
 	deps := sampleSizeDependencies(pool, false)
@@ -183,6 +188,13 @@ func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst boo
 	options := platform.TxOptions{Tenant: "lisbon", Isolation: isolation}
 	update := func(tx platform.Tx, row tables.PricePilot) error {
 		row.EndsAt.Time = row.EndsAt.Time.Add(time.Hour)
+		if replace {
+			riverside, err := tables.PricePilots.Get(ctx, tx, "riverside")
+			if err != nil {
+				return err
+			}
+			return tables.PricePilots.Replace(ctx, tx, store.All[tables.PricePilot](), []tables.PricePilot{row, riverside})
+		}
 		_, err := tables.PricePilots.Put(ctx, tx, row, row.Version)
 		return err
 	}
@@ -212,9 +224,13 @@ func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst boo
 	submission := make(chan *httptest.ResponseRecorder, 1)
 	workers.Go(func() { submission <- requestSampleSize(ctx, service, sampleSizeSubmit, "pilot-guard-race") })
 	readBegin := func() time.Time {
+		test.Helper()
 		select {
 		case end := <-beginRead:
 			return end
+		case answer := <-submission:
+			test.Fatalf("submission returned %d %s before Begin read the pilot", answer.Code, answer.Body)
+			return time.Time{}
 		case <-ctx.Done():
 			test.Fatalf("Begin did not read the pilot: %v", ctx.Err())
 			return time.Time{}
@@ -229,18 +245,21 @@ func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst boo
 		close(editAllowed)
 	}
 	admin := storetest.Admin(test, pool)
-	awaitStatus(test, "a writer blocked on the pilot row", func() bool {
-		var blocked bool
-		err := admin.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
-			AND query LIKE '%price_pilots%' AND wait_event_type = 'Lock' AND cardinality(pg_blocking_pids(pid)) > 0)`).Scan(&blocked)
-		if err != nil {
-			test.Fatalf("observe the blocked pilot writer: %v", err)
-		}
-		return blocked
-	})
+	waitFlowLocks(test, ctx, admin, 0, "price_pilots", 1)
 	close(commitEdit)
+	assertEnd := func(want time.Time) {
+		test.Helper()
+		var persisted time.Time
+		if err := admin.QueryRow(ctx, `SELECT ends_at FROM public.price_pilots WHERE tenant = 'lisbon' AND id = 'central'`).Scan(&persisted); err != nil || !persisted.Equal(want) {
+			test.Fatalf("stored ends_at = %s, error = %v, want %s", persisted, err, want)
+		}
+	}
 	if !submitFirst {
 		wantEnd = oldEnd.Add(time.Hour)
+		if err := waitRelayEvent(test, ctx, editResult); err != nil {
+			test.Fatalf("edit committed first with error %v, want success", err)
+		}
+		assertEnd(wantEnd)
 		if end := readBegin(); !end.Equal(wantEnd) {
 			test.Fatalf("Begin saw ends_at %s, want the committed edit %s", end, wantEnd)
 		}
@@ -254,29 +273,20 @@ func runGuardRace(test *testing.T, isolation platform.Isolation, submitFirst boo
 	case <-ctx.Done():
 		test.Fatalf("submission never returned: %v", ctx.Err())
 	}
-	select {
-	case err := <-editResult:
-		if submitFirst {
-			if errors.Is(err, platform.ErrRetryTransaction) {
-				err = deps.Store.Transaction(ctx, options, func(tx platform.Tx) error {
-					row, readError := tables.PricePilots.Get(ctx, tx, "central")
-					if readError != nil {
-						return readError
-					}
-					return update(tx, row)
-				})
-			}
-			if status, _ := factory.Answer(err); !errors.Is(err, platform.ErrGuarded) || status != http.StatusConflict {
-				test.Fatalf("edit after submission = %v (HTTP %d), want ErrGuarded (409)", err, status)
-			}
-		} else if err != nil {
-			test.Fatalf("edit committed first with error %v, want success", err)
+	if submitFirst {
+		err := waitRelayEvent(test, ctx, editResult)
+		if errors.Is(err, platform.ErrRetryTransaction) {
+			err = deps.Store.Transaction(ctx, options, func(tx platform.Tx) error {
+				row, readError := tables.PricePilots.Get(ctx, tx, "central")
+				if readError != nil {
+					return readError
+				}
+				return update(tx, row)
+			})
 		}
-	case <-ctx.Done():
-		test.Fatalf("editor never returned: %v", ctx.Err())
+		if status, _ := factory.Answer(err); !errors.Is(err, platform.ErrGuarded) || status != http.StatusConflict {
+			test.Fatalf("edit after submission = %v (HTTP %d), want ErrGuarded (409)", err, status)
+		}
 	}
-	var persisted time.Time
-	if err := admin.QueryRow(ctx, `SELECT ends_at FROM public.price_pilots WHERE tenant = 'lisbon' AND id = 'central'`).Scan(&persisted); err != nil || !persisted.Equal(wantEnd) {
-		test.Fatalf("stored ends_at = %s, error = %v, want %s", persisted, err, wantEnd)
-	}
+	assertEnd(wantEnd)
 }

@@ -188,7 +188,7 @@ func TestProcessCrashBoundaries(test *testing.T) {
 				waitForRollbackJob(test, ctx, pool, "completed", 1)
 				assertRollbackEffects(test, ctx, pool, location, 1)
 				assertRollbackStatus(test, ctx, admission.HTTP, location, "succeeded", "")
-				retryRollbackJob(test, ctx, pool)
+				retryRollbackJob(test, ctx, pool, "rollback-city-tariffs")
 			default:
 				waitForRollbackJob(test, ctx, pool, "running", 1)
 				assertRollbackEffects(test, ctx, pool, location, 0)
@@ -205,9 +205,9 @@ func TestProcessCrashBoundaries(test *testing.T) {
 					if response.Code != http.StatusServiceUnavailable {
 						test.Fatalf("delayed retry did not hold capacity: %d %s", response.Code, response.Body)
 					}
-					retryRollbackJob(test, ctx, pool)
+					retryRollbackJob(test, ctx, pool, "rollback-city-tariffs")
 				} else {
-					ageInterruptedJob(test, ctx, pool)
+					ageInterruptedJob(test, ctx, pool, "rollback-city-tariffs")
 				}
 			}
 			trackedService(test, ctx, store, postgres.NewWorkerJobs(pool, config), 3, writeRollback)
@@ -218,10 +218,10 @@ func TestProcessCrashBoundaries(test *testing.T) {
 	}
 }
 
-func retryRollbackJob(test *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+func retryRollbackJob(test *testing.T, ctx context.Context, pool *pgxpool.Pool, queue string) {
 	test.Helper()
 	var id int64
-	if err := pool.QueryRow(ctx, "SELECT id FROM public.river_job WHERE queue = 'rollback-city-tariffs'").Scan(&id); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT id FROM public.river_job WHERE queue = $1", queue).Scan(&id); err != nil {
 		test.Fatal(err)
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{Schema: "public"})
@@ -271,7 +271,7 @@ func TestTerminalOperationStatus(test *testing.T) {
 				if fixture.name == "interrupted-acknowledgement" {
 					assertRollbackStatus(test, ctx, admission.HTTP, location, "failed", "refused")
 				}
-				ageInterruptedJob(test, ctx, pool)
+				ageInterruptedJob(test, ctx, pool, "rollback-city-tariffs")
 			}
 			trackedService(test, ctx, store, postgres.NewWorkerJobs(pool, config), fixture.budget, process)
 			waitForRollbackJob(test, ctx, pool, fixture.riverState, fixture.attempts)
@@ -286,11 +286,11 @@ func TestTerminalOperationStatus(test *testing.T) {
 	}
 }
 
-func ageInterruptedJob(test *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+func ageInterruptedJob(test *testing.T, ctx context.Context, pool *pgxpool.Pool, queue string) {
 	test.Helper()
-	result, err := pool.Exec(ctx, "UPDATE public.river_job SET attempted_at = now() - interval '2 hours' WHERE queue = 'rollback-city-tariffs' AND state = 'running'")
+	result, err := pool.Exec(ctx, "UPDATE public.river_job SET attempted_at = now() - interval '2 hours' WHERE queue = $1 AND state = 'running'", queue)
 	if err != nil || result.RowsAffected() != 1 {
-		test.Fatalf("age crashed attempt: %v", err)
+		test.Fatalf("age crashed attempt on %s: changed %d rows, error = %v, want one row", queue, result.RowsAffected(), err)
 	}
 }
 

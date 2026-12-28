@@ -8,8 +8,10 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -33,18 +35,37 @@ import (
 	"github.com/fernandocamargo/contracts-experiment/service-contracts/platform/storetest"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 )
 
-func TestHostBinaryLifecycle(test *testing.T) {
-	binDir := test.TempDir()
-	binary := filepath.Join(binDir, "host")
-	build := exec.CommandContext(test.Context(), "go", "install", "./cmd/host")
+var buildTestHost = sync.OnceValues(func() (string, error) {
+	testImage, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	// go test removes its work directory after all repetitions have finished.
+	binDir := filepath.Dir(testImage)
+	build := exec.Command("go", "install", "./cmd/host")
 	build.Dir = ".."
 	build.Env = append(os.Environ(), "GOBIN="+binDir)
 	if output, err := build.CombinedOutput(); err != nil {
-		test.Fatalf("build host: %v\n%s", err, output)
+		return "", fmt.Errorf("build host: %w\n%s", err, output)
 	}
+	return filepath.Join(binDir, "host"), nil
+})
+
+func testHostBinary(test *testing.T) string {
+	test.Helper()
+	binary, err := buildTestHost()
+	if err != nil {
+		test.Fatal(err)
+	}
+	return binary
+}
+
+func TestHostBinaryLifecycle(test *testing.T) {
+	binary := testHostBinary(test)
 	ctx, cancel := context.WithTimeout(test.Context(), time.Minute)
 	defer cancel()
 	pool := storetest.New(test, `INSERT INTO public.tenants (id, region, name) VALUES ('lisbon', 'eu-central', 'Lisbon')`)
@@ -53,41 +74,9 @@ func TestHostBinaryLifecycle(test *testing.T) {
 	release := sync.OnceFunc(func() { close(gate) })
 	defer release()
 	pubsub := hostPubSub(test, gate, checked)
-	broker := sarama.NewMockBroker(test, 1)
-	test.Cleanup(broker.Close)
-	broker.SetHandlerByMap(map[string]sarama.MockResponse{
-		"ApiVersionsRequest": sarama.NewMockApiVersionsResponse(test).SetApiKeys([]sarama.ApiVersionsResponseKey{
-			{ApiKey: 0, MaxVersion: 3}, {ApiKey: 3, MaxVersion: 4}, {ApiKey: 18, MaxVersion: 3},
-		}),
-		"MetadataRequest": sarama.NewMockMetadataResponse(test).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader("rebalance", 0, broker.BrokerID()),
-		"ProduceRequest":  sarama.NewMockProduceResponse(test).SetError("rebalance", 0, sarama.ErrNoError),
-	})
-	issuer, token, audit := hostHTTP(test)
-	flags := test.TempDir()
-	data := `{"event-surcharge":{"variations":{"disabled":false},"defaultRule":{"variation":"disabled"}}}`
-	if err := os.WriteFile(filepath.Join(flags, "dataset.json"), []byte(data), 0o600); err != nil {
-		test.Fatal(err)
-	}
-	flagsURL := (&url.URL{Scheme: "file", Path: flags}).String()
-	config := pool.Config().ConnConfig
-	query := url.Values{
-		"host": {config.Host}, "port": {strconv.Itoa(int(config.Port))}, "sslmode": {"disable"},
-		"role": {"service_contracts_app"},
-	}
-	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword(config.User, config.Password), Path: "/" + config.Database, RawQuery: query.Encode()}).String()
-	env := []string{
-		"SC_LISTEN_ADDR=127.0.0.1:0", "SC_DATABASE_URL=" + dsn, "SC_REGION=eu-central", "SC_ENVIRONMENT=test",
-		"SC_JWKS_URL=" + issuer + "/jwks", "SC_JWT_ISSUER=" + issuer, "SC_JWT_AUDIENCE=parking",
-		"SC_PUSH_JWKS_URL=" + issuer + "/jwks", "SC_PUSH_ISSUER=" + issuer, "SC_PUSH_AUDIENCE=parking-push", "SC_PUSH_ORIGINS=parking",
-		fmt.Sprintf(`SC_SERVICES={"parking-audit":%q,"loyalty-rules":%q,"optimizer":%q}`, issuer, issuer, issuer),
-		"SC_CLIENT_ID=parking", "SC_CLIENT_SECRET=local-secret", "SC_TOKEN_URL=" + issuer + "/token",
-		fmt.Sprintf(`SC_BUCKETS={"flags":{"url":%q,"scope":"region"},"results":{"url":"mem://","scope":"tenant"}}`, flagsURL),
-		"SC_PUBSUB_PROJECT=parking", "SC_DEAD_LETTER_TOPIC=parking-dead", "PUBSUB_EMULATOR_HOST=" + pubsub.Addr,
-		"SC_KAFKA_BROKERS=" + broker.Addr(), `SC_TOPICS={"tariffChanges":"tariff-changes"}`,
-		`SC_PARTNERS={}`, `SC_FEATURES={}`, `SC_CRON={}`,
-		`SC_INTERVALS={"retainSent":"24h","alertAfter":"1h","alertEvery":"1h","flags":"1s","pilot-sample-size.sweep":"1h","pilot-sample-size.poll":"1h","optimize-zone-rates.sweep":"1h","rebalance-zone-prices.sweep":"1h"}`,
-		"SC_JOB_TIMEOUT=20s", "SC_SHUTDOWN_TIMEOUT=10s",
-	}
+	broker := hostKafka(test)
+	issuer, token, audit := hostHTTP(test, "read", "day-rate-event:audit")
+	env := hostEnvironment(test, pool, "", issuer, pubsub.Addr, broker.Addr(), nil, nil)
 	first := startHost(test, ctx, binary, env, "parking-first")
 	select {
 	case <-checked:
@@ -191,6 +180,71 @@ func TestHostBinaryLifecycle(test *testing.T) {
 	}
 	if produced != 1 {
 		test.Errorf("Kafka produce requests = %d, want 1", produced)
+	}
+}
+
+func hostKafka(test *testing.T) *sarama.MockBroker {
+	test.Helper()
+	broker := sarama.NewMockBroker(test, 1)
+	test.Cleanup(broker.Close)
+	broker.SetHandlerByMap(map[string]sarama.MockResponse{
+		"ApiVersionsRequest": sarama.NewMockApiVersionsResponse(test).SetApiKeys([]sarama.ApiVersionsResponseKey{
+			{ApiKey: 0, MaxVersion: 3}, {ApiKey: 3, MaxVersion: 4}, {ApiKey: 18, MaxVersion: 3},
+		}),
+		"MetadataRequest": sarama.NewMockMetadataResponse(test).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader("rebalance", 0, broker.BrokerID()),
+		"ProduceRequest":  sarama.NewMockProduceResponse(test).SetError("rebalance", 0, sarama.ErrNoError),
+	})
+	return broker
+}
+
+func hostEnvironment(test *testing.T, pool *pgxpool.Pool, database, issuer, pubsub, broker string, services, intervals map[string]string) []string {
+	test.Helper()
+	flags := test.TempDir()
+	data := `{"event-surcharge":{"variations":{"disabled":false},"defaultRule":{"variation":"disabled"}}}`
+	if err := os.WriteFile(filepath.Join(flags, "dataset.json"), []byte(data), 0o600); err != nil {
+		test.Fatal(err)
+	}
+	flagsURL := (&url.URL{Scheme: "file", Path: flags}).String()
+	config := pool.Config().ConnConfig
+	host, port := config.Host, strconv.Itoa(int(config.Port))
+	if database != "" {
+		var err error
+		host, port, err = net.SplitHostPort(database)
+		if err != nil {
+			test.Fatal(err)
+		}
+	}
+	query := url.Values{
+		"host": {host}, "port": {port}, "sslmode": {"disable"},
+		"role": {"service_contracts_app"},
+	}
+	dsn := (&url.URL{Scheme: "postgres", User: url.UserPassword(config.User, config.Password), Path: "/" + config.Database, RawQuery: query.Encode()}).String()
+	settings := func(name string, defaults, overrides map[string]string) string {
+		for key, value := range overrides {
+			defaults[key] = value
+		}
+		body, err := json.Marshal(defaults)
+		if err != nil {
+			test.Fatal(err)
+		}
+		return name + "=" + string(body)
+	}
+	return []string{
+		"SC_LISTEN_ADDR=127.0.0.1:0", "SC_DATABASE_URL=" + dsn, "SC_REGION=eu-central", "SC_ENVIRONMENT=test",
+		"SC_JWKS_URL=" + issuer + "/jwks", "SC_JWT_ISSUER=" + issuer, "SC_JWT_AUDIENCE=parking",
+		"SC_PUSH_JWKS_URL=" + issuer + "/jwks", "SC_PUSH_ISSUER=" + issuer, "SC_PUSH_AUDIENCE=parking-push", "SC_PUSH_ORIGINS=parking",
+		settings("SC_SERVICES", map[string]string{"parking-audit": issuer, "loyalty-rules": issuer, "optimizer": issuer}, services),
+		"SC_CLIENT_ID=parking", "SC_CLIENT_SECRET=local-secret", "SC_TOKEN_URL=" + issuer + "/token",
+		fmt.Sprintf(`SC_BUCKETS={"flags":{"url":%q,"scope":"region"},"results":{"url":"mem://","scope":"tenant"}}`, flagsURL),
+		"SC_PUBSUB_PROJECT=parking", "SC_DEAD_LETTER_TOPIC=parking-dead", "PUBSUB_EMULATOR_HOST=" + pubsub,
+		"SC_KAFKA_BROKERS=" + broker, `SC_TOPICS={"tariffChanges":"tariff-changes"}`,
+		`SC_PARTNERS={}`, `SC_FEATURES={}`, `SC_CRON={}`,
+		settings("SC_INTERVALS", map[string]string{
+			"retainSent": "24h", "alertAfter": "1h", "alertEvery": "1h", "flags": "1s",
+			sampleSizeQueue + ".sweep": "1h", sampleSizeQueue + ".poll": "1h",
+			"optimize-zone-rates.sweep": "1h", "rebalance-zone-prices.sweep": "1h",
+		}, intervals),
+		"SC_JOB_TIMEOUT=20s", "SC_SHUTDOWN_TIMEOUT=10s",
 	}
 }
 
@@ -359,7 +413,7 @@ func hostPubSub(test *testing.T, gate <-chan struct{}, checked chan struct{}) *p
 	return server
 }
 
-func hostHTTP(test *testing.T) (string, string, *atomic.Int64) {
+func hostHTTP(test *testing.T, grant, auditID string) (string, string, *atomic.Int64) {
 	test.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -379,8 +433,8 @@ func hostHTTP(test *testing.T) (string, string, *atomic.Int64) {
 	})
 	audit := new(atomic.Int64)
 	mux.HandleFunc("POST /events", func(writer http.ResponseWriter, request *http.Request) {
-		if token, id := request.Header.Get("Authorization"), request.Header.Get("Idempotency-Key"); token != "Bearer "+auditToken || id != "day-rate-event:audit" {
-			test.Errorf("audit token present = %t and idempotency key = %q, want authorized day-rate-event:audit", token != "", id)
+		if token, id := request.Header.Get("Authorization"), request.Header.Get("Idempotency-Key"); token != "Bearer "+auditToken || id == "" || (auditID != "" && id != auditID) {
+			test.Errorf("audit token present = %t and idempotency key = %q, want authorized audit request with key %q", token != "", id, auditID)
 			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -391,7 +445,7 @@ func hostHTTP(test *testing.T) (string, string, *atomic.Int64) {
 	test.Cleanup(server.Close)
 	signed := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
 		"iss": server.URL, "aud": "parking", "sub": "parking-operator", "exp": time.Now().Add(time.Hour).Unix(),
-		"tenant_grants": map[string][]string{"lisbon": {"read"}},
+		"tenant_grants": map[string][]string{"lisbon": {grant}},
 	})
 	signed.Header["kid"] = "parking"
 	token, err := signed.SignedString(key)

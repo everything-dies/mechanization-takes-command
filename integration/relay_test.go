@@ -460,23 +460,31 @@ type relayState struct {
 	attempt, limit, sent int
 }
 
-func requireRelayState(test *testing.T, ctx context.Context, pool *pgxpool.Pool, want relayState, wait bool) {
+func requireRelayState(test testing.TB, ctx context.Context, pool *pgxpool.Pool, want relayState, wait bool) {
 	test.Helper()
 	ticks := time.NewTicker(10 * time.Millisecond)
 	defer ticks.Stop()
+	var last relayState
 	for {
 		var got relayState
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant', 'lisbon', true)"); err != nil {
 				return err
 			}
-			return tx.QueryRow(ctx, `
+			err := tx.QueryRow(ctx, `
 				SELECT delivery.state, delivery.error_code, job.state::text, job.attempt, job.max_attempts,
 				       (SELECT count(*) FROM public.outbox_deliveries WHERE state = 'sent')
 				FROM public.outbox_deliveries AS delivery JOIN public.river_job AS job ON job.id = delivery.job_id
 				WHERE delivery.id = 'day-rate-delivery'`).Scan(&got.delivery, &got.code, &got.job, &got.attempt, &got.limit, &got.sent)
+			if err == nil {
+				last = got
+			}
+			return err
 		})
 		if err != nil {
+			if ctx.Err() != nil {
+				test.Fatalf("relay = %+v, want %+v: %v", last, want, ctx.Err())
+			}
 			test.Fatal(err)
 		}
 		if got == want {
@@ -486,11 +494,34 @@ func requireRelayState(test *testing.T, ctx context.Context, pool *pgxpool.Pool,
 			test.Fatalf("relay = %+v, want %+v", got, want)
 		}
 		select {
-		case <-ctx.Done():
-			test.Fatalf("relay = %+v, want %+v: %v", got, want, ctx.Err())
+		case <-ctx.Done(): // the next read fails and reports the last state
 		case <-ticks.C:
 		}
 	}
+}
+
+type relayFailure struct{ testing.TB }
+
+func (failure relayFailure) Fatalf(format string, args ...any) {
+	panic(fmt.Sprintf(format, args...))
+}
+
+func TestRequireRelayStateReportsLastStateOnDeadline(test *testing.T) {
+	pool := storetest.New(test)
+	stageRelay(test, test.Context(), pool, 3)
+	last := relayState{"pending", "", "available", 0, 3, 0}
+	requireRelayState(test, test.Context(), pool, last, false)
+	want := relayState{"sent", "", "completed", 1, 3, 1}
+	ctx, cancel := context.WithTimeout(test.Context(), 250*time.Millisecond)
+	defer cancel()
+	defer func() {
+		got := recover()
+		expected := fmt.Sprintf("relay = %+v, want %+v: %v", last, want, context.DeadlineExceeded)
+		if got != expected {
+			test.Errorf("failure = %q, want %q", got, expected)
+		}
+	}()
+	requireRelayState(relayFailure{test}, ctx, pool, want, true)
 }
 
 func startRelay(test *testing.T, ctx context.Context, pool *pgxpool.Pool, store platform.Store, workers int, config river.Config, sink relaySink) func(context.Context) error {

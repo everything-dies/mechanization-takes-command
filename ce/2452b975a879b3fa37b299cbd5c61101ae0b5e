@@ -1,0 +1,14 @@
+README.md
+  h_c82b19fdcb9818 89,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ce2452b975a879b3fa37b299cbd5c61101ae0b5e",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

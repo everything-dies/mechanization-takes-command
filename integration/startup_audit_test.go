@@ -321,18 +321,23 @@ func TestStartupEnsureReopensNegativeOutcome(test *testing.T) {
 				deps.Store, deps.Config = database, startupAuditConfig(false)
 			}
 			expectStartupResult(test, buildStartupAudit(test, deps, mount), nil)
-			expectFlowAuditCount(test, admin, 2)
-			var prior, fresh int
-			err := admin.QueryRow(test.Context(), `SELECT
-				count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $1),
-				count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $2)
-				FROM public.ensure_intents i JOIN public.outbox_messages m ON m.body->>'subject' = i.definition_hash
-				WHERE i.state = 'closed' AND i.outcome = $2 AND i.tenant = '' AND m.topic = 'audit'`,
-				scenario.prior, scenario.next).Scan(&prior, &fresh)
-			if err != nil || prior != 1 || fresh != 1 {
-				test.Fatalf("prior audits = %d, fresh audits = %d, error %v, want one of each", prior, fresh, err)
-			}
+			expectStartupAuditTransition(test, admin, scenario.prior, scenario.next)
 		})
+	}
+}
+
+func expectStartupAuditTransition(test *testing.T, admin *pgxpool.Pool, prior, next string) {
+	test.Helper()
+	expectFlowAuditCount(test, admin, 2)
+	var previous, fresh int
+	err := admin.QueryRow(test.Context(), `SELECT
+		count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $1),
+		count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $2)
+		FROM public.ensure_intents i JOIN public.outbox_messages m ON m.body->>'subject' = i.definition_hash
+		WHERE i.state = 'closed' AND i.outcome = $2 AND i.tenant = '' AND m.topic = 'audit'`,
+		prior, next).Scan(&previous, &fresh)
+	if err != nil || previous != 1 || fresh != 1 {
+		test.Fatalf("%s audits = %d, %s audits = %d, error %v, want one of each", prior, previous, next, fresh, err)
 	}
 }
 
@@ -484,11 +489,8 @@ func TestStartupEnsureAuditsDistinctDefinitions(test *testing.T) {
 	}
 }
 
-func TestConcurrentStartupEnsurePublishesOnce(test *testing.T) {
-	pool := storetest.New(test)
-	deps := startupAuditDependencies(pool)
-	entered, release := make(chan struct{}, 2), make(chan struct{})
-	outside := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}, beforeCreate: func(ctx context.Context) error {
+func pauseStartupCreate(entered chan<- struct{}, release <-chan struct{}) func(context.Context) error {
+	return func(ctx context.Context) error {
 		entered <- struct{}{}
 		select {
 		case <-release:
@@ -496,7 +498,14 @@ func TestConcurrentStartupEnsurePublishesOnce(test *testing.T) {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}}
+	}
+}
+
+func TestConcurrentStartupEnsurePublishesOnce(test *testing.T) {
+	pool := storetest.New(test)
+	deps := startupAuditDependencies(pool)
+	entered, release := make(chan struct{}, 2), make(chan struct{})
+	outside := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}, beforeCreate: pauseStartupCreate(entered, release)}
 	wanted := experimentation.PilotLayer{ID: "central-pilot", Revision: "v1", Name: "Central pilot"}
 	ctx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
 	defer cancel()
@@ -520,20 +529,78 @@ func TestConcurrentStartupEnsurePublishesOnce(test *testing.T) {
 	expectStartupAudit(test, pool, startupAuditOutcome{outcome: outcome})
 }
 
+func TestConcurrentStartupEnsureRefusalAndAcceptance(test *testing.T) {
+	crash := errors.New("stop before acceptance audit commit")
+	for _, scenario := range []struct {
+		name       string
+		auditError error
+		refuseLast bool
+	}{
+		{"commit", nil, false},
+		{"rollback after refusal", crash, false},
+		{"rollback before refusal", crash, true},
+	} {
+		test.Run(scenario.name, func(test *testing.T) {
+			pool := storetest.New(test)
+			deps := startupAuditDependencies(pool)
+			wanted := experimentation.PilotLayer{ID: "central-pilot", Revision: "v1"}
+			refusing := &pilotLayerOutside{createError: platform.ErrRejected}
+			expectStartupResult(test, buildStartupAudit(test, deps, refusing.mount(wanted)), platform.ErrRejected)
+			expectStartupAudit(test, pool, startupAuditOutcome{outcome: "refused"})
+
+			accepting := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}}
+			writer := deps
+			if scenario.auditError != nil {
+				writer.Store = startupTransactionStore{deps.Store.(*postgres.Store), func(context.Context, platform.TxOptions) error {
+					return scenario.auditError
+				}}
+			}
+			ctx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
+			defer cancel()
+			start := func(host platform.Dependencies, outside *pilotLayerOutside, want error) func() {
+				test.Helper()
+				entered, release := make(chan struct{}, 1), make(chan struct{})
+				outside.beforeCreate = pauseStartupCreate(entered, release)
+				service := buildStartupAudit(test, host, outside.mount(wanted))
+				result := make(chan error, 1)
+				go func() { result <- service.Start(ctx) }()
+				waitRelayEvent(test, ctx, entered)
+				return func() {
+					test.Helper()
+					close(release)
+					if err := waitRelayEvent(test, ctx, result); !errors.Is(err, want) {
+						test.Fatalf("startup = %v, want %v", err, want)
+					}
+				}
+			}
+			refuse := start(deps, refusing, platform.ErrRejected)
+			accept := start(writer, accepting, scenario.auditError)
+			if scenario.refuseLast {
+				accept()
+				refuse()
+			} else {
+				refuse()
+				accept()
+			}
+
+			outcome := "accepted"
+			if scenario.auditError != nil {
+				expectOpenStartupIntent(test, deps.Store)
+				deps.Config = startupAuditConfig(false)
+				expectStartupResult(test, buildStartupAudit(test, deps, accepting.mount(wanted)), nil)
+				outcome = "reconciled"
+			}
+			expectStartupAuditTransition(test, storetest.Admin(test, pool), "refused", outcome)
+		})
+	}
+}
+
 // A recovery during the outside call of another host must not delete the intent of that call.
 func TestStartupRecoveryWaitsForAnOpenCall(test *testing.T) {
 	pool := storetest.New(test)
 	deps := startupAuditDependencies(pool)
 	entered, release := make(chan struct{}, 1), make(chan struct{})
-	outside := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}, beforeCreate: func(ctx context.Context) error {
-		entered <- struct{}{}
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}}
+	outside := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}, beforeCreate: pauseStartupCreate(entered, release)}
 	mount := outside.mount(experimentation.PilotLayer{ID: "central-pilot", Revision: "v1", Name: "Central pilot"})
 	ctx, cancel := context.WithTimeout(test.Context(), 10*time.Second)
 	defer cancel()

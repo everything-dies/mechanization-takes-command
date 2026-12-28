@@ -63,6 +63,8 @@ type EnsureIntent struct {
 	Outcome        pgtype.Text        `db:"outcome"`
 	CreatedAt      pgtype.Timestamptz `db:"created_at"`
 	ClosedAt       pgtype.Timestamptz `db:"closed_at"`
+	Tenant         string             `db:"tenant"`
+	PendingWrites  int32              `db:"pending_writes"`
 }
 
 type Facility struct {
@@ -115,6 +117,7 @@ type FlowRun struct {
 	FinishedAt     pgtype.Timestamptz `db:"finished_at"`
 	ExpiresAt      pgtype.Timestamptz `db:"expires_at"`
 	UpdatedAt      pgtype.Timestamptz `db:"updated_at"`
+	Partner        string             `db:"partner"`
 }
 
 type FlowRunTenant struct {

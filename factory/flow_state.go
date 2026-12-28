@@ -135,6 +135,11 @@ func (endpoint FlowEndpoint[I, S, R]) commitFlow(ctx context.Context, runtime *R
 		if err != nil {
 			return err
 		}
+		if endpoint.Mode == "callback" && (trigger == flowComplete || trigger == flowCompleteForReview) {
+			if err := endpoint.checkCallbackPartner(run, caller.Partner); err != nil {
+				return err
+			}
+		}
 		if versionError := checkFlowVersion(run, endpoint.StateVersion); versionError != nil {
 			return versionError
 		}
@@ -206,8 +211,8 @@ func (endpoint FlowEndpoint[I, S, R]) fireFlow(ctx context.Context, runtime *Run
 				if err := mutate(tx, &run, state); err != nil {
 					return err
 				}
-				if !bytes.Equal(saved, run.StateData) {
-					run.StateVersion = endpoint.StateVersion // an older build must not read state that this build wrote
+				if next == flowReady || next == flowCompleted || !bytes.Equal(saved, run.StateData) {
+					run.StateVersion = endpoint.StateVersion
 				}
 			}
 			switch next {

@@ -99,6 +99,7 @@ func TestIsolationCrossCityStatementsForEveryTenantTable(test *testing.T) {
 		{"flow_guards", "row_table, row_id, run_id", "'tariffs', $2, $2", "row_table, row_id", "created_at"},
 		{"consumer_stamps", "consumer, key, stamped_at", "'sync-parking-facilities', $2, now()", "consumer, key", "stamped_at"},
 		{"push_attempts", "topic, message_id, failures, updated_at", "'parking.forecasts', $2, 1, now()", "topic, message_id", "failures"},
+		{"ensure_intents", "region, feature, definition_hash, action, desired", "'west', $2, repeat('a', 64), 'pilot.ensured', '{}'", "region, feature, definition_hash", "created_at"},
 	}
 	noDelete := []string{"consumer_stamps"}
 	rows, err := pool.Query(ctx, `SELECT DISTINCT relation.relname

@@ -390,6 +390,7 @@ func Ensure[T any](ctx context.Context, desired T, create func(context.Context, 
 		return err
 	}
 	intent.Desired = raw
+	// Region and tenant scope the intent separately from its stable audit subject.
 	intent.DefinitionHash = Fingerprint(struct {
 		Feature string
 		Desired any

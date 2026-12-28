@@ -483,7 +483,7 @@ A flow appends `.submitted` or the new state to its configured action. Submissio
 
 The flow records the run's city. Submission and decisions use the route caller, callbacks use the authenticated partner, and dispatch, polls, sweeps, event completions and the relay use `system:<feature>` with the flow's name.
 
-An audited startup `ensure` saves a regional intent before calling the outside service. Its audit subject is the SHA-256 hash of the feature name and canonical desired JSON. A timeout or unavailable service leaves the intent open. Repeating an already closed definition still calls the outside service and publishes no second record.
+An audited startup `ensure` saves an intent for the region and, on tenant schedules, the city before calling the outside service. Its audit subject is the SHA-256 hash of the feature name and canonical desired JSON. A timeout or unavailable service leaves the intent open. A retry reopens a refused or unconfirmed intent before the outside call and keeps its earlier audit records. Repeating an accepted, matching or reconciled definition still calls the outside service and publishes no second record.
 
 | Contract | Meaning |
 |---|---|
@@ -1200,7 +1200,8 @@ outside work. Both modes require `Dependencies.Flows` and `platform.TrackedJobs`
 A flow with the mode `callback` has `Complete` and no `Poll`. At startup it requires `Dependencies.Partners`, a store
 for used signatures and the cleanup job of that store.
 The partner must sign each attempt again. An invalid, stale or previously used signature gets 401.
-A valid signature must identify the configured partner with a write grant for the run's city.
+A valid signature must identify the partner saved at submission and carry a write grant for the run's city.
+Runs with an empty saved partner use the current declaration.
 A mismatched partner, feature, region or city gets the same 404 as an unknown run.
 The default callback body is JSON up to 1 MiB. An oversized body gets 413 and invalid JSON gets 400.
 A file callback requires `Dependencies.Files`. Its body uses raw upload format and an unlisted media type gets 415.
@@ -1251,7 +1252,7 @@ protection.
 | `FlowRun` | Records a city's run identity, request, principal, trace, job, state, result, delivery and lifecycle timestamps. The states are `pending`, `running`, `ready`, `completed`, `applied`, `discarded`, `failed` and `timed_out`. |
 | `FlowGuard` | Gives the city, table and ID of a protected row, the run holding it and the acquisition time. |
 | `Dependencies.Flows` | Supplies the internal `platform.Flows` store. Flow tables have no author handles and cannot be named by author SQL queries. |
-| `flow_runs.state_version` | Records the version of the saved state. A build that saves changed state writes its own version. Poll and timeout scans skip rows written by a higher version. |
+| `flow_runs.state_version` | A build that changes state data or writes a completion result saves its own version. Poll and timeout scans skip rows written by a higher version. |
 | `flow_runs.completion_hash` | Stores the SHA-256 of the callback body that completed the run. |
 | `Flows.Insert` | Inserts a run and its city mapping together. |
 | `Flows.Lookup` | Loads a run for a feature in the current city. |

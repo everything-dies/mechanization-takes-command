@@ -144,7 +144,7 @@ func runStartupTasks(ctx context.Context, deps platform.Dependencies, runtime *R
 			var err error
 			if task.Task == "ensure" {
 				if task.AuditSettings.Action != "" {
-					intent := platform.EnsureIntent{Region: deps.Region, Feature: task.Name, Action: task.AuditSettings.Action}
+					intent := platform.EnsureIntent{Region: deps.Region, Tenant: tenant, Feature: task.Name, Action: task.AuditSettings.Action}
 					store := deps.Store.(platform.EnsureIntentStore)
 					invocation = context.WithValue(invocation, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
 				}

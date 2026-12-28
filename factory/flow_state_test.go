@@ -266,8 +266,8 @@ func TestFlowEarlyCompletion(test *testing.T) {
 				test.Fatal(err)
 			}
 			before := readFlow(test, runtime, run, ready)
-			if before.State != fixture.state || string(before.Result) != "45" || before.StateVersion != 1 {
-				test.Fatalf("early completion = %+v, result %s, want %s with result 45 at state version 1", before, before.Result, fixture.state)
+			if before.State != fixture.state || string(before.Result) != "45" || before.StateVersion != 2 {
+				test.Fatalf("early completion = %+v, result %s, want %s with result 45 at state version 2", before, before.Result, fixture.state)
 			}
 			if ready && !before.ExpiresAt.Equal(clock.Now().Add(flowTestReviewAge)) {
 				test.Fatalf("ready expiry = %s, want %s", before.ExpiresAt, clock.Now().Add(flowTestReviewAge))
@@ -281,6 +281,36 @@ func TestFlowEarlyCompletion(test *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFlowOlderBuildRefusesNewReviewResult(test *testing.T) {
+	type oldResult struct{ Rate int }
+	type newResult struct{ Cents int }
+	runtime, _, clock := flowScheduleRuntime(test)
+	runtime.Deps.Tokens = fake.Tokens{"officer": {UserID: "ana", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"write"}}}}
+	run := seedFlow(test, runtime, flowRunning, 1, `"day-rate"`, clock.Now().Add(time.Hour), true)
+	writer := FlowEndpoint[struct{}, string, newResult]{Name: run.Feature, StateVersion: 2, ReviewMaxAge: flowTestReviewAge}
+	err := writer.completeEvent(test.Context(), runtime, run.Tenant, run.ID, func(context.Context, Env, string) (newResult, error) {
+		return newResult{Cents: 45}, nil
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	ready := readFlow(test, runtime, run, true)
+	if ready.State != flowReady || ready.StateVersion != 2 || string(ready.StateData) != string(run.StateData) {
+		test.Fatalf("expected a v2 review result with unchanged state, got %+v", ready)
+	}
+	reader := FlowEndpoint[struct{}, string, oldResult]{Name: run.Feature, StateVersion: 1}
+	request := httptest.NewRequestWithContext(test.Context(), http.MethodPost, "/apply", nil)
+	request.SetPathValue("runId", run.ID)
+	request.Header.Set("Authorization", "Bearer officer")
+	reply := httptest.NewRecorder()
+	reader.decide(runtime, reply, request, &platform.Identity{}, flowApply, func(context.Context, Env, string, oldResult) error {
+		return errors.New("v1 Apply must not run")
+	})
+	if reply.Code != http.StatusServiceUnavailable || !reflect.DeepEqual(readFlow(test, runtime, run, true), ready) {
+		test.Fatalf("v1 Apply returned %d, want 503 and unchanged guarded run", reply.Code)
 	}
 }
 

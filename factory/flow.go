@@ -251,7 +251,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		now := trackedNow(runtime)
 		run := platform.FlowRun{
 			ID: id, Tenant: caller.Tenant, Feature: endpoint.Name, Region: runtime.Deps.Region,
-			RequestKey: key, Principal: trackedPrincipal(*caller), TraceID: platform.TraceID(ctx),
+			RequestKey: key, Principal: trackedPrincipal(*caller), Partner: endpoint.CallbackAuth.Partner, TraceID: platform.TraceID(ctx),
 			State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}

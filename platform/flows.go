@@ -15,6 +15,7 @@ type FlowRun struct {
 	Region         string
 	RequestKey     string
 	Principal      string
+	Partner        string
 	TraceID        string
 	Job            JobRef
 	State          string

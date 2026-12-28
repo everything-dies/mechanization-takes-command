@@ -20,13 +20,12 @@ type ensureIntentRecorder struct {
 
 func (recorder ensureIntentRecorder) close(ctx context.Context, intent platform.EnsureIntent, outcome string) error {
 	runtime := recorder.runtime
-	ctx = runtime.metricContext(ctx, featureScope{name: intent.Feature, regional: true})
-	return runtime.transaction(ctx, "", func(tx *traced) error {
+	return runtime.transaction(ctx, intent.Tenant, func(tx *traced) error {
 		action, err := recorder.store.CloseEnsureIntent(ctx, tx.raw, intent, outcome)
 		if err != nil || action == "" {
 			return err
 		}
-		env := Env{Tx: tx, Services: Services{Clock: runtime.Deps.Clock}}
+		env := Env{Tx: tx, Caller: platform.Identity{Tenant: intent.Tenant}, Services: Services{Clock: runtime.Deps.Clock}}
 		return (AuditSettings{Action: action}).stage(env, tx, intent.Feature, Change{
 			Subject: intent.DefinitionHash, Detail: map[string]any{"outcome": outcome},
 		}, nil, nil)
@@ -46,11 +45,11 @@ func (runtime *Runtime) reconcileEnsureIntents(ctx context.Context, tasks []Sche
 	for _, intent := range intents {
 		if err := runtime.reconcileEnsureIntent(ctx, tasks, store, intent); err != nil {
 			if deps.Logger == nil {
-				slog.ErrorContext(ctx, "schedule.ensure.reconcile", "region", intent.Region, "feature", intent.Feature,
+				slog.ErrorContext(ctx, "schedule.ensure.reconcile", "region", intent.Region, "tenant", intent.Tenant, "feature", intent.Feature,
 					"definition_hash", intent.DefinitionHash, "error", err.Error())
 			} else {
 				deps.Logger.Log(ctx, "schedule.ensure.reconcile", map[string]any{
-					"region": intent.Region, "feature": intent.Feature, "definition_hash": intent.DefinitionHash, "error": err.Error(),
+					"region": intent.Region, "tenant": intent.Tenant, "feature": intent.Feature, "definition_hash": intent.DefinitionHash, "error": err.Error(),
 				})
 			}
 		}
@@ -74,10 +73,10 @@ func (runtime *Runtime) reconcileEnsureIntent(ctx context.Context, tasks []Sched
 	}
 	ctx, cancel := context.WithTimeout(ctx, task.Deadline)
 	defer cancel()
-	ctx = runtime.metricContext(platform.WithTrace(ctx, NewID()), featureScope{name: task.Name, regional: true})
+	ctx = runtime.metricContext(platform.WithTrace(ctx, NewID()), featureScope{name: task.Name, regional: intent.Tenant == ""})
 	ctx = context.WithValue(ctx, ensureIntentKey{}, ensureIntentRecorder{runtime, store, intent})
 	now := runtime.Deps.Clock.Now().UTC()
 	return task.Ensure(ctx, scheduleServices(runtime, task), Tick{
-		Region: intent.Region, ScheduledAt: now, StartedAt: now, Key: intent.DefinitionHash,
+		Region: intent.Region, Tenant: intent.Tenant, ScheduledAt: now, StartedAt: now, Key: intent.DefinitionHash,
 	})
 }

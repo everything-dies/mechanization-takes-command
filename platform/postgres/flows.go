@@ -33,21 +33,21 @@ func (Flows) Insert(ctx context.Context, tx platform.Tx, run platform.FlowRun) e
 	_, err = backend.native.Exec(ctx, `WITH inserted AS (
 		INSERT INTO public.flow_runs (tenant, id, feature, region, request_key, principal, trace_id, job_id, job_queue,
 			state, state_version, state_data, result, failure_code, completion_hash, delivery_id,
-			accepted_at, started_at, finished_at, expires_at, updated_at)
+			accepted_at, started_at, finished_at, expires_at, updated_at, partner)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,
-			COALESCE($17,now()),$18,$19,$20,COALESCE($21,now()))
+			COALESCE($17,now()),$18,$19,$20,COALESCE($21,now()),$22)
 		RETURNING tenant, id, feature, region
 	)
 	INSERT INTO public.flow_run_tenants (run_id, city, feature, region) SELECT id, tenant, feature, region FROM inserted`,
 		run.Tenant, run.ID, run.Feature, run.Region, run.RequestKey, run.Principal, run.TraceID, run.Job.ID, run.Job.Queue,
 		run.State, run.StateVersion, run.StateData, run.Result, run.FailureCode, run.CompletionHash, run.DeliveryID,
-		nullableTime(run.AcceptedAt), nullableTime(run.StartedAt), nullableTime(run.FinishedAt), nullableTime(run.ExpiresAt), nullableTime(run.UpdatedAt))
+		nullableTime(run.AcceptedAt), nullableTime(run.StartedAt), nullableTime(run.FinishedAt), nullableTime(run.ExpiresAt), nullableTime(run.UpdatedAt), run.Partner)
 	return mapError(err)
 }
 
 const flowRows = `SELECT tenant, id, version, feature, region, request_key, principal, trace_id, job_id, job_queue,
 	state, state_version, state_data, result, COALESCE(failure_code, ''), completion_hash, delivery_id,
-	accepted_at, started_at, finished_at, expires_at, updated_at
+	accepted_at, started_at, finished_at, expires_at, updated_at, partner
 	FROM public.flow_runs WHERE tenant = $1 AND feature = $2`
 
 func (Flows) Lookup(ctx context.Context, tx platform.Tx, feature, id string) (platform.FlowRun, error) {
@@ -76,7 +76,7 @@ func scanFlow(row pgx.Row) (platform.FlowRun, error) {
 	var started, finished pgtype.Timestamptz
 	err := row.Scan(&run.Tenant, &run.ID, &run.Version, &run.Feature, &run.Region, &run.RequestKey, &run.Principal,
 		&run.TraceID, &run.Job.ID, &run.Job.Queue, &run.State, &run.StateVersion, &run.StateData, &run.Result,
-		&run.FailureCode, &run.CompletionHash, &run.DeliveryID, &run.AcceptedAt, &started, &finished, &run.ExpiresAt, &run.UpdatedAt)
+		&run.FailureCode, &run.CompletionHash, &run.DeliveryID, &run.AcceptedAt, &started, &finished, &run.ExpiresAt, &run.UpdatedAt, &run.Partner)
 	if err != nil {
 		return platform.FlowRun{}, err
 	}

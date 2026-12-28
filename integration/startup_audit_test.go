@@ -223,6 +223,119 @@ func TestStartupReconcilesAfterAuditRollback(test *testing.T) {
 	}
 }
 
+func TestStartupEnsureRecoversIdenticalCityDefinitions(test *testing.T) {
+	pool := storetest.New(test, `INSERT INTO public.tenants (id, name, region)
+		VALUES ('lisbon', 'Lisbon', 'west'), ('porto', 'Porto', 'west')`)
+	deps := startupAuditDependencies(pool)
+	database := deps.Store.(*postgres.Store)
+	crash := errors.New("stop before Porto audit commit")
+	deps.Store = startupTransactionStore{database, func(_ context.Context, options platform.TxOptions) error {
+		if options.Tenant == "porto" {
+			return crash
+		}
+		return nil
+	}}
+	cities := map[string]*pilotLayerOutside{
+		"lisbon": {layers: map[string]experimentation.PilotLayer{}},
+		"porto":  {layers: map[string]experimentation.PilotLayer{}},
+	}
+	wanted := experimentation.PilotLayer{ID: "central-pilot", Revision: "v1"}
+	mount := func(runtime *factory.Runtime, service *factory.Service) error {
+		return factory.RegisterSchedule(runtime, service, factory.ScheduleTask{
+			Name: startupEnsureFeature, Task: "ensure", Trigger: "startup", Scope: "tenant", Deadline: 10 * time.Second,
+			RegionSwitch: true, AuditSettings: factory.AuditSettings{Action: startupEnsureAction},
+			Ensure: func(ctx context.Context, _ factory.Services, tick factory.Tick) error {
+				outside := cities[tick.Tenant]
+				if outside == nil {
+					return errors.New("missing city on ensure tick")
+				}
+				return factory.Ensure(ctx, wanted, outside.create, outside.lookup, func(a, b experimentation.PilotLayer) bool { return a == b })
+			},
+		})
+	}
+	expectStartupResult(test, buildStartupAudit(test, deps, mount), crash)
+	intent := expectOpenStartupIntent(test, database)
+	if intent.Tenant != "porto" {
+		test.Fatalf("open intent tenant = %q, want porto", intent.Tenant)
+	}
+	deps.Store, deps.Config = database, startupAuditConfig(false)
+	expectStartupResult(test, buildStartupAudit(test, deps, mount), nil)
+	if len(cities["lisbon"].read) != 0 || !slices.Equal(cities["porto"].read, []string{wanted.ID}) {
+		test.Fatal("only Porto should have been read during recovery")
+	}
+	admin := storetest.Admin(test, pool)
+	expectFlowAuditCount(test, admin, 2)
+	for city, outcome := range map[string]string{"lisbon": "accepted", "porto": "reconciled"} {
+		var count int
+		err := admin.QueryRow(test.Context(), `SELECT count(*) FROM public.ensure_intents i
+			JOIN public.outbox_messages m ON m.tenant = i.tenant AND m.region = i.region
+			WHERE i.tenant = $1 AND i.definition_hash = $2 AND i.state = 'closed' AND i.outcome = $3
+			AND m.topic = 'audit' AND m.body->>'tenant' = i.tenant AND m.body->>'subject' = i.definition_hash
+			AND m.body->'detail'->>'outcome' = i.outcome`, city, intent.DefinitionHash, outcome).Scan(&count)
+		if err != nil || count != 1 {
+			test.Fatalf("%s intent and audit count = %d, error %v, want one %s", city, count, err, outcome)
+		}
+	}
+}
+
+func TestStartupEnsureReopensNegativeOutcome(test *testing.T) {
+	for _, scenario := range []struct{ prior, next string }{
+		{"refused", "accepted"}, {"unconfirmed", "same"},
+		{"refused", "reconciled"}, {"unconfirmed", "reconciled"},
+	} {
+		test.Run(scenario.prior+"-to-"+scenario.next, func(test *testing.T) {
+			pool := storetest.New(test)
+			admin := storetest.Admin(test, pool)
+			deps := startupAuditDependencies(pool)
+			database := deps.Store.(*postgres.Store)
+			wanted := experimentation.PilotLayer{ID: "central-pilot", Revision: "v1"}
+			outside := &pilotLayerOutside{layers: map[string]experimentation.PilotLayer{}}
+			mount := outside.mount(wanted)
+			if scenario.prior == "refused" {
+				outside.createError = platform.ErrRejected
+				expectStartupResult(test, buildStartupAudit(test, deps, mount), platform.ErrRejected)
+			} else {
+				outside.createError = platform.ErrTimeout
+				expectStartupResult(test, buildStartupAudit(test, deps, mount), platform.ErrTimeout)
+				outside.layers[wanted.ID] = experimentation.PilotLayer{ID: wanted.ID, Revision: "other"}
+				deps.Config = startupAuditConfig(false)
+				expectStartupResult(test, buildStartupAudit(test, deps, mount), nil)
+			}
+			expectStartupAudit(test, pool, startupAuditOutcome{outcome: scenario.prior})
+			delete(outside.layers, wanted.ID)
+			if scenario.next == "same" {
+				outside.layers[wanted.ID] = wanted
+			}
+			outside.createError = nil
+			outside.beforeCreate = func(context.Context) error {
+				expectOpenStartupIntent(test, database)
+				return nil
+			}
+			deps.Config = startupAuditConfig(true)
+			if scenario.next == "reconciled" {
+				crash := errors.New("stop after outside acceptance")
+				deps.Store = startupTransactionStore{database, func(context.Context, platform.TxOptions) error { return crash }}
+				expectStartupResult(test, buildStartupAudit(test, deps, mount), crash)
+				expectOpenStartupIntent(test, database)
+				expectFlowAuditCount(test, admin, 1)
+				deps.Store, deps.Config = database, startupAuditConfig(false)
+			}
+			expectStartupResult(test, buildStartupAudit(test, deps, mount), nil)
+			expectFlowAuditCount(test, admin, 2)
+			var prior, fresh int
+			err := admin.QueryRow(test.Context(), `SELECT
+				count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $1),
+				count(*) FILTER (WHERE m.body->'detail'->>'outcome' = $2)
+				FROM public.ensure_intents i JOIN public.outbox_messages m ON m.body->>'subject' = i.definition_hash
+				WHERE i.state = 'closed' AND i.outcome = $2 AND i.tenant = '' AND m.topic = 'audit'`,
+				scenario.prior, scenario.next).Scan(&prior, &fresh)
+			if err != nil || prior != 1 || fresh != 1 {
+				test.Fatalf("prior audits = %d, fresh audits = %d, error %v, want one of each", prior, fresh, err)
+			}
+		})
+	}
+}
+
 func TestStartupReplacesMissingIntent(test *testing.T) {
 	for _, changed := range []bool{false, true} {
 		name := "same definition"

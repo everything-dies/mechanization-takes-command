@@ -179,33 +179,74 @@ func requireRetentionNotifications(test *testing.T, fixture eventFlowHost, run, 
 
 func TestFlowTwoHostsLeaderFailover(test *testing.T) {
 	fixture := newEventFlowHost(test, nil)
-	intervals := map[string]string{rebalanceSweep: "3s"}
+	fixture.outside = newFlowExperimentation(test, false, true)
+	flowFixtureExec(test, fixture.ctx, fixture.admin, 1, `UPDATE public.price_pilots
+		SET sample_size = 180 WHERE tenant = 'lisbon' AND id = 'central'`)
+	optimizer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusAccepted)
+	}))
+	test.Cleanup(optimizer.Close)
+	services := map[string]string{"experimentation": fixture.outside.url, "optimizer": optimizer.URL}
+	intervals := map[string]string{rebalanceSweep: "3s", pilotPoll: "3s"}
+	partners := fmt.Sprintf(`SC_PARTNERS={"optimizer":{"tenant":"lisbon","active":true,"grants":{"lisbon":["write"]},"secrets":[%q]}}`, callbackSecret)
 	const (
 		firstName  = "parking-host-a"
 		secondName = "parking-host-b"
 	)
-	first := fixture.start(test, firstName, "", nil, intervals)
+	first := fixture.start(test, firstName, "", services, intervals, partners)
 	waitFlowLeader(test, fixture, firstName)
 	awaitFlowSweeps(test, fixture.admin, rebalanceFlow, 1)
 	initialCleanup := waitSignatureCleanup(test, fixture, firstName, 0)
-	second := fixture.start(test, secondName, "", nil, intervals)
+	second := fixture.start(test, secondName, "", services, intervals, partners)
+	review := fixture.readyForReview(test, first, "central-review")
+	pilot := fixture.reviewGatePilot(test)
+	run := fixture.submitRebalance(test, first, "central-failover")
+	fixture.waitRelay(test, run, 1)
+	callback := acceptedFlow(test, waitRelayEvent(test, fixture.ctx, fixture.submit(first, "/cities/lisbon/zones/central/optimize-rates", "central-optimization")))
+	waitFlowState(test, fixture.flowHostFixture, callback, "running")
+	requireOpen := func() {
+		test.Helper()
+		requireFlowOutcome(test, fixture.admin, review, "ready", pilotFlowResult, 3, 1, flowMessageCount{"audit", 4})
+		requireFlowOutcome(test, fixture.admin, run, "running", "", 3, 0, flowMessageCount{rebalanceNotification, 0})
+		requireFlowOutcome(test, fixture.admin, callback, "running", "", 3, 0, flowMessageCount{zoneNotification, 0})
+	}
+	requireOpen()
+	versions := map[string]int64{}
+	for _, id := range []string{review, run, callback} {
+		versions[id] = fixture.flowRunVersion(test, id)
+	}
 	waitFlowLeader(test, fixture, firstName)
 	flowFixtureExec(test, fixture.ctx, fixture.admin, 1, `INSERT INTO public.partner_signatures (partner, signature, expires_at)
 		VALUES ('optimizer', decode('a1', 'hex'), statement_timestamp() - interval '1 minute')`)
 	first.stop(test, syscall.SIGKILL)
 	waitFlowLeader(test, fixture, secondName)
-
-	run := fixture.submitRebalance(test, second, "central-failover")
-	fixture.waitRelay(test, run, 1)
-	fixture.awaitCompletionAck(test, fixture.publishCompletion(test, run), 1)
+	requireOpen()
 	waitSignatureCleanup(test, fixture, secondName, initialCleanup)
 	var expired int
 	err := fixture.admin.QueryRow(fixture.ctx, `SELECT count(*) FROM public.partner_signatures WHERE partner = 'optimizer'`).Scan(&expired)
 	if err != nil || expired != 0 {
 		test.Fatalf("optimizer signatures after cleanup by %s = %d, error %v, want zero", secondName, expired, err)
 	}
+	answer := waitRelayEvent(test, fixture.ctx, fixture.decideReview(second, review, "apply"))
+	fixture.requireStoredFlowReply(test, second, pilotReviewPath+review, answer)
+	completeHostOptimization(test, fixture, second, callback, http.StatusOK)
+	fixture.awaitCompletionAck(test, fixture.publishCompletion(test, run), 1)
 	second.stop(test, syscall.SIGTERM)
-	fixture.requireCompleted(test, run)
+	for id, version := range versions {
+		fixture.requireFlowRunVersion(test, id, version+1)
+	}
+	pilot.version++
+	pilot.size = 410
+	if got := fixture.reviewGatePilot(test); got != pilot {
+		test.Fatalf("pilot after failover = %+v, want %+v", got, pilot)
+	}
+	result, err := json.Marshal(zoneGateResult(callback, zoneBody))
+	if err != nil {
+		test.Fatal(err)
+	}
+	requireFlowOutcome(test, fixture.admin, review, "applied", pilotFlowResult, 3, 0, flowMessageCount{"audit", 7})
+	requireFlowOutcome(test, fixture.admin, run, "completed", rebalanceResult, 3, 0, flowMessageCount{rebalanceNotification, 1})
+	requireFlowOutcome(test, fixture.admin, callback, "completed", string(result), 3, 0, flowMessageCount{zoneNotification, 1})
 	key, _, _ := fixture.relay(test, run)
 	fixture.requireProduces(test, key)
 }

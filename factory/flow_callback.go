@@ -2,6 +2,7 @@ package factory
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -70,7 +71,7 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	if err != nil {
 		return Fail(writer, err)
 	}
-	if identity.Partner != endpoint.CallbackAuth.Partner || (identity.Tenant != "" && identity.Tenant != city) || !identity.Can(city, "write") {
+	if (identity.Tenant != "" && identity.Tenant != city) || !identity.Can(city, "write") {
 		return Fail(writer, platform.ErrNotFound)
 	}
 	if value := request.PathValue(endpoint.Tenant.Param); value != "" && value != city {
@@ -86,7 +87,7 @@ func (endpoint FlowEndpoint[I, S, R]) callback(runtime *Runtime, writer http.Res
 	var complete func(context.Context, Env, S) (R, error)
 	if endpoint.CallbackFile != nil {
 		var run platform.FlowRun
-		if run, hash, complete, err = endpoint.receiveFile(ctx, runtime, writer, request, city, id); err != nil {
+		if run, hash, complete, err = endpoint.receiveFile(ctx, runtime, writer, request, *caller, id); err != nil {
 			return Fail(writer, err)
 		}
 		if complete == nil {
@@ -135,6 +136,14 @@ func (runtime *Runtime) findFlowTenant(ctx context.Context, feature, id string) 
 	return city, err
 }
 
+func (endpoint FlowEndpoint[I, S, R]) checkCallbackPartner(run platform.FlowRun, partner string) error {
+	// Runs submitted before partner persistence use the current declaration.
+	if partner != cmp.Or(run.Partner, endpoint.CallbackAuth.Partner) {
+		return platform.ErrNotFound
+	}
+	return nil
+}
+
 // callbackNeeded tells whether a callback with this hash must complete the run. It is false when the run already has it.
 func callbackNeeded(run platform.FlowRun, hash []byte) (bool, error) {
 	switch run.State {
@@ -151,13 +160,17 @@ func callbackNeeded(run platform.FlowRun, hash []byte) (bool, error) {
 
 // receiveFile saves the signed body before the transaction that completes the run, because no transaction waits for an
 // outside service. It returns no completion when the run already has this file.
-func (endpoint FlowEndpoint[I, S, R]) receiveFile(ctx context.Context, runtime *Runtime, writer http.ResponseWriter, request *http.Request, city, id string) (run platform.FlowRun, hash []byte, complete func(context.Context, Env, S) (R, error), err error) {
+func (endpoint FlowEndpoint[I, S, R]) receiveFile(ctx context.Context, runtime *Runtime, writer http.ResponseWriter, request *http.Request, caller platform.Identity, id string) (run platform.FlowRun, hash []byte, complete func(context.Context, Env, S) (R, error), err error) {
+	city := caller.Tenant
 	read := (featureScope{name: endpoint.Name, readOnly: true}).context(ctx)
 	err = runtime.transaction(read, city, func(tx *traced) (err error) {
 		run, err = runtime.Deps.Flows.Lookup(read, tx, endpoint.Name, id)
 		return err
 	})
 	if err != nil {
+		return run, nil, nil, err
+	}
+	if err = endpoint.checkCallbackPartner(run, caller.Partner); err != nil {
 		return run, nil, nil, err
 	}
 	// A newer build can accept other media types, so its version comes before the check of the file.

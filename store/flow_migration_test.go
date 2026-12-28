@@ -36,6 +36,36 @@ func TestFlowMigrationDownThenUp(test *testing.T) {
 	assertTables(true)
 }
 
+func TestEnsureIntentMigrationRefusesCollidingRollback(test *testing.T) {
+	ctx := test.Context()
+	admin := storetest.Admin(test, storetest.New(test))
+	provider := migrationProvider(test, admin)
+	if _, err := provider.DownTo(ctx, 43); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, `INSERT INTO public.ensure_intents (region, feature, definition_hash, action, desired)
+		VALUES ('west', 'pilot', repeat('a', 64), 'pilot.ensured', '{}')`); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 44); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, `INSERT INTO public.ensure_intents (region, tenant, feature, definition_hash, action, desired)
+		VALUES ('west', 'porto', 'pilot', repeat('a', 64), 'pilot.ensured', '{}')`); err != nil {
+		test.Fatal(err)
+	}
+	_, err := provider.DownTo(ctx, 43)
+	var collision *pgconn.PgError
+	if !errors.As(err, &collision) || collision.Code != "23505" {
+		test.Fatalf("rollback with duplicate regional key = %v, want unique violation", err)
+	}
+	var count int
+	err = admin.QueryRow(ctx, "SELECT count(*) FROM public.ensure_intents WHERE tenant IN ('', 'porto')").Scan(&count)
+	if err != nil || count != 2 {
+		test.Fatalf("intents after refused rollback = %d, error %v, want both scopes", count, err)
+	}
+}
+
 func TestPilotSampleSizeIsPositive(test *testing.T) {
 	admin := storetest.Admin(test, storetest.New(test, `INSERT INTO public.price_pilots (tenant, id, starts_at, ends_at, status)
 		VALUES ('lisbon', 'central', '2026-12-01T10:00Z', '2026-12-01T12:00Z', 'scheduled')`))

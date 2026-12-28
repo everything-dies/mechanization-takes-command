@@ -129,6 +129,10 @@ func TestFlowCallbackMatching(test *testing.T) {
 	const wrongFeature, wrongRegion = "other-feature-run", "other-region-run"
 	check.Transaction(test, deps.Store, "lisbon", func(tx platform.Tx) error {
 		run := original
+		run.ID, run.Partner = "legacy-run", ""
+		if err := deps.Flows.Insert(test.Context(), tx, run); err != nil {
+			return err
+		}
 		run.ID, run.Feature = wrongFeature, "review-parking-rates"
 		if err := deps.Flows.Insert(test.Context(), tx, run); err != nil {
 			return err
@@ -136,6 +140,9 @@ func TestFlowCallbackMatching(test *testing.T) {
 		run.ID, run.Feature, run.Region, run.RequestKey = wrongRegion, original.Feature, "eu-west", "west-size"
 		return deps.Flows.Insert(test.Context(), tx, run)
 	})
+	legacy := strings.Replace(location, id, "legacy-run", 1) + "/complete"
+	expectPartnerReply(test, service, signedFlowCallback(test, legacy, callbackBody, other.ID, callbackSecret), http.StatusNotFound)
+	expectPartnerReply(test, service, signedFlowCallback(test, legacy, callbackBody, callbackPartner, callbackSecret), http.StatusOK)
 	call := func(test *testing.T, path, partner string) string {
 		test.Helper()
 		return expectPartnerReply(test, service, signedFlowCallback(test, path+"/complete", callbackBody, partner, callbackSecret), http.StatusNotFound).Body.String()
@@ -165,6 +172,26 @@ func TestFlowCallbackMatching(test *testing.T) {
 	if after := sampleSizeRun(test, deps, id); !reflect.DeepEqual(after, original) {
 		test.Errorf("rejected callbacks left run %+v, want %+v", after, original)
 	}
+}
+
+func TestFlowCallbackKeepsSubmissionPartner(test *testing.T) {
+	pool := sampleSizePool(test)
+	partners := sampleSizeCallbackPartners()
+	other := partners[callbackPartner]
+	other.ID = "parking-operator"
+	partners[other.ID] = other
+	start := func(partner string) factory.Service {
+		deps := sampleSizeDependencies(pool, false)
+		deps.Partners = partners
+		endpoint := sampleSizeCallbackFlow(test, deps, sampleSizeFlow())
+		endpoint.CallbackAuth.Partner = partner
+		return startSampleSizeFlow(test, deps, endpoint)
+	}
+	_, location := submitSampleSize(test, start(callbackPartner))
+	service := start(other.ID)
+	path := location + "/complete"
+	expectPartnerReply(test, service, signedFlowCallback(test, path, callbackBody, other.ID, callbackSecret), http.StatusNotFound)
+	expectPartnerReply(test, service, signedFlowCallback(test, path, callbackBody, callbackPartner, callbackSecret), http.StatusOK)
 }
 
 func TestFlowCallbackVersionAndExpiry(test *testing.T) {

@@ -72,7 +72,7 @@ func newFlowHost(test *testing.T, holdDispatch, holdPoll bool, setup ...string) 
 	gate := make(chan struct{})
 	close(gate)
 	pubsub := hostPubSub(test, gate, make(chan struct{}))
-	broker := hostKafka(test)
+	broker := hostKafka(test, nil, "rebalance")
 	issuer, token, _ := hostHTTP(test, "write", "")
 	return flowHostFixture{
 		ctx: ctx, pool: pool, admin: storetest.Admin(test, pool), binary: binary, issuer: issuer, token: token,

@@ -74,7 +74,7 @@ func TestHostBinaryLifecycle(test *testing.T) {
 	release := sync.OnceFunc(func() { close(gate) })
 	defer release()
 	pubsub := hostPubSub(test, gate, checked)
-	broker := hostKafka(test)
+	broker := hostKafka(test, nil, "rebalance")
 	issuer, token, audit := hostHTTP(test, "read", "day-rate-event:audit")
 	env := hostEnvironment(test, pool, "", issuer, pubsub.Addr, broker.Addr(), nil, nil)
 	first := startHost(test, ctx, binary, env, "parking-first")
@@ -183,16 +183,21 @@ func TestHostBinaryLifecycle(test *testing.T) {
 	}
 }
 
-func hostKafka(test *testing.T) *sarama.MockBroker {
+func hostKafka(test *testing.T, listener net.Listener, topic string) *sarama.MockBroker {
 	test.Helper()
-	broker := sarama.NewMockBroker(test, 1)
+	var broker *sarama.MockBroker
+	if listener == nil {
+		broker = sarama.NewMockBroker(test, 1)
+	} else {
+		broker = sarama.NewMockBrokerListener(test, 1, listener)
+	}
 	test.Cleanup(broker.Close)
 	broker.SetHandlerByMap(map[string]sarama.MockResponse{
 		"ApiVersionsRequest": sarama.NewMockApiVersionsResponse(test).SetApiKeys([]sarama.ApiVersionsResponseKey{
 			{ApiKey: 0, MaxVersion: 3}, {ApiKey: 3, MaxVersion: 4}, {ApiKey: 18, MaxVersion: 3},
 		}),
-		"MetadataRequest": sarama.NewMockMetadataResponse(test).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader("rebalance", 0, broker.BrokerID()),
-		"ProduceRequest":  sarama.NewMockProduceResponse(test).SetError("rebalance", 0, sarama.ErrNoError),
+		"MetadataRequest": sarama.NewMockMetadataResponse(test).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader(topic, 0, broker.BrokerID()),
+		"ProduceRequest":  sarama.NewMockProduceResponse(test).SetError(topic, 0, sarama.ErrNoError),
 	})
 	return broker
 }

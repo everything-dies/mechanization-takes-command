@@ -178,6 +178,8 @@ type Feature struct {
 	modulePath     string
 	prepare        bool
 	processResult  bool
+	beginRead      bool
+	fileBuckets    []string
 	usesServices   bool
 	replayAttempts int
 	publishCatalog sinkCatalog
@@ -294,16 +296,32 @@ func read(path string, sharedTables []string) (*Feature, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	feature := &Feature{}
-	if err := decoder.Decode(feature); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	var declaration struct {
+		Feature
+		Files json.RawMessage `json:"files"`
 	}
+	if decodeErr := decoder.Decode(&declaration); decodeErr != nil {
+		return nil, fmt.Errorf("%s: %w", path, decodeErr)
+	}
+	feature := &declaration.Feature
 	feature.name = filepath.Base(filepath.Dir(path))
 	if feature.Kind == "" {
 		feature.Kind = "http"
 	}
 	if feature.Work == "" && (feature.Kind == "http") {
 		feature.Work = "steps"
+	}
+	if declaration.Files != nil {
+		files := json.NewDecoder(bytes.NewReader(declaration.Files))
+		files.DisallowUnknownFields()
+		if feature.Kind == "http" {
+			err = files.Decode(&feature.fileBuckets)
+		} else {
+			err = files.Decode(&feature.Files)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: files: %w", path, err)
+		}
 	}
 	problems := feature.check(fields, sharedTables)
 	if feature.Audit.Action != "" && !feature.writes() {
@@ -326,7 +344,7 @@ func read(path string, sharedTables []string) (*Feature, error) {
 			problems = append(problems, fmt.Sprintf("callbackFile.bucket %q is not declared in buckets.json", file.Bucket))
 		}
 	}
-	if request := feature.Request; request != nil && request.Bucket != "" {
+	if request := feature.Request; len(feature.fileBuckets) != 0 || request != nil && request.Bucket != "" {
 		var buckets map[string]struct{ Scope string }
 		catalogPath := filepath.Join(root, "buckets.json")
 		catalog, err := os.ReadFile(filepath.Clean(catalogPath))
@@ -337,10 +355,18 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		if feature.Tenant != nil && feature.Tenant.From == "none" {
 			scope = "region"
 		}
-		if err != nil {
-			problems = append(problems, fmt.Sprintf("request.bucket requires a valid buckets.json: %v", err))
-		} else if buckets[request.Bucket].Scope != scope {
-			problems = append(problems, fmt.Sprintf("request.bucket %q must be declared with scope %q in buckets.json", request.Bucket, scope))
+		checkBucket := func(field, name string) {
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s requires a valid buckets.json: %v", field, err))
+			} else if buckets[name].Scope != scope {
+				problems = append(problems, fmt.Sprintf("%s %q must be declared with scope %q in buckets.json", field, name, scope))
+			}
+		}
+		if request != nil && request.Bucket != "" {
+			checkBucket("request.bucket", request.Bucket)
+		}
+		for _, bucket := range feature.fileBuckets {
+			checkBucket("files", bucket)
 		}
 	}
 	for dependency := range feature.Calls {
@@ -368,6 +394,18 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 				add("field %q does not apply to kind %q: topic, view and attempts are for consumers and projections", field, feature.Kind)
 			} else {
 				add("field %q does not apply to kind %q", field, feature.Kind)
+			}
+		case field == "files" && feature.Kind == "http":
+			if feature.Work != "steps" || !feature.readOnly() || feature.Idempotent || feature.Tenant != nil && feature.Tenant.From == "none" {
+				add("files requires tenant-scoped read-only steps without idempotency")
+			}
+			if len(feature.fileBuckets) == 0 {
+				add("files must list at least one bucket")
+			}
+			for i, bucket := range feature.fileBuckets {
+				if strings.TrimSpace(bucket) == "" || slices.Contains(feature.fileBuckets[:i], bucket) {
+					add("files needs distinct nonempty bucket names")
+				}
 			}
 		case field == "capacity" && feature.Work != "process":
 			add("field %q only applies to work %q", field, "process")
@@ -1263,6 +1301,9 @@ func build(dir string, feature *Feature, sharedTables []string, registry flagReg
 		return "", err
 	}
 	feature.prepare = found.functions["Prepare"] != nil
+	if begin := found.functions["Begin"]; feature.Kind == "saga" && begin != nil {
+		feature.beginRead = len(typesOf(begin.Type.Params)) == 3
+	}
 	if process := found.functions["Process"]; feature.Tracked != nil && process != nil {
 		feature.processResult = slices.Equal(typesOf(process.Type.Results), []string{"Result", "error"})
 	}
@@ -1589,6 +1630,10 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		body = fmt.Sprintf("return factory.Follow(runtime, service, factory.Projection[Event, View]{\nName: %q,\nTopic: %q,\nView: %q,\nAttempts: %d,\n%s%sOrder: Order,\nProject: Project,\n%s})\n",
 			feature.name, feature.Topic, feature.View, max(feature.Attempts, 1), settings, optional("Tenant"), optional("Poison"))
 	case "saga":
+		begin := "Begin"
+		if feature.beginRead {
+			begin = "BeginRead"
+		}
 		var steps []byte
 		for _, step := range feature.Steps {
 			undo := "nil"
@@ -1601,8 +1646,8 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			}
 			steps = fmt.Appendf(steps, "factory.SagaStep(services, %q, %s, %q, policies, %s, %s, %s),\n", step.Name, stringList(step.After, "string"), dependency, transient, "Step"+pascal(step.Name), undo)
 		}
-		body = fmt.Sprintf("return factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{\n%sDeadline: %s,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\nBegin: Begin,\nSteps: []factory.Step[State]{\n%s},\nFinish: Finish,\n})\n",
-			common(feature)+settings, duration(feature.Deadline), bind(bounds), steps)
+		body = fmt.Sprintf("return factory.ServeSaga(runtime, service, factory.SagaEndpoint[Input, State, Output]{\n%sDeadline: %s,\n%sValidate: Validate,\nAuthorize: Authorize,\nSame: Same,\n%s: Begin,\nSteps: []factory.Step[State]{\n%s},\nFinish: Finish,\n})\n",
+			common(feature)+settings, duration(feature.Deadline), bind(bounds), begin, steps)
 	default:
 		resource, output := "struct{}", "Output"
 		if feature.Resource != nil {
@@ -1672,6 +1717,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			text += "Authorize: func(caller platform.Identity, _ struct{}, input Input) error { return Authorize(caller, input) },\n"
 		}
 		text += optional("Transient")
+		if len(feature.fileBuckets) != 0 {
+			text += "Files: " + stringList(feature.fileBuckets, "string") + ",\nReadFiles: ReadFiles,\n"
+		}
 		if present["Optional"] && feature.Resource == nil {
 			text += "Optional: func(ctx context.Context, _ struct{}, input Input, output *Output) error { return Optional(ctx, services, input, output) },\n"
 		} else if present["Optional"] {

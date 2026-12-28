@@ -371,6 +371,12 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 	case "saga":
 		kinds := []kind{{"Input", "Input is the request: its JSON body, and its path and query parameters (tags path:\"name\" and query:\"name\")."},
 			{"State", "State is what the saga's steps know and remember. It is stored after each step."}, {"Output", "Output is the answer."}}
+		begin := contract{name: "Begin", params: []param{callerParam, inputParam}, results: []string{"State"}, required: true,
+			doc: "Begin returns the saga's first state.", stub: "return State{}"}
+		if feature.beginRead {
+			begin = contract{name: "Begin", params: []param{ctxParam, envParam, inputParam}, results: []string{"State", "error"}, required: true,
+				doc: "Begin loads the first state in a read-only transaction for a new saga.", stub: "return State{}, errors.New(\"not decided yet\")"}
+		}
 		list := []contract{
 			{name: "Validate", params: []param{inputParam}, results: []string{"error"}, required: true,
 				doc: "Validate returns a platform.FieldError for the first wrong argument. The build answers 400.", stub: "return nil"},
@@ -378,8 +384,7 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Authorize returns factory.Forbidden when the caller may not do this. The build answers 403.", stub: "return nil"},
 			{name: "Same", params: []param{inputParam}, results: []string{"any"}, required: true,
 				doc: "Same identifies equivalent requests from the same principal. An equivalent repeat returns the stored answer. A different request gets 422, and a different principal gets 409.", stub: "return input"},
-			{name: "Begin", params: []param{callerParam, inputParam}, results: []string{"State"}, required: true,
-				doc: "Begin returns the saga's first state.", stub: "return State{}"},
+			begin,
 		}
 		for _, step := range feature.Steps {
 			name := "Step" + pascal(step.Name)
@@ -473,6 +478,10 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 		list = append(list, contract{name: "Steps", params: withResource(ctxParam, envParam, inputParam), results: []string{"Output", "error"}, required: true,
 			doc: "Steps does the work in one transaction, and returns the answer. Everything it writes commits together, or none of it.", stub: "return Output{}, errors.New(\"not decided yet\")"})
 	}
+	if len(feature.fileBuckets) != 0 {
+		list = append(list, contract{name: "ReadFiles", params: []param{ctxParam, p("files", "platform.ReadFiles"), inputParam, p("output", "*Output")}, results: []string{"error"}, required: true,
+			doc: "ReadFiles completes the answer using the declared buckets after Steps commits.", stub: undecided})
+	}
 	if feature.Optional {
 		list = append(list, contract{name: "Optional", params: withResource(ctxParam, servicesParam, inputParam, p("output", "*Output")), results: []string{"error"}, required: true,
 			doc: "Optional adds the parts of the answer the feature can live without. When it fails, the build answers without them, with \"degraded\": true.", stub: "return nil"})
@@ -490,7 +499,7 @@ type Ingress struct {
 
 // fieldsByKind lists the settings a declaration may supply, even when their values are empty.
 var fieldsByKind = map[string][]string{
-	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "fanout", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "publish", "audit", "replay", "replay.sink", "replay.maxItems", "replay.maxAge"},
+	"http":       {"kind", "route", "roles", "status", "resource", "readonly", "scan", "flags", "restrict", "work", "list", "cache", "isolation", "retries", "idempotent", "optional", "allowance", "capacity", "tracked", "fanout", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "request", "response", "files", "publish", "audit", "replay", "replay.sink", "replay.maxItems", "replay.maxAge"},
 	"saga":       {"kind", "route", "roles", "status", "idempotent", "allowance", "deadline", "steps", "calls", "auth", "tenant", "permission", "shared", "environments", "regionSwitch", "publish", "audit"},
 	"consumer":   {"kind", "topic", "ingress", "flags", "attempts", "mode", "concurrency", "calls", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit", "files", "file", "exclusive"},
 	"projection": {"kind", "topic", "ingress", "attempts", "concurrency", "view", "tenant", "shared", "regionSwitch", "skipMissingQueue", "publish", "audit"},

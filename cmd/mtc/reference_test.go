@@ -89,6 +89,8 @@ var referenceFeatures = []*Feature{
 	{Kind: "http", Work: "process", Tracked: &Tracked{}, prepare: true},
 	{Kind: "consumer", prepare: true},
 	{Kind: "http", Work: "steps"},
+	{Kind: "http", Work: "steps", fileBuckets: []string{"reports"}},
+	{Kind: "saga", beginRead: true},
 	{Kind: "http", Work: "apply", Resource: &Resource{Row: "tariffs", Param: "id"}, Restrict: true},
 	{Kind: "http", Work: "steps", Resource: &Resource{Table: "t", Param: "id"}, Idempotent: true},
 	{Kind: "http", Work: "steps", Optional: true},

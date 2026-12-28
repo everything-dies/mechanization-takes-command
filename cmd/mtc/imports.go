@@ -24,7 +24,7 @@ var allowedStandardImports = []string{
 	"regexp", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8",
 }
 
-var allowedTaskImports = []string{"crypto/sha256", "encoding/binary", "encoding/csv", "encoding/json"}
+var allowedTaskImports = []string{"crypto/sha256", "encoding/binary", "encoding/csv", "encoding/json", "io"}
 
 var coreImports = []string{"platform", "factory", "store"}
 var consumerImports = []string{"app", "store/tables", "flags", "services/...", "lib/..."}

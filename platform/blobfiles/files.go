@@ -4,20 +4,25 @@ package blobfiles
 import (
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
 	"gocloud.dev/blob"
-	_ "gocloud.dev/blob/fileblob"
+	"gocloud.dev/blob/driver"
+	"gocloud.dev/blob/fileblob"
 	_ "gocloud.dev/blob/memblob"
 	"gocloud.dev/gcerrors"
 )
@@ -28,17 +33,20 @@ const checksumKey = "sha256"
 type Config struct {
 	URL   string `json:"url"`
 	Scope string `json:"scope"`
+	// LocalSigner supplies a repeatable test signer for memory or file buckets.
+	LocalSigner fileblob.URLSigner `json:"-"`
 }
 
 // Files stores objects in the configured Go Cloud buckets.
 type Files struct {
 	buckets map[string]*blob.Bucket
 	scopes  map[string]string
+	local   map[string]fileblob.URLSigner
 }
 
 // Open constructs the configured buckets and their scopes.
 func Open(ctx context.Context, config map[string]Config) (*Files, error) {
-	files := &Files{buckets: make(map[string]*blob.Bucket, len(config)), scopes: make(map[string]string, len(config))}
+	files := New(make(map[string]*blob.Bucket, len(config)), make(map[string]string, len(config)))
 	for name, each := range config {
 		if name == "" || (each.Scope != "tenant" && each.Scope != "region") {
 			_ = files.Close()
@@ -50,13 +58,28 @@ func Open(ctx context.Context, config map[string]Config) (*Files, error) {
 			return nil, fmt.Errorf("open bucket %q: %w", name, err)
 		}
 		files.buckets[name], files.scopes[name] = bucket, each.Scope
+		if strings.HasPrefix(each.URL, "mem://") || strings.HasPrefix(each.URL, "file://") {
+			files.local[name] = each.LocalSigner
+			if each.LocalSigner == nil {
+				files.local[name] = localSigner(name)
+			}
+		}
 	}
 	return files, nil
 }
 
 // New wraps already opened buckets and their tenancy scopes.
 func New(buckets map[string]*blob.Bucket, scopes map[string]string) *Files {
-	return &Files{buckets: buckets, scopes: scopes}
+	files := &Files{buckets: buckets, scopes: scopes, local: make(map[string]fileblob.URLSigner)}
+	for name := range buckets {
+		files.local[name] = localSigner(name)
+	}
+	return files
+}
+
+func localSigner(bucket string) *fileblob.URLSignerHMAC {
+	base := &url.URL{Scheme: "https", Host: "files.invalid", Path: "/" + bucket}
+	return fileblob.NewURLSignerHMAC(base, []byte(rand.Text()))
 }
 
 // Close closes every configured bucket.
@@ -169,6 +192,40 @@ func (files *Files) Info(ctx context.Context, bucketName string, name string) (p
 	return fileInfo(name, attributes), nil
 }
 
+// TenantBucket reports whether the configured driver isolates keys by tenant.
+func (files *Files) TenantBucket(name string) bool {
+	return files.scopes[name] == "tenant"
+}
+
+// SignedURL signs the same scoped object key used by Open.
+func (files *Files) SignedURL(ctx context.Context, bucketName, name string, ttl time.Duration) (string, error) {
+	if ttl <= 0 || ttl > platform.MaxSignedURLTTL {
+		return "", platform.ErrRejected
+	}
+	bucket, key, err := files.object(ctx, bucketName, name)
+	if err != nil {
+		return "", err
+	}
+	if !files.TenantBucket(bucketName) {
+		return "", platform.ErrRejected
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return "", ctxErr
+	}
+	link, err := bucket.SignedURL(ctx, key, &blob.SignedURLOptions{Method: http.MethodGet, Expiry: ttl})
+	if err == nil {
+		return link, nil
+	}
+	if signer := files.local[bucketName]; signer != nil && gcerrors.Code(err) == gcerrors.Unimplemented {
+		local, signErr := signer.URLFromKey(ctx, key, &driver.SignedURLOptions{Method: http.MethodGet, Expiry: ttl})
+		if signErr != nil {
+			return "", mapError(signErr)
+		}
+		return local.String(), nil
+	}
+	return "", mapError(err)
+}
+
 func (files *Files) object(ctx context.Context, bucketName string, name string) (*blob.Bucket, string, error) {
 	bucket, found := files.buckets[bucketName]
 	if !found || bucket == nil {
@@ -180,7 +237,7 @@ func (files *Files) object(ctx context.Context, bucketName string, name string) 
 	key := name
 	if files.scopes[bucketName] == "tenant" {
 		tenant, ok := platform.TenantFromContext(ctx)
-		if !ok || tenant == "" || tenant == platform.EveryTenant || strings.ContainsAny(tenant, `/\\`) || tenant == "." || tenant == ".." {
+		if !ok || tenant == "" || tenant == platform.EveryTenant || tenant == platform.RegionalTenant || strings.ContainsAny(tenant, `/\\`) || tenant == "." || tenant == ".." {
 			return nil, "", platform.ErrRejected
 		}
 		key = tenant + "/" + name

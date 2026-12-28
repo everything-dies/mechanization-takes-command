@@ -219,10 +219,10 @@ func (runtime *Runtime) lock(key string) *sync.Mutex {
 // stopped by a crash continues. The same key with a different fingerprint gives ErrDifferentRequest (422). A failed
 // saga answers its failure, the first time and every time after.
 func (runner *Runner[S]) Run(ctx context.Context, tenant string, key string, fingerprint string, state S) (int, json.RawMessage, error) {
-	return runner.run(ctx, tenant, key, fingerprint, func() S { return state })
+	return runner.run(ctx, tenant, key, fingerprint, false, func(platform.Tx) (S, error) { return state, nil })
 }
 
-func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fingerprint string, begin func() S) (int, json.RawMessage, error) {
+func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fingerprint string, readOnly bool, begin func(platform.Tx) (S, error)) (int, json.RawMessage, error) {
 	if (runner.scope.regional && tenant != "") || (!runner.scope.regional && !validTenant(tenant)) {
 		return 0, nil, errReservedTenant
 	}
@@ -235,7 +235,12 @@ func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fin
 	lock.Lock()
 	defer lock.Unlock()
 	var record sagaRecord
-	err := runner.runtime.transaction(runner.scope.context(ctx), tenant, func(transaction *traced) error {
+	insert := func(tx *traced) error {
+		_, err := tx.raw.Put(sagaTable, name, record, platform.Absent)
+		return err
+	}
+	fresh := false
+	initialize := func(transaction *traced) error {
 		tx := transaction.raw
 		if err := tx.Lock(sagaTable, name); err != nil {
 			return err
@@ -253,7 +258,11 @@ func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fin
 		if !errors.Is(err, platform.ErrNotFound) {
 			return err
 		}
-		initial, err := encodeState(begin())
+		state, err := begin(transaction)
+		if err != nil {
+			return err
+		}
+		initial, err := encodeState(state)
 		if err != nil {
 			return err
 		}
@@ -264,9 +273,30 @@ func (runner *Runner[S]) run(ctx context.Context, tenant string, key string, fin
 			Fingerprint: fingerprint, Status: sagaRunning, Deadline: runner.runtime.Deps.Clock.Now().Add(runner.saga.Deadline),
 			State: initial, Done: []string{}, Undone: []string{},
 		}
-		_, err = tx.Put(sagaTable, name, record, platform.Absent)
-		return err
-	})
+		if readOnly {
+			fresh = true
+			return nil
+		}
+		return insert(transaction)
+	}
+	var err error
+	if readOnly {
+		// Pin the document lock across the read and insert, releasing it before any step.
+		locker, ok := runner.runtime.Deps.Store.(documentLocker)
+		if !ok {
+			return 0, nil, errors.New("saga BeginRead requires a store with document locking")
+		}
+		err = locker.WithDocumentLock(ctx, storageTenant, sagaTable, name, func(locked context.Context) error {
+			scope := runner.scope
+			scope.readOnly = true
+			if readErr := runner.runtime.transaction(scope.context(locked), tenant, initialize); readErr != nil || !fresh {
+				return readErr
+			}
+			return runner.runtime.transaction(runner.scope.context(locked), tenant, insert)
+		})
+	} else {
+		err = runner.runtime.transaction(runner.scope.context(ctx), tenant, initialize)
+	}
 	if err != nil {
 		return 0, nil, err
 	}

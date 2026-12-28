@@ -4,14 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/store/tables"
 	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
+	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
 )
 
 func TestFileResponseRouteHeadersBoundsAndFormatFailure(test *testing.T) {
@@ -142,4 +148,100 @@ func TestMultipartRouteSanitizesAndReplaysIdempotently(test *testing.T) {
 	if response.Code != http.StatusBadRequest {
 		test.Fatalf("missing file field status=%d, body=%s", response.Code, response.Body)
 	}
+}
+
+func TestReadFilesAfterReadOnlySteps(test *testing.T) {
+	ctx := test.Context()
+	pool := storetest.New(test)
+	database := postgres.New(pool)
+	storage := fake.NewFiles("reports", "other")
+	test.Cleanup(func() { _ = storage.Close() })
+	const name = "central.txt"
+	if _, err := storage.Save(platform.WithFileTenant(ctx, "lisbon"), "reports", name, strings.NewReader("daily report"), platform.FileInfo{}, platform.SaveOptions{}); err != nil {
+		test.Fatal(err)
+	}
+	if err := database.Transaction(ctx, platform.TxOptions{Tenant: "lisbon"}, func(tx platform.Tx) error {
+		row := tables.Tariff{ID: "central", Name: name, Status: "draft"}
+		row.UpdatedAt.Time, row.UpdatedAt.Valid = time.Now(), true
+		_, err := tables.Tariffs.Put(ctx, tx, row, platform.Absent)
+		return err
+	}); err != nil {
+		test.Fatal(err)
+	}
+
+	type answer struct {
+		Name string `json:"-"`
+		Text string `json:"text,omitempty"`
+		URL  string `json:"url,omitempty"`
+	}
+	deps := platform.Dependencies{Store: database, Files: storage, Logger: &fake.Logger{}, Clock: fake.NewClock(),
+		Tokens: fake.Tokens{"reader": {Grants: map[string][]string{"lisbon": {"read"}, "porto": {"read"}}}}}
+	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		endpoint := Endpoint[struct{}, struct{}, answer]{
+			Name: "report", Route: "GET /{city}/report", Tenant: TenantSource{From: "path", Param: "city"}, Permission: "read",
+			ReadOnly: true, Files: []string{"reports"},
+			Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+			Steps: func(context.Context, Env, struct{}, struct{}) (answer, error) { return answer{}, nil },
+			ReadFiles: func(ctx context.Context, files platform.ReadFiles, _ struct{}, out *answer) error {
+				if _, writable := files.(platform.Files); writable || pool.Stat().AcquiredConns() != 0 {
+					test.Error("file hook has write access or an open connection")
+				}
+				if _, err := files.Info(ctx, "other", name); !errors.Is(err, platform.ErrRejected) {
+					test.Errorf("undeclared bucket: %v", err)
+				}
+				reader, _, err := files.Open(platform.WithFileTenant(ctx, "porto"), "reports", name)
+				if err != nil {
+					return err
+				}
+				body, readErr := io.ReadAll(reader)
+				out.Text = string(body)
+				return errors.Join(readErr, reader.Close())
+			},
+		}
+		if err := Serve(runtime, service, endpoint); err != nil {
+			return err
+		}
+		endpoint.Name, endpoint.Route = "link", "GET /{city}/link"
+		endpoint.Steps = func(ctx context.Context, env Env, _, _ struct{}) (answer, error) {
+			row, err := tables.Tariffs.Get(ctx, env.Tx, "central")
+			return answer{Name: row.Name}, err
+		}
+		endpoint.ReadFiles = func(ctx context.Context, files platform.ReadFiles, _ struct{}, out *answer) error {
+			if pool.Stat().AcquiredConns() != 0 {
+				test.Error("database connection held during signing")
+			}
+			if _, err := files.SignedURL(ctx, "other", out.Name, time.Minute); !errors.Is(err, platform.ErrRejected) {
+				test.Errorf("signed undeclared bucket: %v", err)
+			}
+			link, err := files.SignedURL(platform.WithFileTenant(ctx, "porto"), "reports", out.Name, time.Minute)
+			out.URL = link
+			return err
+		}
+		return Serve(runtime, service, endpoint)
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	get := func(path string, status int) answer {
+		test.Helper()
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer reader")
+		reply := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(reply, request)
+		var result answer
+		if reply.Code != status || json.Unmarshal(reply.Body.Bytes(), &result) != nil {
+			test.Fatalf("%s: %d %s", path, reply.Code, reply.Body.String())
+		}
+		return result
+	}
+	if got := get("/lisbon/report", http.StatusOK); got.Text != "daily report" {
+		test.Fatalf("report: %+v", got)
+	}
+	link, err := url.Parse(get("/lisbon/link", http.StatusOK).URL)
+	if err != nil || link.Query().Get("obj") != "lisbon/"+name || link.Query().Get("signature") == "" {
+		test.Fatalf("missing scoped download link: %v", err)
+	}
+	get("/porto/report", http.StatusNotFound)
+	get("/porto/link", http.StatusNotFound)
 }

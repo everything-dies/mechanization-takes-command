@@ -119,6 +119,8 @@ type Endpoint[I, R, O any] struct {
 	Prepare       Preparation[I]
 	ProcessResult func(context.Context, Env, I) (O, error)
 	PrepareResult ResultPreparation[I, O]
+	Files         []string
+	ReadFiles     func(ctx context.Context, files platform.ReadFiles, input I, output *O) error
 	Optional      func(ctx context.Context, resource R, input I, output *O) error
 	list          func(*http.Request) (readList[I, O], error)
 	cache         *answerCache
@@ -205,6 +207,10 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	switch {
 	case works != 1:
 		return errors.New("exactly one of Steps, Apply, Claim, Process and list is needed")
+	case (len(endpoint.Files) != 0) != (endpoint.ReadFiles != nil):
+		return errors.New("files and ReadFiles must be declared together")
+	case endpoint.ReadFiles != nil && (!endpoint.ReadOnly || endpoint.Steps == nil || endpoint.Idempotent || endpoint.Tenant.From == "none"):
+		return errors.New("files requires tenant-scoped read-only Steps without idempotency")
 	case endpoint.Validate == nil || endpoint.Authorize == nil:
 		return errors.New("the Validate and Authorize contracts are needed")
 	case endpoint.Cache != nil && (endpoint.Cache.TTL <= 0 || endpoint.Cache.Entries < 1):
@@ -393,6 +399,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 	var output O
 	var loaded R
 	var version int64
+	postprocess := endpoint.ReadFiles != nil || endpoint.Optional != nil || endpoint.Response.Format == "file"
 	work := func(raw platform.Tx) (int, any, error) {
 		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {
@@ -431,7 +438,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 				if encodingError != nil {
 					return nil, encodingError
 				}
-				if endpoint.Optional != nil || endpoint.Response.Format == "file" {
+				if postprocess {
 					var restored O
 					if json.Unmarshal(encoded, &restored) != nil || !reflect.DeepEqual(output, restored) {
 						return nil, errAnswerSnapshot
@@ -445,7 +452,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			if cacheError != nil {
 				return 0, nil, cacheError
 			}
-			if endpoint.Optional != nil || endpoint.Response.Format == "file" {
+			if postprocess {
 				if decodeError := json.Unmarshal(encoded, &output); decodeError != nil {
 					return 0, nil, decodeError
 				}
@@ -477,7 +484,6 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 		}
 	} else {
 		status = endpoint.Status
-		postprocess := endpoint.Optional != nil || endpoint.Response.Format == "file"
 		var localBody json.RawMessage
 		transact := func() (json.RawMessage, error) {
 			var encoded json.RawMessage
@@ -526,8 +532,14 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			}
 		}
 	}
-	if endpoint.Optional != nil {
-		if optionalError := endpoint.Optional(ctx, loaded, input, &output); optionalError != nil {
+	if endpoint.ReadFiles != nil {
+		files := requestFiles(runtime.Deps.Files, identity.Tenant, endpoint.Files)
+		if readErr := endpoint.ReadFiles(ctx, files, input, &output); readErr != nil {
+			return Fail(writer, readErr)
+		}
+	}
+	if endpoint.ReadFiles != nil || endpoint.Optional != nil {
+		if endpoint.Optional != nil && endpoint.Optional(ctx, loaded, input, &output) != nil {
 			runtime.recordAbsorbed(ctx, "optional")
 			if body, err = degraded(output); err != nil {
 				return Fail(writer, err)
@@ -832,6 +844,7 @@ type SagaEndpoint[I, S, O any] struct {
 	Authorize     func(caller platform.Identity, input I) error
 	Same          func(input I) any
 	Begin         func(caller platform.Identity, input I) S
+	BeginRead     func(ctx context.Context, env Env, input I) (S, error)
 	Steps         []Step[S]
 	Finish        func(ctx context.Context, env Env, id string, state S) (O, error)
 	AuditSettings AuditSettings
@@ -852,8 +865,8 @@ func SagaStep[S, D any](services D, name string, after []string, dependency stri
 
 // ServeSaga declares the saga's route and enables recovery when its gates pass.
 func ServeSaga[I, S, O any](runtime *Runtime, service *Service, endpoint SagaEndpoint[I, S, O]) error {
-	if endpoint.Validate == nil || endpoint.Authorize == nil || endpoint.Begin == nil || endpoint.Finish == nil {
-		return fmt.Errorf("%s: Validate, Authorize, Begin and Finish are needed", endpoint.Name)
+	if endpoint.Validate == nil || endpoint.Authorize == nil || (endpoint.Begin == nil) == (endpoint.BeginRead == nil) || endpoint.Finish == nil {
+		return fmt.Errorf("%s: Validate, Authorize, exactly one of Begin or BeginRead, and Finish are needed", endpoint.Name)
 	}
 	if endpoint.Permission == "read" {
 		return fmt.Errorf("%s: a saga cannot require only read permission", endpoint.Name)
@@ -944,8 +957,11 @@ func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtim
 		same = endpoint.Same(input)
 	}
 	ctx = context.WithValue(ctx, requestContext{}, true)
-	status, body, err := runner.run(ctx, identity.Tenant, key, Fingerprint(same), func() S {
-		return endpoint.Begin(identity, input)
+	status, body, err := runner.run(ctx, identity.Tenant, key, Fingerprint(same), endpoint.BeginRead != nil, func(tx platform.Tx) (S, error) {
+		if endpoint.BeginRead != nil {
+			return endpoint.BeginRead(ctx, Env{Tx: tx, Caller: identity, Clock: runtime.Deps.Clock}, input)
+		}
+		return endpoint.Begin(identity, input), nil
 	})
 	if err != nil {
 		return Fail(writer, err)

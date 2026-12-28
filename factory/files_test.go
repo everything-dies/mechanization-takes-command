@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
 )
@@ -26,6 +27,10 @@ func (files *testFiles) Save(_ context.Context, _ string, _ string, body io.Read
 }
 func (files *testFiles) Info(context.Context, string, string) (platform.FileInfo, error) {
 	return platform.FileInfo{Size: int64(len(files.body))}, nil
+}
+
+func (*testFiles) SignedURL(context.Context, string, string, time.Duration) (string, error) {
+	return "", platform.ErrUnavailable
 }
 
 func TestScopedFilesEnforceModeAndSize(test *testing.T) {

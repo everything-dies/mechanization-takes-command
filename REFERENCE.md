@@ -86,7 +86,7 @@ The [parking features](examples/parking/features/) illustrate the contracts. Pat
 | `show-pilot-history` | `Steps` reads the projection and `Optional` adds an active-promotion count. |
 | `activate-promotion` | `Begin`, steps, undos and `Finish` prepare, activate and publish a promotion. |
 
-**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv` and `encoding/json`. The core module `github.com/everything-dies/mechanization-takes-command` supplies `platform`, `factory` and `store`. The consumer module supplies `app`, `store/tables`, `flags`, `services/...` and `lib/...`.
+**Imports in feature and helper folders.** The generator checks author `.go` files in features, `lib/` and `services/`, skipping tests and `zz_generated.go`. The generated `services/<name>/client/` directory is reserved: every generation removes and recreates it with `ogen`, so its transport imports are not author imports. The standard-library packages are `bytes`, `cmp`, `context`, `errors`, `fmt`, `iter`, `maps`, `math`, `regexp`, `slices`, `sort`, `strconv`, `strings`, `time`, `unicode`, and `unicode/utf8`. For files and allocation they also include `crypto/sha256`, `encoding/binary`, `encoding/csv`, `encoding/json` and `io`. The core module `github.com/everything-dies/mechanization-takes-command` supplies `platform`, `factory` and `store`. The consumer module supplies `app`, `store/tables`, `flags`, `services/...` and `lib/...`.
 
 ### 1.3 Errors, and the answers that they give
 
@@ -112,14 +112,13 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 
 ### 1.4 What your functions receive
 
-**`factory.Env`** is for functions that change data:
+**`factory.Env`** supplies the following values inside a transaction.
 
 | Field or method | What it is |
 |---|---|
 | `env.Tx` | the transaction, scoped to the tenant. See below. |
 | `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
 | `env.Flags` | the flag values for this unit of work. |
-| `factory.Files` | a bucket-scoped handle made with `factory.NewFiles` for preparation outside a write transaction. It enforces each declared bucket mode and size limit. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.NewID()` | a new id |
 | `env.Region()` | the deployment region of the current transaction. |
@@ -411,6 +410,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `resource.table` | the document table holding the resource. |
 | `resource.row` | a relational table in `store/tables`. Declare its model as an alias, for example `type Resource = tables.Tariff`. |
 | `readonly` | PostgreSQL enforces a read-only transaction. Defaults to true for GET. |
+| `files` | For read-only HTTP `steps`, a nonempty list of tenant buckets declared in `buckets.json`. Requires `ReadFiles`. |
 | `scan` | the maximum matching rows from one `Find`. Defaults to 1000. |
 | `flags` | the names, from `flags/flags.json`, that this feature reads. |
 | `restrict` | set `"restrict": true` to add `Restrict`. |
@@ -462,7 +462,7 @@ For each request, the build does these steps in this order:
 13. It calls the work: **`Steps`**, **`Apply`** or **`Claim`**. For `apply` and `claim`, it writes the resource that the function returns.
 14. It stages the audit record and outbox entries in the work transaction. An enqueue failure forces a rollback.
 15. It commits the work and outbox entries together.
-16. With `optional`, it calls **`Optional`**.
+16. With `files`, it calls **`ReadFiles`**. With `optional`, it then calls **`Optional`**.
 17. It answers with `status` and the `Output` as JSON. With a document or row resource, it sends the version in `ETag`.
 18. It writes one log line.
 
@@ -614,6 +614,31 @@ func Steps(_ context.Context, _ factory.Env, tariff Resource, _ Input) (Output, 
 - Return the error of a service as it is. The build gives the right answer (503 or 422).
 - Do not catch an error and continue. An error must roll back the transaction.
 - A read-only route (`GET`) also uses `Steps`. It reads and answers.
+
+#### Reading files after Steps
+
+Declare `{"reports":{"scope":"tenant"}}` in `buckets.json` and configure the same scope in `SC_BUCKETS` or `Dependencies.Files`. The route can then declare the buckets it reads.
+
+```json
+{"kind":"http","route":"GET /reports/{id}","permission":"read","work":"steps","readonly":true,"files":["reports"]}
+```
+
+```go
+func ReadFiles(ctx context.Context, files platform.ReadFiles, input Input, output *Output) error
+```
+
+Use `Steps` to look up and authorize an object name. Carry it in `Output`, using a field tagged `json:"-"` to keep it private. For a file-only answer, `Steps` can return an empty `Output`. Once the read-only transaction closes, the runtime calls `ReadFiles` on every request, including cache hits. An error fails the request. The answer cache stores only the result of `Steps`, so a new link can be issued on every request. Regional and idempotent routes cannot declare this hook.
+
+`platform.ReadFiles` exposes `Open`, `Info` and `SignedURL` for the request's tenant and listed buckets. Close every reader returned by `Open`. For example, a hook can set a link with the following code.
+
+```go
+link, err := files.SignedURL(ctx, "reports", output.Name, time.Minute)
+if err != nil {
+	return err
+}
+output.URL = link
+return nil
+```
 
 ### 2.7 `Apply` (`"work": "apply"`)
 
@@ -858,7 +883,15 @@ func Format(output Output) (factory.Download, error)
 
 `factory.DecodeTable(reader, maxBytes, maxRows)` recognizes gzip input and bounds the decompressed bytes and row count. File-backed imports receive the decompressed stream directly from the file adapter and apply the same CSV bounds.
 
-`platform.Files` is backed by `gocloud.dev/blob`. `buckets.json` declares whether each bucket is tenant or region scoped. Tenant objects are stored below their city name. Saves verify the SHA-256 of stored bytes, write atomically, and may use `platform.SaveOptions{IfAbsent: true}`. Names ending in `.gz` are compressed on save and decompressed on open. The transactional `factory.Env` has no file handle; prepare file reads and immutable writes before opening the write transaction.
+`platform.Files` is backed by `gocloud.dev/blob`. `buckets.json` declares whether each bucket is tenant or region scoped. Tenant objects are stored below their city name. Saves verify the SHA-256 of stored bytes, write atomically, and may use `platform.SaveOptions{IfAbsent: true}`. Names ending in `.gz` are compressed on save and decompressed on open. The transactional `factory.Env` has no file handle. Use `factory.NewFiles` for bounded preparation outside a write transaction.
+
+`platform.Files` embeds `platform.ReadFiles` and adds `Save`. Storage adapters implement the following method.
+
+```go
+SignedURL(ctx context.Context, bucket, name string, ttl time.Duration) (string, error)
+```
+
+The URL grants GET access to a single tenant object. Treat it as a bearer credential. The TTL must be positive and at most `platform.MaxSignedURLTTL` (one hour). Supply a single filename without directory components. Signing does not check existence. Use `Info` first when that matters. Go Cloud signs the scoped key. For offline tests, `mem://`, `file://` and `fake.NewFiles("reports")` provide signed links on `files.invalid` without hosting a download server. For reproducible tests set `blobfiles.Config.LocalSigner` to a Go Cloud `fileblob.URLSigner` with a fixed test key and control time with `testing/synctest`. A configured driver signer takes precedence.
 
 ## Part 3. Sagas (`"kind": "saga"`)
 
@@ -907,6 +940,7 @@ func Validate(input Input) error
 func Authorize(caller platform.Identity, input Input) error
 func Same(input Input) any
 func Begin(caller platform.Identity, input Input) State
+func Begin(ctx context.Context, env factory.Env, input Input) (State, error) // alternative with a lookup
 func StepReserve(ctx context.Context, services app.Services, key string, state *State) error
 func UndoReserve(ctx context.Context, services app.Services, key string, state State) error
 func Finish(ctx context.Context, env factory.Env, id string, state State) (Output, error)
@@ -916,6 +950,10 @@ func Transient(err error) bool // optional
 `Validate`, `Authorize`, `Same` and `Transient` are as in Part 2. `Authorize` gets no resource.
 
 **`Begin`.** Decide what the saga starts with. Copy what the steps need from the caller and the input, such as `caller.UserID`. The steps do not get the caller.
+
+Choose one `Begin` signature. The generator wires the second to `SagaEndpoint.BeginRead`. It checks the stored principal and fingerprint under the saga key lock. Only a new run calls the lookup, in a short PostgreSQL read-only transaction under the resolved tenant's forced row-level security. A lookup error leaves the key free for a retry. The PostgreSQL store holds the document lock across the read and the separate insert of the initial state, then releases the connection before any step runs.
+
+Store the previous value or version in `State`. When the input already matches, return `nil` from the step before making its outside call. Guard its undo the same way. Check the version in `Finish` if a concurrent update would invalidate the decision. A failed `Finish` triggers compensation. Replays of completed or compensated runs return the stored outcome. An interrupted run resumes from the saved state. Neither replay nor recovery calls `Begin` again.
 
 **`Step<Name>`.** Decide what the step does. Call one service, with `key`. Write what later steps need into `state`.
 

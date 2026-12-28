@@ -6,10 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/url"
+	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
 	"gocloud.dev/blob"
+	"gocloud.dev/blob/fileblob"
 	"gocloud.dev/blob/memblob"
 )
 
@@ -91,4 +96,87 @@ func TestFileBucketURL(test *testing.T) {
 	if _, err := files.Info(ctx, "imports", "one.txt"); err != nil {
 		test.Fatal(err)
 	}
+}
+
+func TestSignedURLScopeAndExpiry(test *testing.T) {
+	for _, address := range []string{"mem://", "file://" + test.TempDir()} {
+		files, err := Open(test.Context(), map[string]Config{"reports": {URL: address, Scope: "tenant"}})
+		if err != nil {
+			test.Fatal(err)
+		}
+		test.Cleanup(func() { _ = files.Close() })
+		ctx := platform.WithFileTenant(test.Context(), "lisbon")
+		start := time.Now()
+		link, err := files.SignedURL(ctx, "reports", "day & night.csv", time.Minute)
+		if err != nil {
+			test.Fatal(err)
+		}
+		signed, err := url.Parse(link)
+		if err != nil {
+			test.Fatal(err)
+		}
+		key, err := files.local["reports"].KeyFromURL(ctx, signed)
+		if err != nil || key != "lisbon/day & night.csv" || signed.Query().Get("method") != "GET" || signed.Host != "files.invalid" {
+			test.Fatalf("unexpected signed object %q: %v", key, err)
+		}
+		expiry, err := strconv.ParseInt(signed.Query().Get("expiry"), 10, 64)
+		if err != nil || expiry < start.Add(time.Minute).Unix() || expiry > time.Now().Add(time.Minute).Unix() {
+			test.Fatalf("unexpected expiry %d: %v", expiry, err)
+		}
+		query := signed.Query()
+		query.Set("obj", "porto/day & night.csv")
+		signed.RawQuery = query.Encode()
+		if _, err := files.local["reports"].KeyFromURL(ctx, signed); err == nil {
+			test.Fatal("signature accepted a different tenant")
+		}
+		for _, invalid := range []struct {
+			tenant, bucket, name string
+			ttl                  time.Duration
+		}{
+			{"lisbon", "other", "day", time.Minute},
+			{"", "reports", "day", time.Minute},
+			{platform.EveryTenant, "reports", "day", time.Minute},
+			{"../porto", "reports", "day", time.Minute},
+			{"lisbon", "reports", "../day", time.Minute},
+			{"lisbon", "reports", `..\day`, time.Minute},
+			{"lisbon", "reports", "day", 0},
+			{"lisbon", "reports", "day", -time.Second},
+			{"lisbon", "reports", "day", platform.MaxSignedURLTTL + 1},
+		} {
+			scope := platform.WithFileTenant(ctx, invalid.tenant)
+			if got, signErr := files.SignedURL(scope, invalid.bucket, invalid.name, invalid.ttl); signErr == nil || got != "" {
+				test.Errorf("signed invalid request %+v", invalid)
+			}
+		}
+	}
+}
+
+func TestLocalSignerAndDriverPrecedence(test *testing.T) {
+	synctest.Test(test, func(test *testing.T) {
+		ctx := platform.WithFileTenant(test.Context(), "lisbon")
+		signer := fileblob.NewURLSignerHMAC(&url.URL{Scheme: "https", Host: "reports.invalid"}, []byte(test.Name()))
+		var first string
+		for _, address := range []string{"mem://", "file://" + test.TempDir()} {
+			files, err := Open(ctx, map[string]Config{"reports": {URL: address, Scope: "tenant", LocalSigner: signer}})
+			if err != nil {
+				test.Fatal(err)
+			}
+			defer func() { _ = files.Close() }()
+			link, err := files.SignedURL(ctx, "reports", "day.csv", time.Minute)
+			if err != nil || link == "" || first != "" && link != first {
+				test.Fatalf("inconsistent local signing: %v", err)
+			}
+			first = link
+		}
+		bucket, err := fileblob.OpenBucket(test.TempDir(), &fileblob.Options{URLSigner: signer})
+		if err != nil {
+			test.Fatal(err)
+		}
+		files := New(map[string]*blob.Bucket{"reports": bucket}, map[string]string{"reports": "tenant"})
+		defer func() { _ = files.Close() }()
+		link, err := files.SignedURL(ctx, "reports", "day.csv", time.Minute)
+		if err != nil || link != first {
+			test.Fatalf("driver did not sign the same scoped GET: %v", err)
+		}
+	})
 }

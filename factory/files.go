@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -42,7 +43,22 @@ func (file *FileImport[E]) read(ctx context.Context, files Files, name string) (
 	return rows, errors.Join(decodeError, closeError)
 }
 
-// Files is a feature-scoped file handle for use before a write transaction.
+// Expose only the read methods, even through a type assertion.
+type readFiles struct{ platform.ReadFiles }
+
+func requestFiles(storage platform.Files, tenant string, buckets []string) platform.ReadFiles {
+	policies := make(map[string]FilePolicy, len(buckets))
+	scoped, ok := storage.(interface{ TenantBucket(string) bool })
+	for _, bucket := range buckets {
+		if ok && !scoped.TenantBucket(bucket) {
+			continue
+		}
+		policies[bucket] = FilePolicy{Mode: "read", Limit: math.MaxInt64}
+	}
+	return readFiles{NewFiles(storage, tenant, policies)}
+}
+
+// Files is a feature-scoped file handle for use outside a transaction.
 type Files struct {
 	storage platform.Files
 	tenant  string
@@ -105,6 +121,14 @@ func (files Files) Info(ctx context.Context, bucket string, name string) (platfo
 		return platform.FileInfo{}, Status{Code: 413, Message: "the file exceeds its size limit"}
 	}
 	return info, nil
+}
+
+// SignedURL grants temporary GET access to a declared object.
+func (files Files) SignedURL(ctx context.Context, bucket, name string, ttl time.Duration) (string, error) {
+	if _, err := files.allowed(bucket, "read"); err != nil {
+		return "", err
+	}
+	return files.storage.SignedURL(platform.WithFileTenant(ctx, files.tenant), bucket, name, ttl)
 }
 
 func (files Files) allowed(bucket string, mode string) (FilePolicy, error) {
@@ -194,6 +218,13 @@ func (files measuredFiles) Info(ctx context.Context, bucket, name string) (platf
 	info, err := files.Files.Info(ctx, bucket, name)
 	recordFileAttempt(ctx, started, err)
 	return info, err
+}
+
+func (files measuredFiles) SignedURL(ctx context.Context, bucket, name string, ttl time.Duration) (string, error) {
+	started := time.Now()
+	link, err := files.Files.SignedURL(ctx, bucket, name, ttl)
+	recordFileAttempt(ctx, started, err)
+	return link, err
 }
 
 func recordFileAttempt(ctx context.Context, started time.Time, err error) {

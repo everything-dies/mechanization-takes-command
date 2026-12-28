@@ -18,6 +18,7 @@ import (
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
 	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -880,5 +881,150 @@ func TestTwoParallelStepsThatChangeTheSameFieldFail(test *testing.T) {
 	}
 	if !found {
 		test.Fatal("the failure was not logged")
+	}
+}
+
+func TestSagaReadOnlyBeginReplayAndRecovery(test *testing.T) {
+	ctx := test.Context()
+	pool := storetest.New(test)
+	database := postgres.New(pool)
+	var version string
+	if err := pool.QueryRow(ctx, "SHOW server_version").Scan(&version); err != nil {
+		test.Fatal(err)
+	}
+	test.Logf("PostgreSQL %s", version)
+	const city = "lisbon"
+	if err := database.Transaction(ctx, platform.TxOptions{Tenant: city}, func(tx platform.Tx) error {
+		_, err := tx.Put("rates", "central", 10, platform.Absent)
+		return err
+	}); err != nil {
+		test.Fatal(err)
+	}
+	var calls, undos atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if pool.Stat().AcquiredConns() != 0 {
+			test.Error("saga held a connection during the outside call")
+		}
+		if r.URL.Path == "/undo" {
+			undos.Add(1)
+		} else {
+			calls.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	call := func(ctx context.Context, path string) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+path, nil)
+		if err != nil {
+			return err
+		}
+		response, err := server.Client().Do(request)
+		if err != nil {
+			return err
+		}
+		return response.Body.Close()
+	}
+
+	type input struct{ Rate int }
+	type state struct{ Old, New int }
+	deps := platform.Dependencies{Store: database, Clock: fake.NewClock(), Logger: &fake.Logger{},
+		Tokens: fake.Tokens{"reader": {UserID: "ana", Tenant: city}, "other": {UserID: "ana", Tenant: "porto"}}}
+	var runtime *Runtime
+	var loads int
+	var crash bool
+	service, err := Build(deps, func(rt *Runtime, service *Service) error {
+		runtime = rt
+		return ServeSaga(rt, service, SagaEndpoint[input, state, state]{
+			Name: "change-rate", Route: "POST /rate", Deadline: time.Minute,
+			Validate: func(input) error { return nil }, Authorize: func(platform.Identity, input) error { return nil },
+			BeginRead: func(_ context.Context, env Env, in input) (state, error) {
+				loads++
+				var old int
+				if _, err := env.Tx.Get("rates", "central", &old); err != nil {
+					return state{}, err
+				}
+				if in.Rate == -1 {
+					_, err := env.Tx.Put("rates", "central", -1, platform.Any)
+					var pgErr *pgconn.PgError
+					if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+						test.Errorf("expected a PostgreSQL read-only violation, got %v", err)
+					}
+					return state{}, err
+				}
+				return state{Old: old, New: in.Rate}, nil
+			},
+			Steps: []Step[state]{{Name: "notify", Do: func(ctx context.Context, change *state) error {
+				if crash {
+					panic("interrupted")
+				}
+				if change.Old == change.New {
+					return nil
+				}
+				return call(ctx, "/notify")
+			}, Undo: func(ctx context.Context, change state) error {
+				if change.Old == change.New {
+					return nil
+				}
+				return call(ctx, "/undo")
+			}}},
+			Finish: func(_ context.Context, env Env, _ string, change state) (state, error) {
+				expected := platform.Any
+				if change.New == 12 {
+					expected = platform.Absent
+				}
+				_, err := env.Tx.Put("rates", "central", change.New, expected)
+				return change, err
+			},
+		})
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	startTestService(test, service)
+	post := func(token, key string, rate, want int) string {
+		test.Helper()
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/rate", strings.NewReader(fmt.Sprintf(`{"Rate":%d}`, rate)))
+		request.Header.Set("Authorization", "Bearer "+token)
+		request.Header.Set("Idempotency-Key", key)
+		reply := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(reply, request)
+		if reply.Code != want {
+			test.Fatalf("%s: %d %s", key, reply.Code, reply.Body.String())
+		}
+		return reply.Body.String()
+	}
+	post("other", "same", 10, http.StatusNotFound)
+	post("reader", "same", -1, http.StatusUnprocessableEntity)
+	if documentCount(test, database, city, sagaTable) != 0 {
+		test.Fatal("failed lookup created a saga")
+	}
+	post("reader", "same", 10, http.StatusCreated)
+	if calls.Load() != 0 || undos.Load() != 0 {
+		test.Fatal("unchanged rate made an outside call")
+	}
+	success := post("reader", "changed", 11, http.StatusCreated)
+	failed := post("reader", "conflict", 12, http.StatusConflict)
+	if post("reader", "changed", 11, http.StatusCreated) != success || post("reader", "conflict", 12, http.StatusConflict) != failed {
+		test.Fatal("replay changed the saved response")
+	}
+	post("reader", "changed", 13, http.StatusUnprocessableEntity)
+	if loads != 5 || calls.Load() != 2 || undos.Load() != 1 {
+		test.Fatalf("loads=%d calls=%d undos=%d", loads, calls.Load(), undos.Load())
+	}
+	for _, key := range []string{"resume", "recover"} {
+		crash = true
+		if !crashes(func() { post("reader", key, 13, http.StatusCreated) }) {
+			test.Fatal("expected interruption after Begin")
+		}
+		crash = false
+		if key == "recover" {
+			if err := runtime.Recover(ctx); err != nil {
+				test.Fatal(err)
+			}
+		}
+		post("reader", key, 13, http.StatusCreated)
+	}
+	if loads != 7 || calls.Load() != 3 || undos.Load() != 1 {
+		test.Fatalf("resume or recovery repeated work: loads=%d calls=%d undos=%d", loads, calls.Load(), undos.Load())
 	}
 }

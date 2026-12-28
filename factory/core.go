@@ -433,6 +433,10 @@ func (runtime *Runtime) prepareReplay(ctx context.Context, caller platform.Ident
 	return ctx, err
 }
 
+type documentLocker interface {
+	WithDocumentLock(context.Context, string, string, string, func(context.Context) error) error
+}
+
 // Once runs work at most once per (tenant, operation, key). The first answer is stored in the same transaction as
 // the work. A repeat by the same principal returns the stored answer. Concurrent requests wait on the key's lock.
 func (runtime *Runtime) Once(ctx context.Context, tenant string, operation string, key string, fingerprint string,
@@ -487,9 +491,7 @@ func (runtime *Runtime) once(ctx context.Context, tenant string, operation strin
 		})
 	}
 	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
-	locker, canPin := runtime.Deps.Store.(interface {
-		WithDocumentLock(context.Context, string, string, string, func(context.Context) error) error
-	})
+	locker, canPin := runtime.Deps.Store.(documentLocker)
 	if scope.isolation == platform.Serializable && canPin {
 		err := locker.WithDocumentLock(ctx, scope.storageTenant(tenant), idempotencyTable, name, execute)
 		return status, body, err

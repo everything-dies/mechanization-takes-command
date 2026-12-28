@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,5 +170,62 @@ func TestPushRouteCollision(test *testing.T) {
 			feature(test, root, "parking-route", `{"route":"POST /push/{id}","audit":false}`, "")
 			expect(test, run(test, root), "already answers")
 		})
+	}
+}
+
+func TestHTTPFileBuckets(test *testing.T) {
+	for _, fixture := range []struct{ fields, problem string }{
+		{`"files":["results"],"readonly":true`, ""},
+		{`"files":["results"],"readonly":false`, "read-only steps"},
+		{`"files":["results"],"idempotent":true`, "without idempotency"},
+		{`"files":["results"],"work":"ask"`, "read-only steps"},
+		{`"files":["results"],"tenant":{"from":"none"},"roles":["admin"]`, "tenant-scoped"},
+		{`"files":[]`, "at least one bucket"},
+		{`"files":["results","results"]`, "distinct"},
+		{`"files":["unknown"]`, "buckets.json"},
+		{`"files":["shared"]`, `scope "tenant"`},
+		{`"files":{"results":{"mode":"write","limit":1}}`, "files"},
+	} {
+		root := test.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "buckets.json"), []byte(`{"results":{"scope":"tenant"},"shared":{"scope":"region"}}`), 0o600); err != nil {
+			test.Fatal(err)
+		}
+		feature(test, root, "reports", `{"route":"GET /reports",`+fixture.fields+"}", "")
+		err := run(test, root)
+		if fixture.problem != "" {
+			expect(test, err, fixture.problem)
+			continue
+		}
+		if err != nil {
+			test.Fatal(err)
+		}
+		dir := filepath.Join(root, "features", "reports")
+		contracts := string(readFixture(test, filepath.Join(dir, "contracts.go")))
+		wiring := string(readFixture(test, filepath.Join(dir, "zz_generated.go")))
+		if !strings.Contains(contracts, "func ReadFiles(ctx context.Context, files platform.ReadFiles, input Input, output *Output) error") ||
+			!strings.Contains(wiring, `[]string{"results"}`) || !strings.Contains(strings.Join(strings.Fields(wiring), " "), "ReadFiles: ReadFiles,") {
+			test.Fatalf("missing file contracts or wiring:\n%s\n%s", contracts, wiring)
+		}
+	}
+}
+
+func TestSagaBeginReadContract(test *testing.T) {
+	root := test.TempDir()
+	const declaration = `{"kind":"saga","route":"POST /orders","deadline":"5s","steps":[{"name":"reserve"}]}`
+	feature(test, root, "orders", declaration, "")
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	dir := filepath.Join(root, "features", "orders")
+	contracts := string(readFixture(test, filepath.Join(dir, "contracts.go")))
+	contracts = strings.Replace(contracts, "Begin(caller platform.Identity, input Input) State", "Begin(ctx context.Context, env factory.Env, input Input) (State, error)", 1)
+	contracts = strings.Replace(contracts, "return State{}", "return State{}, nil", 1)
+	feature(test, root, "orders", declaration, contracts)
+	if err := run(test, root); err != nil {
+		test.Fatal(err)
+	}
+	wiring := string(readFixture(test, filepath.Join(dir, "zz_generated.go")))
+	if !strings.Contains(strings.Join(strings.Fields(wiring), " "), "BeginRead: Begin,") {
+		test.Fatalf("missing saga lookup:\n%s", wiring)
 	}
 }

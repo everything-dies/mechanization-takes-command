@@ -1,0 +1,26 @@
+factory/core.go
+  h_c82b19fdcb9818 27,77-80,106,108-113,115-116
+factory/endpoint.go
+  h_c82b19fdcb9818 21,170-173,177
+factory/otel_test.go
+  h_c82b19fdcb9818 1-250
+factory/saga.go
+  h_c82b19fdcb9818 17,414-417,423,511-514,518
+factory/tracing.go
+  h_c82b19fdcb9818 1-83
+go.mod
+  h_c82b19fdcb9818 38
+platform/dependencies.go
+  h_c82b19fdcb9818 6,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f0e781058a811307e13d68af3ed828f6a2e57fa6",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

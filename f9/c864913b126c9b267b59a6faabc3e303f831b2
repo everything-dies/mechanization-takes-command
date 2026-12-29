@@ -1,0 +1,56 @@
+cmd/mtc/anatomy_diff.go
+  s_ec14666169739c::t_801f5b05d7f9f3 324
+  s_ec14666169739c::t_897a07fb5dbad8 6,337
+  s_ec14666169739c::t_5ddee198d2d111 18-76
+  s_ec14666169739c::t_599696c5f51c72 1-5,7-17,77-323,325-336,338-370
+examples/parking/cmd/loadtest/main_test.go
+  s_bd2b2cec80fa27::t_9afb9d6261e0db 1-108
+cmd/mtc/main.go
+  s_ec14666169739c::t_a7c60c2a6ff97b 49-52,57,70-72,74-80,109-111
+  s_ec14666169739c::t_06839133e02bec 73
+examples/parking/cmd/loadtest/main.go
+  s_bd2b2cec80fa27::t_ed615ec89b1dc6 162-164,222,239,245,254,257,261,302,344-346,348-350,353,413,417-418,425-427,491,607,872-889,896,899,904-905,907-910,925,934-941,943
+  s_bd2b2cec80fa27::t_2ece6ab64ed152 500-501,504-505
+  s_bd2b2cec80fa27::t_f62a19f8e14146 391-395
+  s_bd2b2cec80fa27::t_891d1c2a885987 502-503,509,641-642,648
+  s_bd2b2cec80fa27::t_03990f362d07e9 640,643-644,647,649-650
+  s_bd2b2cec80fa27::t_8036dd2608f322 708-709
+  s_bd2b2cec80fa27::t_af6c3d6091794c 1-29,31-34,38-42,45,50-161,165-221,223-238,240-244,246-253,255-256,258-260,262-301,303-342,360-364,372-390,401-412,414-416,419-424,428-490,492-499,506-508,510-606,608-639,645-646,651-707,710-856,867-871,890-895,897-898,900-903,906,911-924,926-933,942,944-976,978-979
+  s_bd2b2cec80fa27::t_7307c2825f052d 30,35-37,43-44,46-49
+  s_bd2b2cec80fa27::t_51aef4de170810 343,347,351-352,354-359,365-371,396-400
+  s_bd2b2cec80fa27::t_d66f38f2cc9d3e 857-866
+  s_bd2b2cec80fa27::t_63b8301888cdce 977
+  s_bd2b2cec80fa27::t_10797091a2f1ef 980-982
+cmd/mtc/anatomy.go
+  s_ec14666169739c::t_a7c60c2a6ff97b 31-38
+  s_ec14666169739c::t_00273d5334b1c9 20-30
+cmd/mtc/anatomy_ui.html
+  s_ec14666169739c::t_a7c60c2a6ff97b 524,1782-1794,1799-1803,1818,1821
+cmd/mtc/anatomy_diff_test.go
+  s_ec14666169739c::t_1b55d1c58b91cc 14,35,38-39,42-43,47-48,51,53-54,58-59,66,75,78,81-82,85,87-88,91-115
+  s_ec14666169739c::t_3ac34793771ac0 1-13,15-34,36-37,40-41,44-46,49-50,52,55-57,60-65,67-74,76-77,79-80,83-84,86,89-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f9c864913b126c9b267b59a6faabc3e303f831b2",
+  "prompts": {},
+  "sessions": {
+    "s_bd2b2cec80fa27": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "d9a35930-698e-40b9-8b05-49df8d4ac361",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_ec14666169739c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c40b-51d8-79f2-9471-08ab5dedd2d8",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

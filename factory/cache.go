@@ -69,8 +69,10 @@ func (runtime *Runtime) loadAnswer(ctx context.Context, cache *answerCache, tena
 		return load()
 	}
 	query := request.URL.RawQuery
-	if values, err := url.ParseQuery(query); err == nil {
-		query = values.Encode()
+	if query != "" {
+		if values, err := url.ParseQuery(query); err == nil {
+			query = values.Encode()
+		}
 	}
 	// The request values preserve fields omitted from JSON by Bind or Parse, and the list's page and sort.
 	raw, err := json.Marshal(struct {
@@ -80,7 +82,9 @@ func (runtime *Runtime) loadAnswer(ctx context.Context, cache *answerCache, tena
 		Upload      *File
 	}{input, request.URL.EscapedPath(), query, request.PostForm, upload})
 	if err != nil {
-		runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", "error"))
+		if runtime.Deps.Meter != nil {
+			runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", "error"))
+		}
 		return load()
 	}
 	key := answerKey{tenant: tenant, input: sha256.Sum256(raw)}
@@ -93,6 +97,8 @@ func (runtime *Runtime) loadAnswer(ctx context.Context, cache *answerCache, tena
 	if err != nil {
 		outcome = "error"
 	}
-	runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", outcome))
+	if runtime.Deps.Meter != nil {
+		runtime.Count(ctx, "cache_requests_total", attribute.String("outcome", outcome))
+	}
 	return answer, err
 }

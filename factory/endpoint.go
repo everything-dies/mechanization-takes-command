@@ -154,14 +154,23 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 			return endpoint.process(runtime, item)
 		})
 	}
+	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
+		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan,
+		isolation: endpoint.Isolation, retries: endpoint.Retries}
+	if endpoint.Tracked != nil {
+		scope.isolation = ""
+	}
 	handler := func(writer http.ResponseWriter, request *http.Request) {
-		started := time.Now()
-		ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
+		var started time.Time
+		if runtime.Deps.Meter != nil {
+			started = time.Now()
+		}
+		ctx := runtime.metricContext(Trace(request.Context(), request), scope)
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
-		status := endpoint.serve(ctx, runtime, limiter, workers, &caller, writer, request)
+		status := endpoint.serve(ctx, scope, runtime, limiter, workers, &caller, writer, request)
 		runtime.recordRequest(ctx, started, status)
-		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": endpoint.Route, "caller": caller.UserID})
+		runtime.logRequest(ctx, endpoint.Name, caller.Tenant, status, endpoint.Route, caller.UserID)
 	}
 	routes := []string{endpoint.Route}
 	if endpoint.Tracked != nil {
@@ -271,19 +280,11 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
 }
 
-func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
+func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	request = request.WithContext(ctx)
-	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	if err := runtime.routeCallerWithContext(ctx, writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
 		return Fail(writer, err)
 	}
-	scope := featureScope{name: endpoint.Name, regional: endpoint.Tenant.From == "none", shared: endpoint.Shared,
-		readOnly: endpoint.ReadOnly || endpoint.Permission == "read", scan: endpoint.Scan,
-		isolation: endpoint.Isolation, retries: endpoint.Retries}
-	if endpoint.Tracked != nil {
-		scope.isolation = ""
-	}
-	ctx = scope.context(ctx)
 	identity := *caller
 	var err error
 	if limiter != nil {
@@ -313,7 +314,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 		var decodeError error
 		if format == "json" {
 			request.Body = http.MaxBytesReader(writer, request.Body, limit)
-			_, decodeError = DecodeLimit(request, &input, limit)
+			decodeError = decodeJSONLimit(request.Body, &input, limit)
 		} else {
 			var file File
 			file, decodeError = upload(writer, request, endpoint.Request)
@@ -389,17 +390,67 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, runtime *Runtime, l
 			return Fail(writer, err)
 		}
 	}
-	cacheInput := any(input)
-	if endpoint.Bind != nil && endpoint.list == nil {
-		cacheInput = struct {
-			Input   any
-			Headers http.Header
-		}{input, request.Header}
+	postprocess := endpoint.ReadFiles != nil || endpoint.Optional != nil || endpoint.Response.Format == "file"
+	if !endpoint.Idempotent && endpoint.Resource == nil && endpoint.list == nil && endpoint.Steps != nil && !postprocess {
+		var none R
+		stepsCaller := endpoint.stepsCaller(identity)
+		if endpoint.cache == nil {
+			var output O
+			txError := runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
+				env := Env{Tx: tx, Caller: stepsCaller, Clock: runtime.Deps.Clock, Flags: flagValues}
+				result, stepsError := endpoint.Steps(ctx, env, none, input)
+				if stepsError != nil {
+					return stepsError
+				}
+				output = result
+				return endpoint.recordAudit(env, input, result)
+			})
+			if txError != nil {
+				return Fail(writer, endpoint.stale(txError))
+			}
+			Reply(writer, endpoint.Status, output)
+			return endpoint.Status
+		}
+		cacheInput := any(input)
+		if endpoint.Bind != nil {
+			cacheInput = struct {
+				Input   any
+				Headers http.Header
+			}{input, request.Header}
+		}
+		body, cacheErr := runtime.loadAnswer(ctx, endpoint.cache, identity.Tenant, cacheInput, request, uploaded, func() (json.RawMessage, error) {
+			var encoded json.RawMessage
+			txError := runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
+				env := Env{Tx: tx, Caller: stepsCaller, Clock: runtime.Deps.Clock, Flags: flagValues}
+				result, stepsError := endpoint.Steps(ctx, env, none, input)
+				if stepsError != nil {
+					return stepsError
+				}
+				var encodingError error
+				encoded, encodingError = json.Marshal(result)
+				return encodingError
+			})
+			return encoded, txError
+		})
+		if cacheErr != nil {
+			return Fail(writer, endpoint.stale(cacheErr))
+		}
+		Reply(writer, endpoint.Status, body)
+		return endpoint.Status
+	}
+	var cacheInput any
+	if endpoint.cache != nil {
+		cacheInput = any(input)
+		if endpoint.Bind != nil && endpoint.list == nil {
+			cacheInput = struct {
+				Input   any
+				Headers http.Header
+			}{input, request.Header}
+		}
 	}
 	var output O
 	var loaded R
 	var version int64
-	postprocess := endpoint.ReadFiles != nil || endpoint.Optional != nil || endpoint.Response.Format == "file"
 	work := func(raw platform.Tx) (int, any, error) {
 		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {

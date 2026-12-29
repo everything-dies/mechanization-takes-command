@@ -72,25 +72,35 @@ func (source TenantSource) check(roles []string, permission string) error {
 
 func (runtime *Runtime) routeCallerWithAuth(writer http.ResponseWriter, request *http.Request, partnerMaxSkew time.Duration, maxBytes int64,
 	roles []string, source TenantSource, permission string, caller *platform.Identity) error {
+	return runtime.routeCallerWithContext(request.Context(), writer, request, partnerMaxSkew, maxBytes, roles, source, permission, caller)
+}
+
+func (runtime *Runtime) routeCallerWithContext(ctx context.Context, writer http.ResponseWriter, request *http.Request, partnerMaxSkew time.Duration, maxBytes int64,
+	roles []string, source TenantSource, permission string, caller *platform.Identity) error {
 	if partnerMaxSkew == 0 {
-		return runtime.routeCaller(request, roles, source, permission, caller)
+		identity, err := runtime.identify(ctx, request)
+		if err != nil {
+			return err
+		}
+		return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false)
 	}
-	identity, err := runtime.identifyPartner(writer, request, partnerMaxSkew, maxBytes)
+	identity, err := runtime.identifyPartnerWithContext(ctx, writer, request, partnerMaxSkew, maxBytes)
 	if err != nil {
 		return err
 	}
-	return runtime.scopeCaller(request, roles, source, permission, caller, identity, true)
+	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, true)
 }
 
 func (runtime *Runtime) routeCaller(request *http.Request, roles []string, source TenantSource, permission string, caller *platform.Identity) error {
-	identity, err := runtime.Identify(request)
+	ctx := request.Context()
+	identity, err := runtime.identify(ctx, request)
 	if err != nil {
 		return err
 	}
-	return runtime.scopeCaller(request, roles, source, permission, caller, identity, false)
+	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false)
 }
 
-func (runtime *Runtime) scopeCaller(request *http.Request, roles []string, source TenantSource, permission string,
+func (runtime *Runtime) scopeCallerWithContext(ctx context.Context, request *http.Request, roles []string, source TenantSource, permission string,
 	caller *platform.Identity, identity platform.Identity, signedPartner bool) error {
 	*caller = identity
 	if err := Require(identity, roles); err != nil {
@@ -111,7 +121,7 @@ func (runtime *Runtime) scopeCaller(request *http.Request, roles []string, sourc
 		if caller.Partner == "" || runtime.Deps.Partners == nil {
 			return Forbidden("a registered partner is required")
 		}
-		partner, found, err := runtime.Deps.Partners.Lookup(request.Context(), caller.Partner)
+		partner, found, err := runtime.Deps.Partners.Lookup(ctx, caller.Partner)
 		if err != nil {
 			return err
 		}

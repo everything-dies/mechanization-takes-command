@@ -75,10 +75,21 @@ type Logger interface {
 
 // ---- HTTP helpers ------------------------------------------------------------------------------------------------
 
+var jsonNewline = []byte{'\n'}
+
+type errorPayload struct {
+	Error string `json:"error"`
+}
+
 // WriteJSON writes a JSON answer.
 func WriteJSON(writer http.ResponseWriter, status int, body any) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
+	if raw, ok := body.(json.RawMessage); ok && len(raw) > 0 {
+		_, _ = writer.Write(raw)
+		_, _ = writer.Write(jsonNewline)
+		return
+	}
 	_ = json.NewEncoder(writer).Encode(body)
 }
 
@@ -97,5 +108,5 @@ func WriteStatus(writer http.ResponseWriter, status Status) {
 
 // WriteError writes {"error": message}.
 func WriteError(writer http.ResponseWriter, status int, message string) {
-	WriteJSON(writer, status, map[string]string{"error": message})
+	WriteJSON(writer, status, errorPayload{Error: message})
 }

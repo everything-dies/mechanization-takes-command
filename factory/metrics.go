@@ -72,7 +72,27 @@ func durationHistogram(meter metric.Meter, name string) metric.Float64Histogram 
 	return instrument
 }
 
+func statusClass(status int) string {
+	switch status / 100 {
+	case 1:
+		return "1xx"
+	case 2:
+		return "2xx"
+	case 3:
+		return "3xx"
+	case 4:
+		return "4xx"
+	case 5:
+		return "5xx"
+	default:
+		return strconv.Itoa(status/100) + "xx"
+	}
+}
+
 func (runtime *Runtime) recordUnit(ctx context.Context, start time.Time, kind, outcome string) {
+	if runtime.Deps.Meter == nil {
+		return
+	}
 	unitKind := attribute.String("kind", kind)
 	runtime.Count(ctx, "unit_runs_total", unitKind, attribute.String("outcome", outcome))
 	if runtime.unitDuration != nil {
@@ -81,18 +101,30 @@ func (runtime *Runtime) recordUnit(ctx context.Context, start time.Time, kind, o
 }
 
 func (runtime *Runtime) recordRequest(ctx context.Context, start time.Time, status int) {
-	runtime.recordUnit(ctx, start, "request", strconv.Itoa(status/100)+"xx")
+	if runtime.Deps.Meter == nil {
+		return
+	}
+	runtime.recordUnit(ctx, start, "request", statusClass(status))
 }
 
 func (runtime *Runtime) recordHandshake(ctx context.Context, start time.Time, status int) {
-	runtime.recordUnit(ctx, start, unitKindHandshake, strconv.Itoa(status/100)+"xx")
+	if runtime.Deps.Meter == nil {
+		return
+	}
+	runtime.recordUnit(ctx, start, unitKindHandshake, statusClass(status))
 }
 
 func (runtime *Runtime) recordAbsorbed(ctx context.Context, reason string) {
+	if runtime.Deps.Meter == nil {
+		return
+	}
 	runtime.Count(ctx, "unit_absorbed_total", attribute.String("reason", reason))
 }
 
 func (runtime *Runtime) recordOutside(ctx context.Context, elapsed time.Duration, service, outcome string) {
+	if runtime.Deps.Meter == nil {
+		return
+	}
 	dependency := attribute.String("service", service)
 	runtime.Count(ctx, "outside_calls_total", dependency, attribute.String("outcome", outcome))
 	if runtime.outsideDuration != nil {

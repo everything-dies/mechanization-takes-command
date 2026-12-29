@@ -19,6 +19,10 @@ type partnerSignatureStore interface {
 var errPartnerSignature = Status{http.StatusUnauthorized, "missing or invalid signature"}
 
 func (runtime *Runtime) identifyPartner(writer http.ResponseWriter, request *http.Request, maxSkew time.Duration, maxBytes int64) (platform.Identity, error) {
+	return runtime.identifyPartnerWithContext(request.Context(), writer, request, maxSkew, maxBytes)
+}
+
+func (runtime *Runtime) identifyPartnerWithContext(ctx context.Context, writer http.ResponseWriter, request *http.Request, maxSkew time.Duration, maxBytes int64) (platform.Identity, error) {
 	store, ok := runtime.Deps.Store.(partnerSignatureStore)
 	if !ok || runtime.Deps.Partners == nil || maxSkew <= 0 {
 		return platform.Identity{}, errPartnerSignature
@@ -56,11 +60,11 @@ func (runtime *Runtime) identifyPartner(writer http.ResponseWriter, request *htt
 		if !ok {
 			continue
 		}
-		partner, expiresAt := runtime.verifyPartnerMember(&signed, label, maxSkew, fields)
+		partner, expiresAt := runtime.verifyPartnerMember(ctx, &signed, label, maxSkew, fields)
 		if partner.ID == "" {
 			continue
 		}
-		claimed, err := store.ClaimPartnerSignature(request.Context(), partner.ID, signature, expiresAt)
+		claimed, err := store.ClaimPartnerSignature(ctx, partner.ID, signature, expiresAt)
 		if err != nil || !claimed {
 			return platform.Identity{}, errPartnerSignature
 		}
@@ -73,12 +77,12 @@ func (runtime *Runtime) identifyPartner(writer http.ResponseWriter, request *htt
 	return platform.Identity{}, errPartnerSignature
 }
 
-func (runtime *Runtime) verifyPartnerMember(request *http.Request, label string, maxSkew time.Duration, fields httpsign.Fields) (platform.PartnerCredentials, time.Time) {
+func (runtime *Runtime) verifyPartnerMember(ctx context.Context, request *http.Request, label string, maxSkew time.Duration, fields httpsign.Fields) (platform.PartnerCredentials, time.Time) {
 	details, err := httpsign.RequestDetails(label, request)
 	if err != nil || details.KeyID == nil || *details.KeyID == "" || details.Created == nil {
 		return platform.PartnerCredentials{}, time.Time{}
 	}
-	partner, found, err := runtime.Deps.Partners.Lookup(request.Context(), *details.KeyID)
+	partner, found, err := runtime.Deps.Partners.Lookup(ctx, *details.KeyID)
 	if err != nil || !found || !partner.Active || partner.ID != *details.KeyID {
 		return platform.PartnerCredentials{}, time.Time{}
 	}

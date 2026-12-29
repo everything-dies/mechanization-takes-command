@@ -157,10 +157,12 @@ func Answer(err error) (int, string) {
 
 // NewID returns a random id.
 func NewID() string {
-	buffer := make([]byte, 8)
+	var buffer [8]byte
 	// rand.Read fills the buffer or terminates the process.
-	_, _ = rand.Read(buffer)
-	return hex.EncodeToString(buffer)
+	_, _ = rand.Read(buffer[:])
+	var encoded [16]byte
+	hex.Encode(encoded[:], buffer[:])
+	return string(encoded[:])
 }
 
 // Trace returns a context with the request's trace id, from X-Trace-Id or a new one (rule 21).
@@ -174,7 +176,10 @@ func Trace(ctx context.Context, request *http.Request) context.Context {
 
 // Identify reads the caller from the bearer token (rule 1).
 func (runtime *Runtime) Identify(request *http.Request) (platform.Identity, error) {
-	ctx := request.Context()
+	return runtime.identify(request.Context(), request)
+}
+
+func (runtime *Runtime) identify(ctx context.Context, request *http.Request) (platform.Identity, error) {
 	if ctx.Err() != nil {
 		return platform.Identity{}, platform.ErrUnavailable
 	}
@@ -212,11 +217,22 @@ func Require(identity platform.Identity, roles []string) error {
 
 // Log writes the one log line of a request or a message (rules 4, 22).
 func (runtime *Runtime) Log(ctx context.Context, event string, tenant string, status int, fields map[string]any) {
-	line := map[string]any{"tenant": tenant, "status": status}
+	line := make(map[string]any, len(fields)+2)
+	line["tenant"] = tenant
+	line["status"] = status
 	for key, value := range fields {
 		line[key] = value
 	}
 	runtime.Deps.Logger.Log(ctx, event, line)
+}
+
+func (runtime *Runtime) logRequest(ctx context.Context, event string, tenant string, status int, route string, caller string) {
+	runtime.Deps.Logger.Log(ctx, event, map[string]any{
+		"tenant": tenant,
+		"status": status,
+		"route":  route,
+		"caller": caller,
+	})
 }
 
 // ---- HTTP answers ---------------------------------------------------------------------------------------------
@@ -241,6 +257,51 @@ func Fail(writer http.ResponseWriter, err error) int {
 // Decode reads a JSON body into value. A wrong type names the field (rule from Validate's 400).
 func Decode(request *http.Request, value any) ([]byte, error) {
 	return DecodeLimit(request, value, 1<<20)
+}
+
+var decodeBufPool = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
+func decodeJSONLimit(body io.Reader, value any, limit int64) error {
+	if limit <= 0 {
+		return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
+	}
+	buf, _ := decodeBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 64<<10 {
+			buf.Reset()
+			decodeBufPool.Put(buf)
+		}
+	}()
+	limited := io.LimitedReader{R: body, N: limit + 1}
+	if _, err := buf.ReadFrom(&limited); err != nil {
+		var maxError *http.MaxBytesError
+		if errors.As(err, &maxError) {
+			return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
+		}
+		return Status{http.StatusBadRequest, "the body cannot be read"}
+	}
+	raw := buf.Bytes()
+	if int64(len(raw)) > limit {
+		return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
+	}
+	if len(raw) == 0 {
+		raw = []byte("{}")
+	}
+	if err := json.Unmarshal(raw, value); err != nil {
+		var fieldError platform.FieldError
+		if errors.As(err, &fieldError) {
+			return fieldError
+		}
+		var typeError *json.UnmarshalTypeError
+		if errors.As(err, &typeError) {
+			return platform.FieldError{Field: typeError.Field, Message: "has the wrong type"}
+		}
+		return Status{http.StatusBadRequest, "the body is not valid JSON"}
+	}
+	return nil
 }
 
 // DecodeLimit reads one bounded JSON value and rejects a body with any excess bytes.
@@ -361,7 +422,7 @@ func IfMatch(request *http.Request) (int64, error) {
 		return 0, Status{http.StatusPreconditionRequired, "If-Match is required"}
 	}
 	version, err := strconv.ParseInt(header, 10, 64)
-	if err != nil {
+	if err != nil || version < 0 {
 		return 0, Status{http.StatusBadRequest, "If-Match must be a version number"}
 	}
 	return version, nil

@@ -40,6 +40,9 @@ import (
 
 func main() {
 	slots := flag.Bool("slots", false, "print the vocabulary manifest without generating files")
+	audit := flag.Bool("audit", false, "print an architecture and invariant audit without generating files")
+	auditJSON := flag.Bool("audit-json", false, "print the architecture and invariant audit as JSON without generating files")
+	graph := flag.Bool("graph", false, "print a Mermaid topology graph of features, guards, services, and outbox sinks")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
@@ -78,6 +81,31 @@ func main() {
 	features, service := "features", "service"
 	if flag.NArg() > 0 {
 		features = flag.Arg(0)
+	}
+	if *audit || *auditJSON || *graph {
+		root, err := os.Getwd()
+		var report AuditReport
+		var items []auditedFeature
+		if err == nil {
+			report, items, err = buildAuditReport(root, features)
+		}
+		if err == nil {
+			switch {
+			case *auditJSON:
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				err = enc.Encode(report)
+			case *graph:
+				err = writeTopologyMermaid(os.Stdout, items)
+			default:
+				err = writeAuditText(os.Stdout, report)
+			}
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *slots {
 		paths := flag.Args()

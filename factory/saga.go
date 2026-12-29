@@ -14,6 +14,7 @@ import (
 
 	"github.com/everything-dies/mechanization-takes-command/internal/documents"
 	"github.com/everything-dies/mechanization-takes-command/platform"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // ---- Sagas (rules 24 to 28) -----------------------------------------------------------------------------------
@@ -410,11 +411,16 @@ func (runner *Runner[S]) forward(ctx context.Context, record *sagaRecord) error 
 // attempt runs one step with its policy. Each attempt starts from a fresh copy of the state.
 func (runner *Runner[S]) attempt(ctx context.Context, step Step[S], before map[string]json.RawMessage, results chan<- outcome) {
 	ctx = runner.runtime.serviceContext(ctx)
+	var span trace.Span
+	if runner.runtime.Deps.Tracer != nil {
+		ctx, span = runner.runtime.startSagaSpan(ctx, runner.saga.Name, step.Name, false)
+	}
 	result := outcome{step: step.Name, before: before}
 	defer func() {
 		if crashed := recover(); crashed != nil {
 			result.crashed = crashed
 		}
+		finishErrSpan(span, result.err)
 		results <- result
 	}()
 	result.after, result.err = runService(ctx, nil, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (map[string]json.RawMessage, error) {
@@ -502,9 +508,14 @@ func (runner *Runner[S]) compensate(ctx context.Context, record *sagaRecord, ans
 		if step.Undo != nil {
 			undoCtx := context.WithValue(ctx, stepKeyContext{}, record.ID+"/"+name)
 			undoCtx = runner.runtime.serviceContext(undoCtx)
+			var undoSpan trace.Span
+			if runner.runtime.Deps.Tracer != nil {
+				undoCtx, undoSpan = runner.runtime.startSagaSpan(undoCtx, runner.saga.Name, name, true)
+			}
 			_, err := runService(undoCtx, nil, step.Policy, runner.runtime.Breaker(step.Policy.Dependency, step.Policy.Failures, step.Policy.Cooldown), true, func(ctx context.Context) (struct{}, error) {
 				return struct{}{}, step.Undo(ctx, state)
 			}, step.Transient)
+			finishErrSpan(undoSpan, err)
 			if err != nil {
 				runner.log(ctx, "saga.stuck", record.Tenant, answer.Code, map[string]any{"saga": record.Saga, "id": record.ID, "step": name, "cause": safeReason(err)})
 				return answer

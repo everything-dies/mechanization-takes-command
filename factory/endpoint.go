@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func (service *Service) route(route string, handler http.HandlerFunc) (err error) {
@@ -166,9 +167,14 @@ func Serve[I, R, O any](runtime *Runtime, service *Service, endpoint Endpoint[I,
 			started = time.Now()
 		}
 		ctx := runtime.metricContext(Trace(request.Context(), request), scope)
+		var span trace.Span
+		if runtime.Deps.Tracer != nil {
+			ctx, span = runtime.startHTTPSpan(ctx, request, endpoint.Name, endpoint.Route)
+		}
 		writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 		var caller platform.Identity
 		status := endpoint.serve(ctx, scope, runtime, limiter, workers, &caller, writer, request)
+		finishHTTPSpan(span, caller.Tenant, status)
 		runtime.recordRequest(ctx, started, status)
 		runtime.logRequest(ctx, endpoint.Name, caller.Tenant, status, endpoint.Route, caller.UserID)
 	}

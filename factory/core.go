@@ -24,6 +24,7 @@ import (
 	"github.com/everything-dies/mechanization-takes-command/platform"
 	"github.com/everything-dies/mechanization-takes-command/store"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Runtime holds the state that lives as long as the service: breakers and rate limits are shared by all requests.
@@ -73,6 +74,10 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 	if !validTenant(tenant) && !regionalRead && (tenant != "" || !scope.regional) {
 		return errReservedTenant
 	}
+	var span trace.Span
+	if runtime.Deps.Tracer != nil {
+		ctx, span = runtime.startTxSpan(ctx, scope, tenant)
+	}
 	options := platform.TxOptions{Tenant: scope.storageTenant(tenant), ReadOnly: scope.readOnly, Scan: scope.scan, Isolation: scope.isolation}
 	attempt := func() error {
 		return runtime.Deps.Store.Transaction(ctx, options, func(raw platform.Tx) error {
@@ -98,10 +103,17 @@ func (runtime *Runtime) transaction(ctx context.Context, tenant string, work fun
 			return err
 		})
 	}
+	var err error
 	if scope.isolation == platform.Serializable {
-		return runtime.retrySerializable(ctx, scope.retries, attempt)
+		err = runtime.retrySerializable(ctx, scope.retries, attempt)
+	} else {
+		err = attempt()
 	}
-	return attempt()
+	if err != nil && runtime.Deps.Meter != nil && errors.Is(err, platform.ErrGuarded) {
+		runtime.Count(ctx, "flow_guard_conflicts_total")
+	}
+	finishErrSpan(span, err)
+	return err
 }
 
 // ---- Errors that carry their answer -------------------------------------------------------------------------

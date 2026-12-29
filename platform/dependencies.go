@@ -3,6 +3,7 @@ package platform
 import (
 	"github.com/open-feature/go-sdk/openfeature"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Dependencies is the shared platform surface for every service feature.
@@ -19,6 +20,7 @@ type Dependencies struct {
 	PushProtocols map[string]PushProtocol
 	Flags         openfeature.IClient
 	Meter         metric.Meter
+	Tracer        trace.Tracer
 	Credentials   Credentials
 	Files         Files
 	Schedules     ScheduleStore

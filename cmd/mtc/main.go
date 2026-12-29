@@ -44,6 +44,8 @@ func main() {
 	auditJSON := flag.Bool("audit-json", false, "print the architecture and invariant audit as JSON without generating files")
 	graph := flag.Bool("graph", false, "print a Mermaid topology graph of features, guards, services, and outbox sinks")
 	openapi := flag.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
+	anatomy := flag.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
+	anatomyJSON := flag.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
@@ -82,6 +84,25 @@ func main() {
 	features, service := "features", "service"
 	if flag.NArg() > 0 {
 		features = flag.Arg(0)
+	}
+	if *anatomy || *anatomyJSON {
+		root, err := os.Getwd()
+		var model AnatomyModel
+		if err == nil {
+			model, err = buildAnatomy(root, features)
+		}
+		if err == nil {
+			if *anatomyJSON {
+				err = writeAnatomyJSON(os.Stdout, model)
+			} else {
+				err = writeAnatomyHTML(os.Stdout, model)
+			}
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *openapi {
 		root, err := os.Getwd()

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -44,5 +45,28 @@ func TestGenerateOpenAPIOnParking(t *testing.T) {
 	var parsed map[string]any
 	if unmarshalErr := json.Unmarshal(first.Bytes(), &parsed); unmarshalErr != nil {
 		t.Fatalf("generated OpenAPI is not valid JSON: %v", unmarshalErr)
+	}
+}
+
+func TestGenerateOpenAPIHMAC(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "features", "partner")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "feature.json"), []byte(`{"route":"GET /partner","auth":{"kind":"hmac"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := generateOpenAPIWithPackages(root, filepath.Join(root, "features"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operation, ok := doc.Paths["/partner"]["get"].(map[string]any)
+	if !ok {
+		t.Fatal("missing operation")
+	}
+	security, ok := operation["security"].([]map[string][]string)
+	if !ok || len(security) != 1 || security[0]["partnerHmac"] == nil {
+		t.Fatalf("unexpected security: %v", operation["security"])
 	}
 }

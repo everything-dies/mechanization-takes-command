@@ -447,3 +447,27 @@ func TestConsumerForeignKeysRejectPrivateCoreTables(test *testing.T) {
 		expect(test, emitCoreSchema(root), "00001_notes.sql", `table "documents" is reserved for the runtime`)
 	}
 }
+
+func TestTableSchemaAlterInventory(test *testing.T) {
+	schema, err := tableSchema(`CREATE TABLE things (a text, b text, c text);
+ CREATE INDEX things_a ON things (a);
+ ALTER TABLE things DROP COLUMN b;
+ ALTER TABLE things ADD COLUMN d text;
+ ALTER TABLE things ALTER COLUMN a SET NOT NULL;
+ ALTER TABLE things ALTER COLUMN c SET NOT NULL;
+ ALTER TABLE things ALTER COLUMN c DROP NOT NULL;
+ ALTER TABLE things ALTER COLUMN d TYPE bigint;`)
+	if err != nil {
+		test.Fatal(err)
+	}
+	table := schema["things"]
+	if strings.Join(table.columnOrder, ",") != "a,c,d" || len(table.indexes) != 1 {
+		test.Fatalf("unexpected inventory: %+v", table)
+	}
+	if !table.columns["a"].IsNotNull || table.columns["c"].IsNotNull {
+		test.Fatal("not-null changes were not applied")
+	}
+	if strings.Join(sqlNames(table.columns["d"].TypeName.Names), ".") != "pg_catalog.int8" {
+		test.Fatalf("unexpected type: %v", table.columns["d"].TypeName.Names)
+	}
+}

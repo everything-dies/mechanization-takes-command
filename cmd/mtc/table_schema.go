@@ -12,6 +12,8 @@ import (
 
 type tableDefinition struct {
 	columns       map[string]*pgquery.ColumnDef
+	columnOrder   []string
+	indexes       []*pgquery.IndexStmt
 	defaults      map[string]*pgquery.Node
 	constraints   []*pgquery.Constraint
 	uniqueIndexes []*pgquery.IndexStmt
@@ -76,6 +78,7 @@ func tableSchema(migrations string) (map[string]*tableDefinition, error) {
 			if table == nil || !publicRelation(index.Relation) {
 				continue
 			}
+			table.indexes = append(table.indexes, index)
 			if index.Unique {
 				table.uniqueIndexes = append(table.uniqueIndexes, index)
 			}
@@ -201,8 +204,17 @@ func (table *tableDefinition) alter(command *pgquery.AlterTableCmd) {
 		column := command.Def.GetColumnDef()
 		table.addColumn(column)
 	case pgquery.AlterTableType_AT_DropColumn:
+		table.columnOrder = slices.DeleteFunc(table.columnOrder, func(name string) bool { return name == command.Name })
 		delete(table.columns, command.Name)
 		delete(table.defaults, command.Name)
+	case pgquery.AlterTableType_AT_SetNotNull, pgquery.AlterTableType_AT_DropNotNull:
+		if column := table.columns[command.Name]; column != nil {
+			column.IsNotNull = command.Subtype == pgquery.AlterTableType_AT_SetNotNull
+		}
+	case pgquery.AlterTableType_AT_AlterColumnType:
+		if column := table.columns[command.Name]; column != nil && command.Def.GetColumnDef() != nil {
+			column.TypeName = command.Def.GetColumnDef().TypeName
+		}
 	case pgquery.AlterTableType_AT_ColumnDefault:
 		table.defaults[command.Name] = command.Def
 	case pgquery.AlterTableType_AT_DisableRowSecurity, pgquery.AlterTableType_AT_NoForceRowSecurity:
@@ -211,10 +223,17 @@ func (table *tableDefinition) alter(command *pgquery.AlterTableCmd) {
 }
 
 func (table *tableDefinition) addColumn(column *pgquery.ColumnDef) {
+	if table.columns[column.Colname] == nil {
+		table.columnOrder = append(table.columnOrder, column.Colname)
+	}
 	table.columns[column.Colname] = column
 	for _, element := range column.Constraints {
-		if constraint := element.GetConstraint(); constraint.GetContype() == pgquery.ConstrType_CONSTR_DEFAULT {
+		constraint := element.GetConstraint()
+		switch constraint.GetContype() {
+		case pgquery.ConstrType_CONSTR_DEFAULT:
 			table.defaults[column.Colname] = constraint.RawExpr
+		case pgquery.ConstrType_CONSTR_NOTNULL:
+			column.IsNotNull = true
 		}
 	}
 }

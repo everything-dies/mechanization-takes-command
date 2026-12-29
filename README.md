@@ -65,6 +65,20 @@ The first stage writes the matching core schema to `store/core-schema/`. Ignore 
 
 The test applies migrations, starts the generated service and sends `POST /notes` over loopback. The handler inserts and reads a note. After HTTP 201 the test opens fresh transactions to check that the writer's tenant can read the committed row and a second tenant gets `ErrNotFound`.
 
+## Inspection & Anatomy
+
+Because every route, schema, table handle, flow guard, saga step, and outbox topic is declared in contracts and SQL migrations, `cmd/mtc` can emit deterministic build-time artifacts without booting the service:
+
+```sh
+go tool mtc -audit          # static security, isolation, and guardrail inventory (-audit-json for CI)
+go tool mtc -graph          # deterministic Mermaid topology of features, tables, flows, and topics
+go tool mtc -openapi        # deterministic OpenAPI 3.1.0 JSON derived from Go types and feature.json
+go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
+go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
+```
+
+The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
+
 ## Working in this repository
 
 See the [contract reference](REFERENCE.md) for signatures and the [city parking service](examples/parking/) for a complete application. Its module path is `example.com/parking` so Go enforces the same `internal` boundary as for an external consumer. Its local replacement points to this checkout.

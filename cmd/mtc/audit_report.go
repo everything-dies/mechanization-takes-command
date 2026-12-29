@@ -52,6 +52,7 @@ type auditManifest struct {
 	Publish    map[string][]string `json:"publish"`
 	Audit      AuditDeclaration    `json:"audit"`
 	Guard      *Guard              `json:"guard"`
+	Completion FlowCompletion      `json:"completion"`
 	Files      json.RawMessage     `json:"files"`
 }
 
@@ -148,7 +149,7 @@ func buildAuditReport(root, featuresDir string) (AuditReport, []auditedFeature, 
 		if strings.TrimSpace(f.Audit.Action) != "" {
 			report.Audited++
 		}
-		if f.Auth != nil && f.Auth.kind() == "partner" {
+		if f.Auth != nil && f.Auth.kind() == "hmac" {
 			report.PartnerHMAC++
 		}
 		if hasJSONValue(f.Tracked) {
@@ -240,6 +241,10 @@ func writeTopologyMermaid(w io.Writer, items []auditedFeature) error {
 			tn := mermaidID("topic", f.Topic)
 			addEdge(fmt.Sprintf(`%s(("topic: %s")) --> %s["%s (%s)"]`, tn, f.Topic, node, item.name, f.Kind))
 			hasEdge = true
+		}
+		if f.Kind == "flow" && f.Completion.Topic != "" {
+			tn := mermaidID("topic", f.Completion.Topic)
+			addEdge(fmt.Sprintf(`%s(("topic: %s")) --> %s["%s (%s)"]`, tn, f.Completion.Topic, node, item.name, f.Kind))
 		}
 		_ = hasEdge
 	}

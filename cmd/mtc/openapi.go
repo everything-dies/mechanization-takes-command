@@ -360,12 +360,17 @@ func splitRoute(route string) (string, string, bool) {
 }
 
 func loadFeaturePackages(root, featuresDir string) map[string]*packages.Package {
+	byDir, _ := loadWorkspacePackages(root, featuresDir, packages.NeedName|packages.NeedFiles|packages.NeedTypes, false)
+	return byDir
+}
+
+func loadWorkspacePackages(root, featuresDir string, mode packages.LoadMode, includeLib bool) (map[string]*packages.Package, []*packages.Package) {
 	absFeatures, err := filepath.Abs(featuresDir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	cfg := &packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedTypes,
+		Mode: mode,
 		Dir:  root,
 		Env:  append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local"),
 	}
@@ -374,9 +379,15 @@ func loadFeaturePackages(root, featuresDir string) map[string]*packages.Package 
 		rel = featuresDir
 	}
 	pattern := "./" + filepath.ToSlash(filepath.Clean(rel)) + "/..."
-	pkgs, err := packages.Load(cfg, pattern)
+	patterns := []string{pattern}
+	if includeLib {
+		if info, statErr := os.Stat(filepath.Join(root, "lib")); statErr == nil && info.IsDir() {
+			patterns = append(patterns, "./lib/...")
+		}
+	}
+	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	byDir := map[string]*packages.Package{}
 	for _, pkg := range pkgs {
@@ -385,7 +396,7 @@ func loadFeaturePackages(root, featuresDir string) map[string]*packages.Package 
 		}
 		byDir[filepath.Clean(filepath.Dir(pkg.GoFiles[0]))] = pkg
 	}
-	return byDir
+	return byDir, pkgs
 }
 
 func lookupType(pkg *packages.Package, name string) types.Type {
@@ -400,6 +411,10 @@ func lookupType(pkg *packages.Package, name string) types.Type {
 }
 
 func generateOpenAPI(root, featuresDir string) (openAPIDocument, error) {
+	return generateOpenAPIWithPackages(root, featuresDir, loadFeaturePackages(root, featuresDir))
+}
+
+func generateOpenAPIWithPackages(root, featuresDir string, pkgByDir map[string]*packages.Package) (openAPIDocument, error) {
 	modulePath, _, err := consumer(root)
 	if err != nil {
 		modulePath = filepath.Base(root)
@@ -408,7 +423,6 @@ func generateOpenAPI(root, featuresDir string) (openAPIDocument, error) {
 	if err != nil {
 		return openAPIDocument{}, err
 	}
-	pkgByDir := loadFeaturePackages(root, featuresDir)
 	builder := newSchemaBuilder()
 	paths := map[string]map[string]any{}
 	addOp := func(route string, op map[string]any) {
@@ -453,7 +467,7 @@ func generateOpenAPI(root, featuresDir string) (openAPIDocument, error) {
 		outputType := lookupType(pkg, "Output")
 
 		sec := []map[string][]string{{"bearerAuth": {}}}
-		if feat.Auth != nil && feat.Auth.kind() == "partner" {
+		if feat.Auth != nil && feat.Auth.kind() == "hmac" {
 			sec = []map[string][]string{{"partnerHmac": {}}}
 		}
 

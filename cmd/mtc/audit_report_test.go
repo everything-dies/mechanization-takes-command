@@ -68,3 +68,29 @@ func TestAuditReportHandlesArrayFilesGrant(t *testing.T) {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 }
+
+func TestAuditReportHMACAndFlowCompletion(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "features", "flow")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"kind":"flow","auth":{"kind":"hmac"},"completion":{"topic":"completed"}}`
+	if err := os.WriteFile(filepath.Join(dir, "feature.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, items, err := buildAuditReport(root, filepath.Join(root, "features"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.PartnerHMAC != 1 {
+		t.Fatalf("HMAC count: %d", report.PartnerHMAC)
+	}
+	var graph bytes.Buffer
+	if err := writeTopologyMermaid(&graph, items); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(graph.String(), `topic_completed(("topic: completed")) --> feat_flow`) {
+		t.Fatalf("missing completion edge: %s", graph.String())
+	}
+}

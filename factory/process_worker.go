@@ -229,7 +229,7 @@ func (endpoint Endpoint[I, R, O]) decodeTracked(ctx context.Context, storage pla
 		return ErrMalformed
 	}
 	if stored.Upload != nil || endpoint.Request.Format == "multipart" {
-		return endpoint.parseTrackedUpload(ctx, storage, caller.Tenant, stored, input)
+		return endpoint.parseTrackedUpload(ctx, storage, operation.Tenant, stored, input)
 	}
 	return nil
 }

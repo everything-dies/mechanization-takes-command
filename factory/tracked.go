@@ -61,7 +61,7 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 			}
 			prefix = Fingerprint([]string{runtime.Deps.Region, caller.Tenant, endpoint.Name, principal, key, file.ContentType})
 		}
-		ref, saveErr := saveUpload(ctx, runtime.Deps.Files, caller.Tenant, endpoint.Request.Bucket, endpoint.Request.MaxBytes, "tracked-"+prefix, digest[:], file)
+		ref, saveErr := saveUpload(ctx, runtime.Deps.Files, scope.storageTenant(caller.Tenant), endpoint.Request.Bucket, endpoint.Request.MaxBytes, "tracked-"+prefix, digest[:], file)
 		if saveErr != nil {
 			return 0, nil, "", saveErr
 		}

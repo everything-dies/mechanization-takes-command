@@ -43,6 +43,7 @@ func main() {
 	audit := flag.Bool("audit", false, "print an architecture and invariant audit without generating files")
 	auditJSON := flag.Bool("audit-json", false, "print the architecture and invariant audit as JSON without generating files")
 	graph := flag.Bool("graph", false, "print a Mermaid topology graph of features, guards, services, and outbox sinks")
+	openapi := flag.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
@@ -81,6 +82,21 @@ func main() {
 	features, service := "features", "service"
 	if flag.NArg() > 0 {
 		features = flag.Arg(0)
+	}
+	if *openapi {
+		root, err := os.Getwd()
+		var doc openAPIDocument
+		if err == nil {
+			doc, err = generateOpenAPI(root, features)
+		}
+		if err == nil {
+			err = writeOpenAPI(os.Stdout, doc)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *audit || *auditJSON || *graph {
 		root, err := os.Getwd()

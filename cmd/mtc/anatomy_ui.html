@@ -521,6 +521,7 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
           <button type="button" class="btn active" id="trace-play">▶ Play</button>
           <button type="button" class="btn" id="trace-next">Step ▶</button>
           <button type="button" class="btn btn-subtle" id="trace-import">Import OTLP/Jaeger JSON</button>
+          <select class="input" id="trace-presets" aria-label="Load sample trace" hidden><option value="">Load sample trace</option></select>
           <input type="file" id="trace-file" accept=".json" hidden>
         </div>
       </div>
@@ -1778,11 +1779,28 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
 
   // Real OTLP / Jaeger JSON Trace Drop-In
   document.getElementById('trace-import').addEventListener('click', () => document.getElementById('trace-file').click());
+  const tracePresets = document.getElementById('trace-presets');
+  for (const [index, trace] of (DATA.sampleTraces || []).entries()) {
+    const option = document.createElement('option');
+    option.value = index; option.textContent = trace.label; option.title = trace.summary || '';
+    tracePresets.appendChild(option);
+  }
+  tracePresets.hidden = !(DATA.sampleTraces || []).length;
+  tracePresets.addEventListener('change', () => {
+    if (tracePresets.value === '') return;
+    const trace = DATA.sampleTraces[Number(tracePresets.value)];
+    importTrace(trace.otlp, trace.label);
+    tracePresets.value = '';
+  });
   document.getElementById('trace-file').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const raw = JSON.parse(await file.text());
+      importTrace(JSON.parse(await file.text()), file.name);
+    } catch (err) { alert('Could not parse OTLP/Jaeger JSON: ' + err.message); }
+  });
+
+  function importTrace(raw, name) {
       const spans = [];
       if (Array.isArray(raw.resourceSpans)) {
         for (const rs of raw.resourceSpans) for (const ss of rs.scopeSpans || []) for (const sp of ss.spans || []) {
@@ -1797,11 +1815,10 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
       if (spans.length) {
         const minS = Math.min(...spans.map(x => x.start));
         spans.forEach(x => { x.start -= minS; });
-        state.traceImported = { file: file.name, spans };
+        state.traceImported = { file: name, spans };
         renderTrace();
       }
-    } catch (err) { alert('Could not parse OTLP/Jaeger JSON: ' + err.message); }
-  });
+  }
 
   function buildTracePlan() {
     const f = featById.get(state.traceFeatId) || (DATA.features || [])[0];

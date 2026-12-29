@@ -75,9 +75,16 @@ go tool mtc -graph          # deterministic Mermaid topology of features, tables
 go tool mtc -openapi        # deterministic OpenAPI 3.1.0 JSON derived from Go types and feature.json
 go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
 go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
+go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate
 ```
 
-The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
+The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import and optional `-anatomy-trace` presets), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
+
+For end-to-end TCP HTTP/1.1 + PostgreSQL 17 + River outbox load testing and live OTLP trace capture against the parking example:
+
+```sh
+(cd examples/parking && go run ./cmd/loadtest -duration 5s -concurrency 16 -otlp-out trace.json)
+```
 
 ## Working in this repository
 

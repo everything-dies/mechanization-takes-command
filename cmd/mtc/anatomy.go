@@ -17,18 +17,25 @@ var anatomyUIHTML []byte
 
 // AnatomyModel is the architecture inventory consumed by the anatomy UI.
 type AnatomyModel struct {
-	Version     int                      `json:"v"`
-	Service     string                   `json:"service"`
-	Fingerprint string                   `json:"fingerprint"`
-	Audit       AuditReport              `json:"audit"`
-	Tables      []AnatomyTable           `json:"tables"`
-	Features    []AnatomyFeature         `json:"features"`
-	Edges       []AnatomyEdge            `json:"edges"`
-	Sinks       []AnatomySink            `json:"sinks,omitempty"`
-	Services    []AnatomyExternalService `json:"services,omitempty"`
-	Topics      []AnatomyTopic           `json:"topics,omitempty"`
-	Findings    []AnatomyFinding         `json:"findings,omitempty"`
-	Schemas     map[string]any           `json:"schemas,omitempty"`
+	Version      int                      `json:"v"`
+	Service      string                   `json:"service"`
+	Fingerprint  string                   `json:"fingerprint"`
+	Audit        AuditReport              `json:"audit"`
+	Tables       []AnatomyTable           `json:"tables"`
+	Features     []AnatomyFeature         `json:"features"`
+	Edges        []AnatomyEdge            `json:"edges"`
+	Sinks        []AnatomySink            `json:"sinks,omitempty"`
+	Services     []AnatomyExternalService `json:"services,omitempty"`
+	Topics       []AnatomyTopic           `json:"topics,omitempty"`
+	Findings     []AnatomyFinding         `json:"findings,omitempty"`
+	SampleTraces []AnatomySampleTrace     `json:"sampleTraces,omitempty"`
+	Schemas      map[string]any           `json:"schemas,omitempty"`
+}
+
+type AnatomySampleTrace struct {
+	Label   string          `json:"label"`
+	Summary string          `json:"summary,omitempty"`
+	OTLP    json.RawMessage `json:"otlp"`
 }
 
 type AnatomyTable struct {

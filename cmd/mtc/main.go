@@ -46,11 +46,15 @@ func main() {
 	openapi := flag.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
 	anatomy := flag.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
 	anatomyJSON := flag.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
+	anatomyDiff := flag.Bool("anatomy-diff", false, "compare two anatomy snapshots")
+	diffFormat := flag.String("diff-format", "md", "anatomy diff format: md or json")
+	failOn := flag.String("fail-on", "", "minimum new finding severity to fail")
+	anatomyTrace := flag.String("anatomy-trace", "", "trace JSON path or comma-separated label=path pairs")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots {
+	if !*slots && !*anatomyDiff {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -62,6 +66,17 @@ func main() {
 		if *check {
 			return
 		}
+	}
+	if *anatomyDiff {
+		code, err := runAnatomyDiff(flag.Args(), *diffFormat, *failOn, os.Stdout)
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
 	}
 	if *emit != "" {
 		if err := emitCoreSchema(*emit); err != nil {
@@ -90,6 +105,9 @@ func main() {
 		var model AnatomyModel
 		if err == nil {
 			model, err = buildAnatomy(root, features)
+		}
+		if err == nil && *anatomyTrace != "" {
+			model.SampleTraces, err = loadAnatomyTraces(*anatomyTrace)
 		}
 		if err == nil {
 			if *anatomyJSON {

@@ -1,0 +1,18 @@
+cmd/mtc/main.go
+  h_c82b19fdcb9818 46,86-100
+cmd/mtc/openapi.go
+  h_c82b19fdcb9818 1-737
+cmd/mtc/openapi_test.go
+  h_c82b19fdcb9818 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c985fc234fa452bf3a1434de152670b016b89a29",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

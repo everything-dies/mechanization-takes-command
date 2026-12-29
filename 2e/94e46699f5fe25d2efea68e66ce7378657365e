@@ -1,0 +1,19 @@
+factory/endpoint.go
+  s_900eaee46d8ce8::t_819687d9121d71 157-162,164-168,171,173,283,285,317,393-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "2e94e46699f5fe25d2efea68e66ce7378657365e",
+  "prompts": {},
+  "sessions": {
+    "s_900eaee46d8ce8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc311432-1f9a-4ab9-a01f-c3f59b178888",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

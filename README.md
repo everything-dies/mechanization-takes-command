@@ -82,9 +82,12 @@ go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius d
 
 The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import and optional `-anatomy-trace` presets), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
 
-For end-to-end TCP HTTP/1.1 + PostgreSQL 17 + River outbox load testing and live OTLP trace capture against the parking example:
+For a larger external reference consumer built on the published module with zero `replace` directives, see [`fernandocamargo/hotel-twin`](https://github.com/fernandocamargo/hotel-twin) (229 endpoints, 80 PostgreSQL 17 tables) and its [live compiler-emitted WebGL2 System Anatomy X-Ray](https://fernandocamargo.github.io/hotel-twin/) (also serving live [`openapi.json`](https://fernandocamargo.github.io/hotel-twin/openapi.json) and [`client.ts`](https://fernandocamargo.github.io/hotel-twin/client.ts)).
+
+For end-to-end TCP HTTP/1.1 + PostgreSQL 17 + River outbox load testing and live OTLP trace capture against the parking example, or to verify all architectural, forced-RLS, crash-recovery, and dispatch benchmark claims in one script:
 
 ```sh
+./tools/verify-claims.sh
 (cd examples/parking && go run ./cmd/loadtest -duration 5s -concurrency 16 -otlp-out trace.json)
 ```
 

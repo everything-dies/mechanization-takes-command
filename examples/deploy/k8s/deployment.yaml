@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: parking
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: parking
+  template:
+    metadata:
+      labels:
+        app: parking
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
+    spec:
+      terminationGracePeriodSeconds: 35
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: parking
+      containers:
+        - name: host
+          image: ghcr.io/example/parking:replace-me
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: ops
+              containerPort: 9090
+          env:
+            - name: SC_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: parking-runtime-db
+                  key: url
+            - name: SC_HOST_NAME
+              value: parking
+            - name: SC_LISTEN_ADDR
+              value: ":8080"
+            - name: SC_OPS_ADDR
+              value: ":9090"
+            - name: SC_DRAIN_DELAY
+              value: 5s
+            - name: SC_SHUTDOWN_TIMEOUT
+              value: 25s
+            - name: SC_JOB_TIMEOUT
+              value: 30s
+            - name: SC_REGION
+              value: eu
+            - name: SC_ENVIRONMENT
+              value: prod
+            - name: SC_JWKS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: parking-jwt
+                  key: jwks-url
+            - name: SC_JWT_ISSUER
+              valueFrom:
+                secretKeyRef:
+                  name: parking-jwt
+                  key: issuer
+            - name: SC_JWT_AUDIENCE
+              value: parking-api
+          startupProbe:
+            httpGet:
+              path: /livez
+              port: ops
+            failureThreshold: 30
+            periodSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: ops
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: ops
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

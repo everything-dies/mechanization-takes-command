@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_DB: parking
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_dev_password
+    volumes:
+      - parking-db:/var/lib/postgresql/data
+      - ./deploy/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d parking]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  migrate:
+    build:
+      context: ../..
+      dockerfile: examples/parking/Dockerfile
+    entrypoint: ["/app/migrate"]
+    environment:
+      SC_MIGRATE_DATABASE_URL: postgres://postgres:postgres_dev_password@postgres:5432/parking?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+  devjwks:
+    build:
+      context: ../..
+      dockerfile: examples/parking/Dockerfile
+      target: devjwks
+    environment:
+      SC_ENVIRONMENT: local
+    ports:
+      - "127.0.0.1:8081:8081"
+  host:
+    restart: on-failure
+    build:
+      context: ../..
+      dockerfile: examples/parking/Dockerfile
+    environment:
+      SC_HOST_NAME: parking-local
+      SC_DATABASE_URL: postgres://service_contracts_app:app_dev_password@postgres:5432/parking?sslmode=disable
+      SC_LISTEN_ADDR: ":8080"
+      SC_OPS_ADDR: ":9090"
+      SC_DRAIN_DELAY: 2s
+      SC_SHUTDOWN_TIMEOUT: 15s
+      SC_JOB_TIMEOUT: 30s
+      SC_REGION: eu
+      SC_ENVIRONMENT: local
+      SC_JWKS_URL: http://devjwks:8081/.well-known/jwks.json
+      SC_JWT_ISSUER: http://devjwks:8081
+      SC_JWT_AUDIENCE: parking-api
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      devjwks:
+        condition: service_started
+    ports:
+      - "8080:8080"
+      - "9090:9090"
+volumes:
+  parking-db:

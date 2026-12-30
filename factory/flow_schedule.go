@@ -180,8 +180,14 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 	}
 	return endpoint.changeFlow(fenced, runtime, found, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
 		return run.State == flowRunning && run.Version == found.Version, nil
-	}, func(_ *traced, run *platform.FlowRun, _ S) (err error) {
+	}, func(tx *traced, run *platform.FlowRun, state S) (err error) {
 		if trigger == flowComplete || trigger == flowCompleteForReview {
+			if endpoint.OnPollDone != nil {
+				env := Env{Tx: tx, Caller: platform.Identity{Tenant: run.Tenant}, Clock: runtime.Deps.Clock, Flags: runtime.flags(fenced, run.Tenant, endpoint.Flags)}
+				if err = endpoint.OnPollDone(fenced, env, state, answer.Result); err != nil {
+					return err
+				}
+			}
 			run.Result, err = json.Marshal(answer.Result)
 			return err
 		}

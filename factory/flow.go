@@ -34,6 +34,13 @@ type FlowEndpoint[I, S, R any] struct {
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
+	DenyAgents           bool
+	CheckAccess          CheckAccessFunc
+	AccessAudit          bool
+	AccessAuditMandatory bool
+	Revalidate           func(context.Context, ReadEnv, S) (AccessDecision, error)
+	OnPollDone           func(context.Context, Env, S, R) error
+
 	Bind          func(*I, *http.Request) error
 	Validate      func(I) error
 	Authorize     func(platform.Identity, I) error
@@ -211,6 +218,11 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, limit, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+			return Fail(writer, err)
+		}
+	}
 	if limiter != nil {
 		if err := limiter.Allow(*caller); err != nil {
 			return Fail(writer, err)
@@ -313,7 +325,13 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		}
 		return http.StatusAccepted, flowStatus(run), nil
 	}
-	status, body, err := runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(endpoint.Same(input)), work, nil)
+	var replay func(platform.Tx, json.RawMessage) error
+	if endpoint.CheckAccess != nil {
+		replay = func(platform.Tx, json.RawMessage) error {
+			return runtime.enforceAccess(ctx, *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+		}
+	}
+	status, body, err := runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(endpoint.Same(input)), work, replay)
 	if err != nil {
 		return Fail(writer, err)
 	}
@@ -331,6 +349,11 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, nil, endpoint.Tenant, "read", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
+	}
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+			return Fail(writer, err)
+		}
 	}
 	ctx := (featureScope{name: endpoint.Name, readOnly: true}).context(request.Context())
 	var run platform.FlowRun
@@ -355,6 +378,11 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 	trigger string, work func(context.Context, Env, S, R) error) int {
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
+	}
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+			return Fail(writer, err)
+		}
 	}
 	ctx := (featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context())
 	flags := runtime.flags(ctx, caller.Tenant, endpoint.Flags)

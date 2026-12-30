@@ -103,6 +103,11 @@ type Endpoint[I, R, O any] struct {
 	AuditSettings AuditSettings
 	Audit         func(I, O) Change
 
+	DenyAgents           bool
+	CheckAccess          CheckAccessFunc
+	AccessAudit          bool
+	AccessAuditMandatory bool
+
 	PartnerMaxSkew time.Duration
 
 	Bind          func(input *I, request *http.Request) error // path and query parameters
@@ -292,6 +297,11 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 		return Fail(writer, err)
 	}
 	identity := *caller
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
+		if accessErr := runtime.enforceAccess(ctx, identity, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
+			return Fail(writer, accessErr)
+		}
+	}
 	var err error
 	if limiter != nil {
 		if allowanceError := limiter.Allow(identity); allowanceError != nil {
@@ -530,7 +540,11 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 		if endpoint.Same != nil {
 			same = endpoint.Same(input)
 		}
-		status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, replayKey, Fingerprint(same), work)
+		if endpoint.CheckAccess != nil {
+			status, body, err = runtime.onceWithAccess(ctx, identity, endpoint.Name, replayKey, Fingerprint(same), work, request, endpoint.CheckAccess, endpoint.DenyAgents, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+		} else {
+			status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, replayKey, Fingerprint(same), work)
+		}
 		if err != nil {
 			return Fail(writer, endpoint.stale(err))
 		}

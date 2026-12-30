@@ -104,6 +104,11 @@ func (runtime *Runtime) acceptTracked[I, R, O any](ctx context.Context, endpoint
 		}
 		status, body, err = runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(same), accept,
 			func(tx platform.Tx, body json.RawMessage) error {
+				if endpoint.CheckAccess != nil {
+					if accessErr := runtime.enforceAccess(ctx, caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
+						return accessErr
+					}
+				}
 				previousID, decodeError := acceptedOperationID(body)
 				if decodeError != nil {
 					return decodeError
@@ -210,6 +215,13 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})
 		return
+	}
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
+		if accessErr := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared, regional: regional}).context(ctx), caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
+			status := Fail(writer, accessErr)
+			runtime.recordRequest(ctx, started, status)
+			return
+		}
 	}
 	if runtime.Deps.Operations == nil || runtime.Deps.Jobs == nil {
 		status := Fail(writer, platform.ErrUnavailable)

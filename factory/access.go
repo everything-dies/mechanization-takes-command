@@ -1,0 +1,107 @@
+package factory
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/everything-dies/mechanization-takes-command/platform"
+)
+
+// AccessRequest describes an action being authorized.
+type AccessRequest struct {
+	Action, Purpose, Target string
+	At                      time.Time
+}
+
+// AccessDecision is the result of a contextual authorization check.
+type AccessDecision struct {
+	Allowed                      bool
+	Policy, ReasonCode, GrantRef string
+}
+
+// CheckAccessFunc evaluates access in a read-only transaction.
+type CheckAccessFunc func(context.Context, ReadEnv, platform.Identity, AccessRequest) (AccessDecision, error)
+
+// ProblemError carries structured details for a rejected request.
+type ProblemError struct {
+	Status               int
+	Code, Message, Field string
+	CurrentVersion       int64
+	NextAction           string
+}
+
+func (problem ProblemError) Error() string { return problem.Message }
+
+func (runtime *Runtime) recordAccessAudit(ctx context.Context, caller platform.Identity, feature string, req AccessRequest, decision AccessDecision, mandatory bool) error {
+	var err error
+	if runtime.Deps.AccessAuditor == nil {
+		err = platform.ErrUnavailable
+	} else {
+		outcome := "deny"
+		if decision.Allowed {
+			outcome = "allow"
+		}
+		err = runtime.Deps.AccessAuditor.Record(ctx, platform.AccessAuditEvent{ID: NewID(), OccurredAt: req.At, Tenant: caller.Tenant, Actor: caller.Principal(), AgentID: caller.AgentID, OwnerID: caller.OwnerID, Feature: feature, Action: req.Action, Target: req.Target, Purpose: req.Purpose, Policy: decision.Policy, GrantRef: decision.GrantRef, Decision: outcome, TraceID: platform.TraceID(ctx)})
+	}
+	if err != nil && mandatory {
+		return platform.ErrUnavailable
+	}
+	return nil
+}
+
+func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents bool, check CheckAccessFunc, audit, mandatory bool) error {
+	req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
+	decision := AccessDecision{Allowed: true}
+	var err error
+	if denyAgents && caller.IsAgent() {
+		decision.Allowed = false
+	} else if check != nil {
+		scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+		scope.name, scope.readOnly, scope.isolation = feature, true, ""
+		if caller.Tenant == "" {
+			scope.regional = true
+		}
+		read := scope.context(ctx)
+		err = runtime.transaction(read, caller.Tenant, func(tx *traced) error {
+			var checkErr error
+			decision, checkErr = check(read, ReadEnv{Tx: tx}, caller, req)
+			return checkErr
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if audit || mandatory || check != nil || !decision.Allowed {
+		if err = runtime.recordAccessAudit(ctx, caller, feature, req, decision, mandatory); err != nil {
+			return err
+		}
+	}
+	if !decision.Allowed {
+		if denyAgents && caller.IsAgent() {
+			return Forbidden("agent callers are not permitted on this route")
+		}
+		return Forbidden("access denied")
+	}
+	return nil
+}
+
+func (runtime *Runtime) onceWithAccess(ctx context.Context, caller platform.Identity, feature, key, fingerprint string, work func(platform.Tx) (int, any, error), request *http.Request, check CheckAccessFunc, denyAgents, audit, mandatory bool) (int, json.RawMessage, error) {
+	return runtime.once(ctx, caller.Tenant, feature, key, fingerprint, work, func(platform.Tx, json.RawMessage) error {
+		return runtime.enforceAccess(ctx, caller, feature, request, denyAgents, check, audit, mandatory)
+	})
+}
+
+func problemDetails(err error) (ProblemError, bool) {
+	var value ProblemError
+	if errors.As(err, &value) {
+		return value, true
+	}
+	var pointer *ProblemError
+	if errors.As(err, &pointer) && pointer != nil {
+		return *pointer, true
+	}
+	return ProblemError{}, false
+}

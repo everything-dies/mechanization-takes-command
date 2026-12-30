@@ -141,10 +141,13 @@ func Unprocessable(message string) error { return Status{http.StatusUnprocessabl
 // Answer maps any error to its status and a safe message (rules 12, 15, 20).
 func Answer(err error) (int, string) {
 	var status Status
+	problem, isProblem := problemDetails(err)
 	var field platform.FieldError
 	switch {
 	case err == nil:
 		return http.StatusOK, ""
+	case isProblem:
+		return problem.Status, problem.Message
 	case errors.As(err, &status):
 		return status.Code, status.Message
 	case errors.As(err, &field):
@@ -262,7 +265,17 @@ func Fail(writer http.ResponseWriter, err error) int {
 		writer.Header().Set("Retry-After", strconv.Itoa(retry.Seconds))
 		status, message = http.StatusTooManyRequests, retry.Error()
 	}
-	platform.WriteError(writer, status, message)
+	if problem, ok := problemDetails(err); ok {
+		platform.WriteJSON(writer, status, struct {
+			Error          string `json:"error"`
+			Code           string `json:"code,omitempty"`
+			Field          string `json:"field,omitempty"`
+			CurrentVersion int64  `json:"currentVersion,omitempty"`
+			NextAction     string `json:"nextAction,omitempty"`
+		}{message, problem.Code, problem.Field, problem.CurrentVersion, problem.NextAction})
+	} else {
+		platform.WriteError(writer, status, message)
+	}
 	return status
 }
 

@@ -1,0 +1,160 @@
+package factory
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
+)
+
+func TestDenyAgentsBlocksClinicalRoute(t *testing.T) {
+	audit := &fake.AccessAuditor{}
+	deps := platform.Dependencies{Store: &benchNoDBStore{}, Clock: fake.NewClock(), Logger: &fake.Logger{}, AccessAuditor: audit,
+		Tokens: fake.Tokens{"human": {UserID: "alice", Tenant: "lisbon"}, "agent": {AgentID: "bot"}},
+		Agents: fake.NewAgents(platform.AgentCredentials{ID: "bot", OwnerID: "alice", Tenant: "lisbon", Active: true})}
+	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		return Serve(runtime, service, Endpoint[struct{}, struct{}, string]{Name: "clinical", Route: "GET /clinical", ReadOnly: true, DenyAgents: true,
+			Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+			Steps: func(context.Context, Env, struct{}, struct{}) (string, error) { return "payload", nil }})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestService(t, service)
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{{"agent", 403}, {"human", 200}} {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
+		request.Header.Set("Authorization", "Bearer "+tc.token)
+		response := httptest.NewRecorder()
+		service.HTTP.ServeHTTP(response, request)
+		if response.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.token, response.Code, response.Body)
+		}
+	}
+	events := audit.Recorded()
+	if len(events) != 1 || events[0].Decision != "deny" || events[0].AgentID != "bot" {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestAccessAuditMandatoryFailClosed(t *testing.T) {
+	audit := &fake.AccessAuditor{FailNext: errors.New("unavailable")}
+	runtime := New(platform.Dependencies{AccessAuditor: audit})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
+	err := runtime.enforceAccess(t.Context(), platform.Identity{UserID: "alice"}, "clinical", request, false, nil, true, true)
+	if !errors.Is(err, platform.ErrUnavailable) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestProblem(t *testing.T) {
+	response := httptest.NewRecorder()
+	Fail(response, ProblemError{Status: http.StatusConflict, Code: "stale", Message: "changed", Field: "version", CurrentVersion: 4, NextAction: "refresh"})
+	if response.Code != http.StatusConflict || response.Body.String() != "{\"error\":\"changed\",\"code\":\"stale\",\"field\":\"version\",\"currentVersion\":4,\"nextAction\":\"refresh\"}\n" {
+		t.Fatalf("response = %d %s", response.Code, response.Body)
+	}
+}
+
+func TestCheckAccessAndReplayRevocation(t *testing.T) {
+	store := newPostgresStore(t)
+	auditor := &fake.AccessAuditor{}
+	allowed := true
+	deps := platform.Dependencies{Store: store, Clock: fake.NewClock(), Logger: &fake.Logger{}, AccessAuditor: auditor,
+		Tokens: fake.Tokens{"user": {Tenant: "lisbon", UserID: "alice"}}}
+	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		return Serve(runtime, service, Endpoint[struct{}, struct{}, string]{Name: "approval", Route: "POST /approval", Idempotent: true,
+			Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}, struct{}) error { return nil },
+			CheckAccess: func(context.Context, ReadEnv, platform.Identity, AccessRequest) (AccessDecision, error) {
+				return AccessDecision{Allowed: allowed}, nil
+			},
+			Steps: func(context.Context, Env, struct{}, struct{}) (string, error) { return "approved", nil }})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestService(t, service)
+	first := tenantRequest(t, service, http.MethodPost, "/approval", "user")
+	if first.Code != http.StatusOK {
+		t.Fatalf("first = %d %s", first.Code, first.Body)
+	}
+	allowed = false
+	replay := tenantRequest(t, service, http.MethodPost, "/approval", "user")
+	if replay.Code != http.StatusForbidden {
+		t.Fatalf("replay = %d %s", replay.Code, replay.Body)
+	}
+	events := auditor.Recorded()
+	if len(events) < 2 || events[len(events)-1].Decision != "deny" {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
+func TestFlowStatusCheckAccess(t *testing.T) {
+	runtime, _, clock := flowScheduleRuntime(t)
+	runtime.Deps.Tokens = fake.Tokens{"reader": {UserID: "alice", Tenant: "lisbon", Grants: map[string][]string{"lisbon": {"read"}}}}
+	run := seedFlow(t, runtime, flowRunning, 1, `"day-rate"`, clock.Now().Add(time.Hour), false)
+	allowed := true
+	endpoint := flowScheduleEndpoint()
+	endpoint.CheckAccess = func(context.Context, ReadEnv, platform.Identity, AccessRequest) (AccessDecision, error) {
+		return AccessDecision{Allowed: allowed}, nil
+	}
+	send := func() int {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/reviews/"+run.ID, nil)
+		request.SetPathValue("city", "lisbon")
+		request.SetPathValue("runId", run.ID)
+		request.Header.Set("Authorization", "Bearer reader")
+		response := httptest.NewRecorder()
+		var caller platform.Identity
+		return endpoint.status(runtime, response, request, &caller)
+	}
+	if status := send(); status != http.StatusOK {
+		t.Fatalf("initial status = %d", status)
+	}
+	allowed = false
+	if status := send(); status != http.StatusForbidden {
+		t.Fatalf("revoked status = %d", status)
+	}
+}
+
+type accessTestFlows struct {
+	platform.Flows
+	run platform.FlowRun
+}
+
+func (flows accessTestFlows) Lookup(context.Context, platform.Tx, string, string) (platform.FlowRun, error) {
+	return flows.run, nil
+}
+func (flows accessTestFlows) Lock(context.Context, platform.Tx, string, string) (platform.FlowRun, error) {
+	return platform.FlowRun{}, platform.ErrUnavailable
+}
+
+type accessTestJobs struct{ platform.Jobs }
+
+func (accessTestJobs) State(context.Context, platform.Tx, platform.JobRef) (platform.JobState, error) {
+	return platform.JobState{State: "running", Attempts: 1}, nil
+}
+
+func TestFlowPreDispatchRevalidateStopsFiling(t *testing.T) {
+	clock := fake.NewClock()
+	auditor := &fake.AccessAuditor{}
+	job := platform.JobRef{ID: 1, Queue: "filing"}
+	run := platform.FlowRun{ID: "one", Tenant: "lisbon", Region: "west", Job: job, State: flowPending, StateVersion: 1, StateData: []byte(`"filing"`), ExpiresAt: clock.Now().Add(time.Hour)}
+	runtime := New(platform.Dependencies{Deployment: platform.Deployment{Region: "west"}, Store: &benchNoDBStore{}, Clock: clock, Flows: accessTestFlows{run: run}, Jobs: accessTestJobs{}, AccessAuditor: auditor})
+	calls := 0
+	endpoint := FlowEndpoint[struct{}, string, int]{Name: "filing", StateVersion: 1, Timeout: time.Second,
+		Revalidate: func(context.Context, ReadEnv, string) (AccessDecision, error) {
+			return AccessDecision{Allowed: false}, nil
+		},
+		Dispatch: func(context.Context, string, *string) error { calls++; return nil }}
+	_ = endpoint.runDispatch(t.Context(), runtime, job, "lisbon", run.ID, 1)
+	events := auditor.Recorded()
+	if calls != 0 || len(events) != 1 || events[0].Decision != "deny" {
+		t.Fatalf("calls %d events %+v", calls, events)
+	}
+}

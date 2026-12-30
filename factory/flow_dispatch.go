@@ -12,6 +12,7 @@ func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *
 	scope := featureScope{name: endpoint.Name, shared: endpoint.Shared, readOnly: true}
 	read := scope.context(ctx)
 	var run platform.FlowRun
+	var decision AccessDecision
 	err := runtime.transaction(read, tenant, func(tx *traced) error {
 		var err error
 		run, err = runtime.Deps.Flows.Lookup(read, tx, endpoint.Name, id)
@@ -19,6 +20,14 @@ func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *
 			return err
 		}
 		_, err = endpoint.dispatchAttempt(read, runtime, tx, run, job, attempt)
+		if err != nil || endpoint.Revalidate == nil || run.State != flowPending || !trackedNow(runtime).Before(run.ExpiresAt) {
+			return err
+		}
+		var state S
+		if err = json.Unmarshal(run.StateData, &state); err != nil {
+			return err
+		}
+		decision, err = endpoint.Revalidate(read, ReadEnv{Tx: tx}, state)
 		return err
 	})
 	if err != nil {
@@ -29,7 +38,14 @@ func (endpoint FlowEndpoint[I, S, R]) runDispatch(ctx context.Context, runtime *
 	ctx = runtime.metricContext(platform.WithTrace(ctx, run.TraceID), scope)
 	var dispatched *S
 	var failure error
-	if run.State == flowPending && trackedNow(runtime).Before(run.ExpiresAt) {
+	if endpoint.Revalidate != nil && run.State == flowPending && trackedNow(runtime).Before(run.ExpiresAt) && !decision.Allowed {
+		req := AccessRequest{Action: "dispatch", Target: id, At: trackedNow(runtime)}
+		if auditErr := runtime.recordAccessAudit(ctx, platform.Identity{Tenant: run.Tenant, UserID: "system"}, endpoint.Name, req, decision, endpoint.AccessAuditMandatory); auditErr != nil {
+			return auditErr
+		}
+		failure = Forbidden("access denied")
+	}
+	if failure == nil && run.State == flowPending && trackedNow(runtime).Before(run.ExpiresAt) {
 		var state S
 		if json.Unmarshal(run.StateData, &state) == nil {
 			failure = endpoint.Dispatch(ctx, id+"/dispatch", &state)

@@ -213,6 +213,8 @@ code, pre, .mono { font-family: var(--mono); }
 .dag-edge { fill: none; transition: opacity 150ms var(--ease-enter); }
 .dag-edge.dim { opacity: 0.16; }
 
+.src-link { color: var(--read); text-decoration: none; border-bottom: 1px dotted var(--read); }
+
 /* Right Inspector Drawer */
 .inspector {
   border-left: 1px solid var(--rule-strong); background: var(--raised);
@@ -665,6 +667,16 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
 
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function sourceHref(file, line) {
+    if (!file || !(DATA.repoUrl?.startsWith('https://') || DATA.repoUrl?.startsWith('http://'))) return '';
+    return `${DATA.repoUrl}/${file.replace(/^\/+/, '')}${line > 0 ? '#L' + line : ''}`;
+  }
+
+  function sourceLinkHtml(file, line, label) {
+    const href = sourceHref(file, line);
+    return href ? `<a class="src-link" href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : `<code>${esc(label)}</code>`;
   }
 
   // ---- Lens Switching ----
@@ -1415,6 +1427,7 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
         <dt>Heat Score</dt><dd>${t.heat || 0} (${t.writers || 0}W / ${t.readers || 0}R)</dd>
         <dt>Guarded</dt><dd>${(t.guarded || []).join(', ') || 'none'}</dd>
         <dt>Fingerprint</dt><dd>${esc(t.fingerprint || '')}</dd>
+        ${t.file ? `<dt>Source</dt><dd>${sourceLinkHtml(t.file, t.line, t.file + (t.line > 0 ? ':' + t.line : ''))}</dd>` : ''}
       </dl>`;
       actionsHTML = `<div class="subbar-group" style="margin-top:10px">
         <button type="button" class="btn" id="insp-recenter">Pivot Focus</button>
@@ -1427,7 +1440,7 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
         <dt>Kind / Work</dt><dd>${esc(f.kind)} ${f.work ? '/ ' + esc(f.work) : ''}</dd>
         <dt>Tenancy</dt><dd>${esc(f.scope)} (${esc(f.auth || 'bearer')})</dd>
         <dt>Isolation</dt><dd>${esc(f.isolation || 'read_committed')}</dd>
-        <dt>Source</dt><dd>${esc(f.file || '')}</dd>
+        <dt>Source</dt><dd>${sourceLinkHtml(f.file, 0, f.file || '')}<br>${f.file ? sourceLinkHtml(f.file.replace(/contracts\.go$/, 'feature.json'), 0, 'feature.json') : ''}</dd>
         <dt>Invariants</dt><dd>${(f.invariants || []).join(', ') || 'standard'}</dd>
       </dl>`;
       actionsHTML = `<div class="subbar-group" style="margin-top:10px">
@@ -1515,6 +1528,7 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;flex-wrap:wrap">
         <div>
           <h2 class="mono" style="margin:0 0 6px;font-size:20px">${esc(t.name)}</h2>
+          ${t.file ? `<div class="mono" style="margin-bottom:6px">${sourceLinkHtml(t.file, t.line, t.file + (t.line > 0 ? ':' + t.line : ''))}</div>` : ''}
           <div class="subbar-group">
             <span class="pill ${t.rls ? 'ok' : 'guard'}">${t.rls ? 'FORCE RLS' : esc(t.scope)}</span>
             <span class="pill">${esc(t.kind)}</span>
@@ -1710,6 +1724,7 @@ dialog.modal::backdrop { background: rgba(10, 14, 20, 0.55); }
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;flex-wrap:wrap">
         <div>
           <div style="margin-bottom:6px"><span class="method m-${esc(ep.method)}">${esc(ep.method)}</span> <strong class="mono" style="font-size:15px">${esc(ep.path)}</strong></div>
+          ${f.file ? `<div class="mono" style="margin-bottom:6px">${sourceLinkHtml(f.file, 0, 'contracts.go')} · ${sourceLinkHtml(f.file.replace(/contracts\.go$/, 'feature.json'), 0, 'feature.json')}</div>` : ''}
           <div class="subbar-group">
             <span class="pill async">${esc(f.name)}</span>
             <span class="pill">${esc(f.kind)}${f.work ? ' · ' + esc(f.work) : ''}</span>

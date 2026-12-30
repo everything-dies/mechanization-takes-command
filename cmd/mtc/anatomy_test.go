@@ -10,7 +10,7 @@ import (
 )
 
 func TestAnatomyWriters(t *testing.T) {
-	model := AnatomyModel{Version: 1, Service: "example</script>"}
+	model := AnatomyModel{Version: 1, Service: "example</script>", RepoURL: "https://example.com/repo/blob/main"}
 	var html bytes.Buffer
 	if err := writeAnatomyHTML(&html, model); err != nil {
 		t.Fatal(err)
@@ -27,6 +27,10 @@ func TestAnatomyWriters(t *testing.T) {
 	if strings.Contains(html.String(), "__MTC_ANATOMY_JSON__") {
 		t.Fatal("placeholder not replaced")
 	}
+	var embedded AnatomyModel
+	if err := json.Unmarshal([]byte(data), &embedded); err != nil || embedded.RepoURL != model.RepoURL {
+		t.Fatalf("embedded repo URL = %q, error = %v", embedded.RepoURL, err)
+	}
 	var output bytes.Buffer
 	if err := writeAnatomyJSON(&output, model); err != nil {
 		t.Fatal(err)
@@ -34,6 +38,9 @@ func TestAnatomyWriters(t *testing.T) {
 	var decoded AnatomyModel
 	if err := json.Unmarshal(output.Bytes(), &decoded); err != nil {
 		t.Fatal(err)
+	}
+	if decoded.RepoURL != model.RepoURL {
+		t.Fatalf("repo URL = %q", decoded.RepoURL)
 	}
 	if decoded.Service != model.Service {
 		t.Fatalf("service = %q", decoded.Service)
@@ -66,6 +73,17 @@ func TestBuildAnatomyOnParking(t *testing.T) {
 			len(first.Tables), len(first.Features), len(first.Edges), len(first.Schemas))
 	}
 
+	sources := anatomyTableSources(parkingRoot)
+	for _, table := range first.Tables {
+		if source, ok := sources[table.Name]; ok && (table.File != source.File || table.Line != source.Line) {
+			t.Fatalf("source for %s = %s:%d, want %+v", table.Name, table.File, table.Line, source)
+		}
+	}
+	withRepo := first
+	withRepo.RepoURL = "https://example.com/repo/blob/main"
+	if withRepo.Fingerprint != first.Fingerprint || withRepo.Tables[0].Fingerprint != first.Tables[0].Fingerprint || withRepo.Features[0].Fingerprint != first.Features[0].Fingerprint {
+		t.Fatal("repository URL changed structural fingerprints")
+	}
 	var html1, html2 bytes.Buffer
 	if writeErr := writeAnatomyHTML(&html1, first); writeErr != nil {
 		t.Fatalf("writeAnatomyHTML 1: %v", writeErr)
@@ -100,5 +118,35 @@ func TestBuildAnatomyWithoutMigrations(t *testing.T) {
 	}
 	if len(model.Features) != 1 || model.Features[0].Name != "ping" {
 		t.Fatalf("unexpected features: %+v", model.Features)
+	}
+}
+
+func TestAnatomyTableSources(t *testing.T) {
+	sources := anatomyTableSources(filepath.Join("..", "..", "examples", "parking"))
+	for name, want := range map[string]tableSourceLoc{
+		"tariffs":      {File: "store/migrations/00012_parking.sql", Line: 5},
+		"rate_bands":   {File: "store/migrations/00012_parking.sql", Line: 18},
+		"zone_counts":  {File: "store/migrations/00018_spatial_limit.sql", Line: 33},
+		"price_pilots": {File: "store/migrations/00021_time_and_sync.sql", Line: 4},
+	} {
+		if got := sources[name]; got != want {
+			t.Errorf("%s: got %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestAnatomyTableSourcesStatements(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "store", "migrations")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	sql := "-- heading\n-- +goose Up\n-- CREATE TABLE decoy (id int);\nCREATE TABLE IF NOT EXISTS public.first (id int);\n\n/* CREATE TABLE decoy2 (id int); */\nCREATE TABLE second (id int);\n-- +goose Down\nCREATE TABLE ignored (id int);\n"
+	if err := os.WriteFile(filepath.Join(dir, "001.sql"), []byte(sql), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sources := anatomyTableSources(root)
+	if sources["first"].Line != 4 || sources["second"].Line != 7 || len(sources) != 2 {
+		t.Fatalf("unexpected sources: %+v", sources)
 	}
 }

@@ -80,6 +80,8 @@ go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, cont
 go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate
 ```
 
+Add `-anatomy-repo https://github.com/org/repo/blob/main` to `-anatomy` or `-anatomy-json` to include source links.
+
 The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import and optional `-anatomy-trace` presets), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
 
 For a larger external reference consumer built on the published module with zero `replace` directives, see [`fernandocamargo/hotel-twin`](https://github.com/fernandocamargo/hotel-twin) (229 endpoints, 80 PostgreSQL 17 tables) and its [live compiler-emitted WebGL2 System Anatomy X-Ray](https://fernandocamargo.github.io/hotel-twin/) (also serving live [`openapi.json`](https://fernandocamargo.github.io/hotel-twin/openapi.json) and [`client.ts`](https://fernandocamargo.github.io/hotel-twin/client.ts)).

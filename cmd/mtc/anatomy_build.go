@@ -145,6 +145,7 @@ func buildAnatomy(root, featuresDir string) (AnatomyModel, error) {
 	if err != nil {
 		return AnatomyModel{}, err
 	}
+	tableSources := anatomyTableSources(root)
 	coreTables := loadCoreTableSet()
 	sharedSet := make(map[string]bool, len(sharedTables))
 	for _, st := range sharedTables {
@@ -171,6 +172,7 @@ func buildAnatomy(root, featuresDir string) (AnatomyModel, error) {
 			kind = "view"
 		}
 		tbl := buildSQLAnatomyTable(name, handle, kind, scope, def)
+		tbl.File, tbl.Line = tableSources[name].File, tableSources[name].Line
 		tableMap[name] = tbl
 	}
 

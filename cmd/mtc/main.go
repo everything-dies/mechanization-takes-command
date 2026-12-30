@@ -46,6 +46,7 @@ func main() {
 	openapi := flag.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
 	anatomy := flag.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
 	anatomyJSON := flag.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
+	anatomyRepo := flag.String("anatomy-repo", "", "base URL for clickable source links (e.g. https://github.com/org/repo/blob/main)")
 	anatomyDiff := flag.Bool("anatomy-diff", false, "compare two anatomy snapshots")
 	diffFormat := flag.String("diff-format", "md", "anatomy diff format: md or json")
 	failOn := flag.String("fail-on", "", "minimum new finding severity to fail")
@@ -131,9 +132,15 @@ func main() {
 	}
 	if *anatomy || *anatomyJSON {
 		root, err := os.Getwd()
+		if *anatomyRepo != "" && !strings.HasPrefix(*anatomyRepo, "https://") && !strings.HasPrefix(*anatomyRepo, "http://") {
+			err = errors.New("-anatomy-repo must start with https:// or http://")
+		}
 		var model AnatomyModel
 		if err == nil {
 			model, err = buildAnatomy(root, features)
+		}
+		if err == nil {
+			model.RepoURL = strings.TrimRight(*anatomyRepo, "/")
 		}
 		if err == nil && *anatomyTrace != "" {
 			model.SampleTraces, err = loadAnatomyTraces(*anatomyTrace)

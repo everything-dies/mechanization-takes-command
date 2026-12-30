@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/everything-dies/mechanization-takes-command/internal/migrations"
+	pgquery "github.com/pganalyze/pg_query_go/v6"
 )
 
 //go:embed anatomy_ui.html
@@ -19,6 +22,7 @@ var anatomyUIHTML []byte
 type AnatomyModel struct {
 	Version      int                      `json:"v"`
 	Service      string                   `json:"service"`
+	RepoURL      string                   `json:"repoUrl,omitempty"`
 	Fingerprint  string                   `json:"fingerprint"`
 	Audit        AuditReport              `json:"audit"`
 	Tables       []AnatomyTable           `json:"tables"`
@@ -41,6 +45,8 @@ type AnatomySampleTrace struct {
 type AnatomyTable struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
+	File        string          `json:"file,omitempty"`
+	Line        int             `json:"line,omitempty"`
 	Handle      string          `json:"handle"`
 	Domain      string          `json:"domain"`
 	Kind        string          `json:"kind"`
@@ -229,4 +235,50 @@ func anatomySchema(root string) (map[string]*tableDefinition, []string, error) {
 	}
 	tables, err := tableSchema(core + sql)
 	return tables, shared, err
+}
+
+type tableSourceLoc struct {
+	File string
+	Line int
+}
+
+func anatomyTableSources(root string) map[string]tableSourceLoc {
+	sources := map[string]tableSourceLoc{}
+	store, err := os.OpenRoot(filepath.Join(root, "store"))
+	if err != nil {
+		return sources
+	}
+	defer func() { _ = store.Close() }()
+	names, err := fs.Glob(store.FS(), "migrations/*.sql")
+	if err != nil {
+		return sources
+	}
+	for _, name := range names {
+		data, readErr := fs.ReadFile(store.FS(), name)
+		if readErr != nil {
+			continue
+		}
+		up, _, _ := strings.Cut(string(data), "-- +goose Down")
+		parsed, parseErr := pgquery.Parse(up)
+		tokens, scanErr := pgquery.Scan(up)
+		if parseErr != nil || scanErr != nil {
+			continue
+		}
+		for _, stmt := range parsed.Stmts {
+			create := stmt.Stmt.GetCreateStmt()
+			if create == nil || create.Relation == nil || (create.Relation.Schemaname != "" && create.Relation.Schemaname != "public") {
+				continue
+			}
+			if _, exists := sources[create.Relation.Relname]; exists {
+				continue
+			}
+			for _, token := range tokens.Tokens {
+				if token.Start >= stmt.StmtLocation && token.Token == pgquery.Token_CREATE {
+					sources[create.Relation.Relname] = tableSourceLoc{File: "store/" + name, Line: strings.Count(up[:token.Start], "\n") + 1}
+					break
+				}
+			}
+		}
+	}
+	return sources
 }

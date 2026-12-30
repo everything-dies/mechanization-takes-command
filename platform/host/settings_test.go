@@ -82,3 +82,24 @@ func TestHostSettings(test *testing.T) {
 		})
 	}
 }
+
+func TestSettingsOptional(test *testing.T) {
+	for key, value := range map[string]string{"SC_HOST_NAME": "host", "SC_LISTEN_ADDR": ":0", "SC_DATABASE_URL": "postgres://localhost/db", "SC_REGION": "west", "SC_ENVIRONMENT": "test", "SC_JWKS_URL": "https://example.test/keys", "SC_JWT_ISSUER": "issuer", "SC_JWT_AUDIENCE": "audience", "SC_JOB_TIMEOUT": "1s", "SC_SHUTDOWN_TIMEOUT": "2s"} {
+		test.Setenv(key, value)
+	}
+	for key, value := range map[string]string{"SC_OPS_ADDR": "127.0.0.1:0", "SC_DRAIN_DELAY": "1s", "SC_DB_MAX_CONNS": "5", "SC_DB_MIN_CONNS": "2", "SC_DB_MAX_CONN_LIFETIME": "1h"} {
+		test.Setenv(key, value)
+	}
+	settings, err := FromEnv()
+	if err != nil || settings.OpsAddress != "127.0.0.1:0" || settings.DrainDelay != time.Second || settings.DBMaxConns != 5 || settings.DBMinConns != 2 || settings.DBMaxConnLifetime != time.Hour {
+		test.Fatalf("settings = %+v, %v", settings, err)
+	}
+	for _, entry := range []struct{ key, value string }{{"SC_OPS_ADDR", "bad"}, {"SC_OPS_ADDR", ":65536"}, {"SC_DRAIN_DELAY", "0s"}, {"SC_DRAIN_DELAY", "no"}, {"SC_DB_MAX_CONNS", "0"}, {"SC_DB_MAX_CONNS", "x"}, {"SC_DB_MIN_CONNS", "-1"}, {"SC_DB_MIN_CONNS", "6"}, {"SC_DB_MAX_CONN_LIFETIME", "-1s"}} {
+		test.Run(entry.key+entry.value, func(test *testing.T) {
+			test.Setenv(entry.key, entry.value)
+			if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), entry.key) {
+				test.Fatalf("error = %v", err)
+			}
+		})
+	}
+}

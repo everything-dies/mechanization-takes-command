@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,23 +20,29 @@ type JWTSettings struct{ Endpoint, Issuer, Audience string }
 
 // Settings configures one host and its adapters.
 type Settings struct {
-	Deployment    platform.Deployment
-	Features      platform.FeatureSwitches
-	Name          string
-	ListenAddress string
-	DatabaseURL   string
-	Credentials   platform.Credentials
-	JWT           JWTSettings
-	PushJWT       JWTSettings
-	PushOrigins   []string
-	Buckets       map[string]blobfiles.Config
-	PubSubProject string
-	DeadLetter    string
-	KafkaBrokers  []string
-	Topics        map[string]string
-	Partners      platform.Partners
-	JobTimeout    time.Duration
-	Shutdown      time.Duration
+	Deployment        platform.Deployment
+	Features          platform.FeatureSwitches
+	Name              string
+	ListenAddress     string
+	OpsAddress        string
+	DrainDelay        time.Duration
+	DBMaxConns        int32
+	DBMinConns        int32
+	DBMaxConnLifetime time.Duration
+	Agents            platform.Agents
+	DatabaseURL       string
+	Credentials       platform.Credentials
+	JWT               JWTSettings
+	PushJWT           JWTSettings
+	PushOrigins       []string
+	Buckets           map[string]blobfiles.Config
+	PubSubProject     string
+	DeadLetter        string
+	KafkaBrokers      []string
+	Topics            map[string]string
+	Partners          platform.Partners
+	JobTimeout        time.Duration
+	Shutdown          time.Duration
 }
 
 // FromEnv loads and validates the SC_ deployment settings.
@@ -42,6 +50,7 @@ func FromEnv() (Settings, error) {
 	settings := Settings{
 		Name:          os.Getenv("SC_HOST_NAME"),
 		ListenAddress: os.Getenv("SC_LISTEN_ADDR"),
+		OpsAddress:    os.Getenv("SC_OPS_ADDR"),
 		DatabaseURL:   os.Getenv("SC_DATABASE_URL"),
 		PubSubProject: os.Getenv("SC_PUBSUB_PROJECT"),
 		DeadLetter:    os.Getenv("SC_DEAD_LETTER_TOPIC"),
@@ -107,6 +116,41 @@ func FromEnv() (Settings, error) {
 			return Settings{}, err
 		}
 		settings.Deployment.Intervals[name] = duration
+	}
+	if settings.OpsAddress != "" {
+		_, port, err := net.SplitHostPort(settings.OpsAddress)
+		n, portErr := strconv.Atoi(port)
+		if err != nil || portErr != nil || n < 0 || n > 65535 {
+			return Settings{}, errors.New("SC_OPS_ADDR must be a host:port address")
+		}
+	}
+	for _, field := range []struct {
+		name   string
+		target *time.Duration
+	}{{"SC_DRAIN_DELAY", &settings.DrainDelay}, {"SC_DB_MAX_CONN_LIFETIME", &settings.DBMaxConnLifetime}} {
+		if raw := os.Getenv(field.name); raw != "" {
+			value, err := positiveDuration(field.name, raw)
+			if err != nil {
+				return Settings{}, err
+			}
+			*field.target = value
+		}
+	}
+	for _, field := range []struct {
+		name   string
+		target *int32
+		min    int64
+	}{{"SC_DB_MAX_CONNS", &settings.DBMaxConns, 1}, {"SC_DB_MIN_CONNS", &settings.DBMinConns, 0}} {
+		if raw := os.Getenv(field.name); raw != "" {
+			value, err := strconv.ParseInt(raw, 10, 32)
+			if err != nil || value < field.min {
+				return Settings{}, fmt.Errorf("%s must be an integer of at least %d", field.name, field.min)
+			}
+			*field.target = int32(value)
+		}
+	}
+	if settings.DBMaxConns > 0 && settings.DBMinConns > settings.DBMaxConns {
+		return Settings{}, errors.New("SC_DB_MIN_CONNS must not exceed SC_DB_MAX_CONNS")
 	}
 	var err error
 	if settings.JobTimeout, err = positiveDuration("SC_JOB_TIMEOUT", os.Getenv("SC_JOB_TIMEOUT")); err != nil {

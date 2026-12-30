@@ -23,6 +23,8 @@ import (
 	"github.com/everything-dies/mechanization-takes-command/platform/pubsubqueue"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
 // HTTPServices resolves declared HTTP sinks from the application's handles.
@@ -50,15 +52,17 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	defer cancelRun()
 	var routes atomic.Pointer[http.Handler]
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /readyz", func(writer http.ResponseWriter, _ *http.Request) {
-		if routes.Load() == nil || ctx.Err() != nil {
-			writer.WriteHeader(http.StatusServiceUnavailable)
-			return
+	var poolRef atomic.Pointer[pgxpool.Pool]
+	health := healthHandler(ctx, &routes, func(ctx context.Context) error {
+		if pool := poolRef.Load(); pool != nil {
+			return pool.Ping(ctx)
 		}
-		writer.WriteHeader(http.StatusOK)
+		return nil
 	})
+	mux.Handle("GET /livez", health)
+	mux.Handle("GET /readyz", health)
 	mux.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
-		if handler := routes.Load(); handler != nil && ctx.Err() == nil {
+		if handler := routes.Load(); handler != nil {
 			(*handler).ServeHTTP(writer, request)
 			return
 		}
@@ -69,7 +73,7 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	if _, port, _ := net.SplitHostPort(settings.ListenAddress); port == "0" {
@@ -79,15 +83,20 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	var service factory.Service
 	var receiving chan error
 	pull, stopPull := context.WithCancel(ctx)
-	var closeResources []func(context.Context) error
+	reader := sdkmetric.NewManualReader()
+	meterProvider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	closeResources := []func(context.Context) error{meterProvider.Shutdown}
+	var opsServer *http.Server
+	var opsServed chan error
 	defer func() {
-		routes.Store(nil)
 		stopPull()
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
 			err = nil
 		}
 		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), settings.Shutdown)
 		defer cancel()
+		drain(shutdown, settings.DrainDelay)
+		routes.Store(nil)
 		if service.Stop != nil {
 			err = errors.Join(err, service.Stop(shutdown))
 		}
@@ -97,6 +106,11 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 				err = errors.Join(err, receiveErr)
 			case <-shutdown.Done():
 				err = errors.Join(err, shutdown.Err())
+			}
+		}
+		if opsServer != nil {
+			if shutdownErr := opsServer.Shutdown(shutdown); shutdownErr != nil {
+				err = errors.Join(err, shutdownErr, opsServer.Close())
 			}
 		}
 		if shutdownErr := server.Shutdown(shutdown); shutdownErr != nil {
@@ -118,8 +132,25 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		}
 	}()
 
+	if settings.OpsAddress != "" {
+		opsListener, listenErr := (&net.ListenConfig{}).Listen(ctx, "tcp", settings.OpsAddress)
+		if listenErr != nil {
+			return listenErr
+		}
+		opsMux := http.NewServeMux()
+		opsMux.Handle("GET /livez", health)
+		opsMux.Handle("GET /readyz", health)
+		opsMux.Handle("GET /metrics", metricsHandler(reader))
+		opsServer = &http.Server{Handler: opsMux, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
+		opsServed = make(chan error, 1)
+		go func() { opsServed <- opsServer.Serve(opsListener) }()
+		if _, port, _ := net.SplitHostPort(settings.OpsAddress); port == "0" {
+			fmt.Printf("ops listening %s\n", opsListener.Addr())
+		}
+	}
 	deps := platform.Dependencies{
 		Deployment: settings.Deployment, Config: settings.Features, Credentials: settings.Credentials,
+		Meter: meterProvider.Meter(settings.Name), Tracer: otel.GetTracerProvider().Tracer(settings.Name),
 		Partners: settings.Partners, Clock: platform.WallClock{}, Logger: platform.SlogLogger{Logger: slog.Default()},
 	}
 	services, err := configure(deps)
@@ -130,10 +161,20 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	if err != nil {
 		return errors.New("SC_DATABASE_URL is invalid")
 	}
+	if settings.DBMaxConns > 0 {
+		poolConfig.MaxConns = settings.DBMaxConns
+	}
+	if settings.DBMinConns > 0 {
+		poolConfig.MinConns = settings.DBMinConns
+	}
+	if settings.DBMaxConnLifetime > 0 {
+		poolConfig.MaxConnLifetime = settings.DBMaxConnLifetime
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return err
 	}
+	poolRef.Store(pool)
 	closeResources = append(closeResources, func(context.Context) error {
 		pool.Close()
 		return nil
@@ -143,6 +184,10 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	deps.Jobs = postgres.NewWorkerJobs(pool, river.Config{ID: settings.Name, JobTimeout: settings.JobTimeout})
 	deps.Schedules = postgres.NewScheduleStore(pool)
 	deps.Tenants = postgres.NewTenants(pool, settings.Deployment)
+	deps.Agents = settings.Agents
+	if deps.Agents == nil {
+		deps.Agents = postgres.NewAgents(pool)
+	}
 	deps.Operations = postgres.Operations{}
 	deps.Flows = postgres.Flows{}
 
@@ -214,6 +259,8 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		receiving = nil
 		return err
 	case err := <-served:
+		return err
+	case err := <-opsServed:
 		return err
 	}
 }

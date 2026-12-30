@@ -70,3 +70,18 @@ func TestRunStopsTheService(test *testing.T) {
 		})
 	}
 }
+
+func TestDrainDelay(test *testing.T) {
+	start := time.Now()
+	drain(test.Context(), 30*time.Millisecond)
+	if elapsed := time.Since(start); elapsed < 30*time.Millisecond {
+		test.Fatalf("drain returned after %v", elapsed)
+	}
+	ctx, cancel := context.WithCancel(test.Context())
+	cancel()
+	start = time.Now()
+	drain(ctx, time.Second)
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		test.Fatalf("canceled drain took %v", elapsed)
+	}
+}

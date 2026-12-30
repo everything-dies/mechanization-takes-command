@@ -32,6 +32,8 @@ func main() {
 GO
 go run "$scratch/pack.go" "$core" "$version" > "$proxy/$version.zip"
 
+go build -o "$scratch/mtc-bin" ./cmd/mtc
+
 # A fresh cache prevents a previous build of the same test version from winning.
 downloads=$(go env GOMODCACHE)/cache/download
 proxy_tail=${MTC_CONSUMER_PROXY_FALLBACK:-}
@@ -48,3 +50,13 @@ test "$(go list -m -f '{{.Version}} {{if .Replace}}replacement{{else}}proxy{{end
 go build ./...
 go test -count=1 -v .
 echo "CONSUMER PASSED ($core@$version via file proxy)"
+
+"$scratch/mtc-bin" -init example.com/init-smoke -init-dir "$scratch/init-app" -mtc-version "$version"
+cd "$scratch/init-app"
+go mod tidy
+GOFLAGS="-modcacherw -mod=mod" go generate ./...
+go mod tidy
+test "$(go list -m -f '{{.Version}} {{if .Replace}}replacement{{else}}proxy{{end}}' "$core")" = "$version proxy"
+go build ./...
+go vet ./...
+echo "INIT CONSUMER PASSED ($core@$version via file proxy)"

@@ -88,7 +88,11 @@ The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with 
 
 ## Why Contracts: Empirical Harness Experiment
 
-`mtc` was shaped by a pre-registered, audited benchmark (frozen at `repeat-2026-12-16`: 126 runs across two local models — 20B and 30B parameters — on rented GPUs for \$7.56 total) testing whether moving service invariants into compile-time contracts helps coding agents finish more real backend work under identical budgets (250 steps, 3,600s).
+`mtc` was shaped by a series of benchmark batches testing whether moving service invariants into compile-time contracts helps coding agents across four capability tiers — from small local models up to flagship frontier models — under identical budgets and hidden test suites.
+
+### 1. Counted Repeat — Middle Local Models (20B & 30B, pre-registered `repeat-2026-12-16`)
+
+126 valid runs across two local models (20B and 30B parameters, 3 seeded repeats, 250 steps / 3,600s cap, \$7.56 total GPU cost on rented pods):
 
 | Way | Setup | Full passes (4 shared tasks) | 20B cost / pass | 30B cost / pass |
 | --- | --- | ---: | ---: | ---: |
@@ -98,11 +102,19 @@ The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with 
 
 Bootstrap 95% CI for `Way B+` minus `Way 0` across the four shared tasks (`sagas-2`, `views-2`, `delivery-2`, `idempotency-2`): **`+0.792` (`[+0.667, +0.917]`)**, run-level permutation **`p = 0.00001`**.
 
+### 2. Across All Four Model Tiers (shared 4 tasks = 46 checks; single-run pilots outside the counted repeat)
+
+| Model tier | Way 0 (Plain Go) | Way B+ (Contracts + Wiring + Loop) | Measured shift (`B+` vs `0`) |
+| --- | --- | --- | --- |
+| **Small local (14B)** | `0/4` (`0/46` checks) | `0/4` (`2–3/46` checks; `Way H` `14/46`) | Floor — hallucinates symbols outside the framework |
+| **Middle local (20B & 30B, counted)** | `4/24` (16.7%) · \$0.068/pass (20B) | `23/24` (95.8%) · \$0.022–\$0.050/pass | **+79.2 pts pass rate** (matches frontier accuracy only with contracts) |
+| **Everyday commercial (2 daily-use models)** | `4/4` (`46/46`) · \$0.83–\$0.89 · `803–1,191` lines · `4.3–12.1 min` | `4/4` (`46/46`) · \$0.45–\$0.48 · `213–261` lines · `3.2–6.6 min` | Same pass rate; **42–49% cheaper**, **3.8–4.6× fewer lines to review**, faster *(prose harness Way A dropped to `11/46` and `45/46`)* |
+| **Frontier commercial (2 flagship models)** | `4/4` (`46/46`) · `1.49M–2.54M` tokens · `9.6–25.8 min` · up to \$9.77 | `4/4` (`46/46`) · `0.42M–1.06M` tokens · `4.6–5.2 min` · \$0.92–\$2.20 | Same pass rate; **2.4–3.5× fewer tokens**, up to **5× faster**, up to **4.4× cheaper** |
+
 **Honest limits (equally important):**
-- **Harder tasks hit a floor for local 20B/30B models:** On three harder cross-feature, upgrade, and crash tasks (`handoffs-1`, `upgrades-1`, `hazards-2`), no way finished a full pass in 54 runs (`0/54`), though `Way B+` passed **66.7%–77.1%** of hidden checks versus **0.0%–12.6%** for plain Go.
-- **Capable commercial models hit a ceiling:** In the pilot with stronger commercial models, both plain Go and contracts passed every task. There, the framework's value shifts from pass rate to **4–5× less code to review** (e.g., 54.0 avg Go lines/endpoint across 229 endpoints in `hotel-twin`) and unskippable compile-time / database invariants.
-- **Tiny 14B models fail everywhere:** They hallucinate symbols outside the contract vocabulary; structure alone does not compensate for missing knowledge.
-- **Why `go tool mtc -mcp` is read/inspect-only:** `Way H` used ~3× fewer input tokens (`7.0M` vs `24.0M`) but scored *worse* than normal file editing inside `Way B+` (`18/24` vs `23/24`). Heavy custom edit harnesses get in the way; let agents edit ordinary Go files and query the compiler for structure, blast radius, and verification.
+- **Harder cross-feature / upgrade / crash tasks (`handoffs-1`, `upgrades-1`, `hazards-2`):** No way finished a full pass with local 20B/30B models (`0/54`), though `Way B+` passed **66.7%–77.1%** of hidden checks versus **0.0%–12.6%** for plain Go. On the everyday commercial pilot, both `Way 0` and `Way B+` passed `6/6` within 8% cost (\$0.605 vs \$0.646), with `Way B+` leaving **1.7× fewer lines** (`709–799` vs `1,325–1,346`).
+- **Uncounted commercial tiers:** Only the middle local-model repeat (126 runs) was pre-registered and multi-seed; the 14B, everyday, and frontier batches were single-run pilots (one run per cell). Ultra-cheap small commercial tiers (e.g., sub-everyday mini/haiku tiers) were not benchmarked in these batches.
+- **Why `go tool mtc -mcp` is read/inspect-only:** `Way H` used ~3× fewer input tokens (`7.0M` vs `24.0M`) on shared tasks but scored *worse* than normal file editing inside `Way B+` (`18/24` vs `23/24`). Heavy custom edit harnesses get in the way; let agents edit ordinary Go files and query the compiler for structure, blast radius, and verification.
 
 ## Agent Onboarding, Skill & Built-in MCP Oracle
 

@@ -120,6 +120,9 @@ func (endpoint FlowEndpoint[I, S, R]) scanRuns(ctx, parent context.Context, runt
 // changeFlow applies a trigger to a run that a scan found. A run that ended, changed or got a newer state since then needs no work.
 func (endpoint FlowEndpoint[I, S, R]) changeFlow(ctx context.Context, runtime *Runtime, found platform.FlowRun, trigger string,
 	check func(*traced, platform.FlowRun) (bool, error), mutate func(*traced, *platform.FlowRun, S) error) (bool, error) {
+	scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
+	scope.name = endpoint.Name
+	ctx = scope.context(ctx)
 	var outcome flowOutcome
 	var worked bool
 	err := runtime.transaction(ctx, found.Tenant, func(tx *traced) error {
@@ -178,6 +181,9 @@ func (endpoint FlowEndpoint[I, S, R]) pollRun(ctx, fenced context.Context, runti
 			}
 		}
 	}
+	scope, _ := fenced.Value(featureScopeKey{}).(featureScope)
+	scope.name = endpoint.Name
+	fenced = scope.context(fenced)
 	return endpoint.changeFlow(fenced, runtime, found, trigger, func(_ *traced, run platform.FlowRun) (bool, error) {
 		return run.State == flowRunning && run.Version == found.Version, nil
 	}, func(tx *traced, run *platform.FlowRun, state S) (err error) {

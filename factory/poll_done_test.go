@@ -38,7 +38,7 @@ func TestFlowOnPollDoneAtomic(t *testing.T) {
 				}
 				return nil
 			}
-			ctx := (featureScope{name: endpoint.Name}).context(t.Context())
+			ctx := (featureScope{name: endpoint.Name + ".poll"}).context(t.Context())
 			worked, err := endpoint.pollRun(ctx, ctx, runtime, run)
 			if tc.fail == (err == nil) || worked == tc.fail {
 				t.Fatalf("worked %v error %v", worked, err)

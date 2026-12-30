@@ -1,0 +1,93 @@
+platform/dependencies.go
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 17
+platform/jwtauth/tokens_test.go
+  s_4c8299de430d28::t_92488393e8fd54 108-120
+  s_c1c7864fa10c6c::t_7848b93bc571cd 84-107
+platform/access_audit.go
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 1-3,6-9,16-19,21
+  s_0b5fdbc4ac135d::t_60b7f688d642e5 4-5,10-15,20
+internal/migrations/00048_access_audit.sql
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 1-27
+platform/fake/access_audit.go
+  s_0b5fdbc4ac135d::t_60b7f688d642e5 4-6,8,13-15,20-32,37-43
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 1-3,7,9-12,16-19,33-36,44
+platform/host/host.go
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 191-193
+  s_4c8299de430d28::t_9e7d2f727f1955 197,201-204
+cmd/mtc/tables.go
+  s_e50502065535ab::t_ebf836e35c7f79 67,317
+platform/host/settings_test.go
+  s_4c8299de430d28::t_92488393e8fd54 18,61-62
+  s_4c8299de430d28::t_b5310dcfb24bca 63
+platform/jwtauth/tokens.go
+  s_0b5fdbc4ac135d::t_60b7f688d642e5 30-34
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 100-101,105-106,118
+  s_4c8299de430d28::t_9e7d2f727f1955 9,21-23,79-81,102-104
+platform/postgres/access_audit.go
+  s_0b5fdbc4ac135d::t_60b7f688d642e5 4-10,14,21-34
+  s_c1c7864fa10c6c::t_ca15ca5fb45c05 1-3,11-13,15-20,35
+platform/host/settings.go
+  s_4c8299de430d28::t_9e7d2f727f1955 35,63-66
+examples/parking/store/internal/sqlc/zz_models.go
+  s_9e55e78239f268::t_8e0c17d3a506e9 14-32
+examples/parking/store/tables/zz_tables.go
+  s_9e55e78239f268::t_9564228837d628 16-18
+internal/testconsumer/store/internal/sqlc/zz_models.go
+  s_9e55e78239f268::t_bc8ecb1808bb5f 14-32
+internal/testconsumer/store/tables/zz_catalog.json
+  s_9e55e78239f268::t_77cfd986e16327 3719-4144
+internal/testconsumer/store/tables/zz_tables.go
+  s_9e55e78239f268::t_4e2fafeafea4b6 16-18
+platform/postgres/access_audit_integration_test.go
+  s_c1c7864fa10c6c::t_c9b26fbada8cf0 1-37
+platform/postgres/access_audit_test.go
+  s_c1c7864fa10c6c::t_9f7de5e23dffbe 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f2696cf30c14923bca82077daf8cffcf9e189fe3",
+  "prompts": {},
+  "sessions": {
+    "s_0b5fdbc4ac135d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c786-9b87-7ff1-9aaa-8389cdd74a19",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_4c8299de430d28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7a9-66e5-7952-a8b4-797e636e9748",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_9e55e78239f268": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c850-ddc3-7741-91ce-2f6836cba648",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_c1c7864fa10c6c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c786-7e57-7d13-8587-b58215cf79a8",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_e50502065535ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c786-8ba3-72b1-ab2a-6e23204253e5",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

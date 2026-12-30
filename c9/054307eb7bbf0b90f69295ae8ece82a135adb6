@@ -1,0 +1,21 @@
+README.md
+  s_bacc4574e4de31::t_e5f57b8e84210b 127
+examples/ci/mtc-pr-gate.yml
+  s_bacc4574e4de31::t_0e37b1d90be4dc 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c9054307eb7bbf0b90f69295ae8ece82a135adb6",
+  "prompts": {},
+  "sessions": {
+    "s_bacc4574e4de31": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3566fea7-4a44-40ad-99ab-abde5f54d2e4",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

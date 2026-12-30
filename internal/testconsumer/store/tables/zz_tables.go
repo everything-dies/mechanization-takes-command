@@ -13,6 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// AgentCredential is the generated database row model.
+type AgentCredential = sqlc.AgentCredential
+
 // AssignmentRule is the generated database row model.
 type AssignmentRule = sqlc.AssignmentRule
 

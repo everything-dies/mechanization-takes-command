@@ -64,7 +64,7 @@ var flowTables = []string{"flow_runs", "flow_guards", "flow_run_tenants"}
 
 var runtimeTables = []string{
 	"documents", "outbox_messages", "outbox_deliveries", "replace_guards", "tracked_operations",
-	"tracked_capacity_slots", "consumer_stamps", "ensure_intents",
+	"tracked_capacity_slots", "consumer_stamps", "ensure_intents", "agent_credentials",
 }
 
 func generateTables(directory, modulePath string) error {
@@ -313,8 +313,8 @@ func renderTables(catalog, models []byte, schema map[string]*tableDefinition, sh
 			if definition := schema[name]; definition != nil && definition.view {
 				continue
 			}
-			// These regional tables are available only through the runtime.
-			if name == "partner_signatures" || name == "push_attempts" || name == "ensure_intents" {
+			// These regional and global platform tables are available only through the runtime.
+			if name == "partner_signatures" || name == "push_attempts" || name == "ensure_intents" || name == "agent_credentials" {
 				continue
 			}
 			tenant := !slices.Contains(shared, name)

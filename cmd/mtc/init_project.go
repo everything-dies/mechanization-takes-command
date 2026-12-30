@@ -47,14 +47,11 @@ func initProject(opts InitProjectOptions) (InitProjectResult, error) {
 	defer func() { _ = root.Close() }()
 	targets := []struct{ name, content string }{
 		{"go.mod", fmt.Sprintf("module %s\n\ngo 1.27.5\n\nrequire (\n\tgithub.com/everything-dies/mechanization-takes-command %s\n\tgithub.com/sqlc-dev/sqlc v1.31.1\n)\n\ntool (\n\tgithub.com/everything-dies/mechanization-takes-command/cmd/mtc\n\tgithub.com/sqlc-dev/sqlc/cmd/sqlc\n)\n", opts.Module, opts.MTCVersion)},
-		{"generate.go", `// Package notes declares the build stages for the notes service.
-package notes
-
-//go:generate go tool mtc -schema store
-//go:generate go tool sqlc generate -f store/sqlc.yaml
-//go:generate go tool mtc -tables store
-//go:generate go tool mtc
-`},
+		{"generate.go", "// Package notes declares the build stages for the notes service.\npackage notes\n\n" +
+			"/" + "/go:generate go tool mtc -schema store\n" +
+			"/" + "/go:generate go tool sqlc generate -f store/sqlc.yaml\n" +
+			"/" + "/go:generate go tool mtc -tables store\n" +
+			"/" + "/go:generate go tool mtc\n"},
 		{"store/migrations/00001_notes.sql", `-- +goose Up
 SET LOCAL ROLE service_contracts_owner;
 CREATE TABLE public.notes (

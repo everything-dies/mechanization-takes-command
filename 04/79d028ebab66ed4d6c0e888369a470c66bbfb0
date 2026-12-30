@@ -1,0 +1,31 @@
+cmd/mtc/init_project.go
+  s_f572e7421f8970::t_b28d07b1eaeaa9 50-54
+cmd/mtc/tables.go
+  s_f572e7421f8970::t_0e1004fdb35d46 67,316-317
+examples/parking/store/internal/sqlc/zz_models.go
+  s_f572e7421f8970::t_a4a8fe7e6ec6e9 14-24
+examples/parking/store/tables/zz_tables.go
+  s_f572e7421f8970::t_e055c2ead83264 16-18
+internal/testconsumer/store/internal/sqlc/zz_models.go
+  s_f572e7421f8970::t_c53846d11abb7d 14-24
+internal/testconsumer/store/tables/zz_catalog.json
+  s_f572e7421f8970::t_b65480c2ab6389 3501-3718
+internal/testconsumer/store/tables/zz_tables.go
+  s_f572e7421f8970::t_a05f86d5a621f1 16-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0479d028ebab66ed4d6c0e888369a470c66bbfb0",
+  "prompts": {},
+  "sessions": {
+    "s_f572e7421f8970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273e1-878c-74d2-8b30-7cca6be9e340",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

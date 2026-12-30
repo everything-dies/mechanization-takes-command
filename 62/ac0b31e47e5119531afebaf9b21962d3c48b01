@@ -1,0 +1,51 @@
+COMPATIBILITY.md
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-11
+examples/deploy/k8s/kustomization.yaml
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-6
+examples/deploy/k8s/service.yaml
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-11
+examples/parking/cmd/devjwks/main.go
+  s_ead5c3997d696b::t_5bfde6877d5b38 1-42,44-63
+  s_ead5c3997d696b::t_da79f03c2ffef6 43
+examples/parking/deploy/init-db.sql
+  s_ead5c3997d696b::t_5bfde6877d5b38 1-9
+examples/deploy/k8s/deployment.yaml
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-106
+examples/deploy/README.md
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-9
+examples/parking/Dockerfile
+  s_ead5c3997d696b::t_5bfde6877d5b38 1-20
+examples/deploy/ci/mtc-deploy-pipeline.yml
+  s_ead5c3997d696b::t_187be20fa88dac 1-120
+examples/parking/docker-compose.yml
+  s_ead5c3997d696b::t_0ded715dac918a 36
+  s_ead5c3997d696b::t_5bfde6877d5b38 1-35,37-62
+examples/deploy/k8s/migrate-job.yaml
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-29
+examples/deploy/k8s/pdb.yaml
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "62ac0b31e47e5119531afebaf9b21962d3c48b01",
+  "prompts": {},
+  "sessions": {
+    "s_ead5c3997d696b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c727-b4ea-79d3-a0ea-3735d53be191",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_ff2ae9412af448": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c727-98c8-7ce2-b277-330f9fafac85",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

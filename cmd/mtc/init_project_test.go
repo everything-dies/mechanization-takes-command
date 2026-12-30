@@ -108,7 +108,7 @@ func TestInitProjectDefaultVersion(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = root.Close() })
 	data, err := root.ReadFile("go.mod")
-	if err != nil || !strings.Contains(string(data), "v0.8.0") {
+	if err != nil || !strings.Contains(string(data), "v0.9.0") {
 		t.Fatalf("default version: %s, %v", data, err)
 	}
 }

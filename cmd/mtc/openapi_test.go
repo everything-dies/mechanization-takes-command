@@ -70,3 +70,21 @@ func TestGenerateOpenAPIHMAC(t *testing.T) {
 		t.Fatalf("unexpected security: %v", operation["security"])
 	}
 }
+
+func TestOpenAPIProblemFields(t *testing.T) {
+	schemas := newSchemaBuilder().schemas
+	schema := schemas["Problem"].(map[string]any)
+	if schemas["ErrorResponse"] == nil {
+		t.Fatal("missing ErrorResponse")
+	}
+	properties := schema["properties"].(map[string]any)
+	for _, field := range []string{"error", "code", "field", "currentVersion", "nextAction"} {
+		if properties[field] == nil {
+			t.Fatalf("missing %s", field)
+		}
+	}
+	version := properties["currentVersion"].(map[string]any)
+	if version["type"] != "integer" || version["format"] != "int64" {
+		t.Fatalf("invalid version schema: %v", version)
+	}
+}

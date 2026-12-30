@@ -68,15 +68,21 @@ type schemaBuilder struct {
 }
 
 func newSchemaBuilder() *schemaBuilder {
+	problem := map[string]any{
+		"type":     "object",
+		"required": []string{"error"},
+		"properties": map[string]any{
+			"error":          map[string]any{"type": "string"},
+			"code":           map[string]any{"type": "string"},
+			"field":          map[string]any{"type": "string"},
+			"currentVersion": map[string]any{"type": "integer", "format": "int64"},
+			"nextAction":     map[string]any{"type": "string"},
+		},
+	}
 	return &schemaBuilder{
 		schemas: map[string]any{
-			"ErrorResponse": map[string]any{
-				"type":     "object",
-				"required": []string{"error"},
-				"properties": map[string]any{
-					"error": map[string]any{"type": "string"},
-				},
-			},
+			"ErrorResponse": problem,
+			"Problem":       problem,
 			"TrackedStatus": map[string]any{
 				"type":     "object",
 				"required": []string{"id", "state", "acceptedAt"},

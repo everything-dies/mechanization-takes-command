@@ -66,6 +66,24 @@ func renderTSClient(doc openAPIDocument) (string, error) {
   }
 }
 
+export interface MTCResponse<T> {
+  data: T;
+  status: number;
+  etag: string | null;
+  location: string | null;
+  retryAfter: string | null;
+  traceId: string | null;
+  headers: Headers;
+}
+
+export interface MTCProblem {
+  error: string;
+  code?: string;
+  field?: string;
+  currentVersion?: number;
+  nextAction?: string;
+}
+
 export interface ClientOptions {
   baseUrl: string;
   fetch?: typeof fetch;
@@ -113,7 +131,7 @@ export interface RequestOptions {
       responseMode?: "void" | "blob" | "text" | "json";
       reqOptions?: RequestOptions;
     }
-  ): Promise<T> {
+  ): Promise<MTCResponse<T>> {
     const normPath = path.startsWith("/") ? path : ` + "`/${path}`" + `;
     let url = ` + "`${baseUrl}${normPath}`" + `;
     if (opts?.query) {
@@ -212,25 +230,25 @@ export interface RequestOptions {
     }
 
     const mode = opts?.responseMode ?? "json";
+    let data: T;
     if (mode === "void" || res.status === 204) {
-      return undefined as T;
+      data = undefined as T;
+    } else if (mode === "blob") {
+      data = (await res.blob()) as T;
+    } else if (mode === "text") {
+      data = (await res.text()) as T;
+    } else {
+      const text = await res.text();
+      data = text ? JSON.parse(text) as T : undefined as T;
     }
-    if (mode === "blob") {
-      return (await res.blob()) as T;
-    }
-    if (mode === "text") {
-      return (await res.text()) as T;
-    }
-    const text = await res.text();
-    if (!text) {
-      return undefined as T;
-    }
-    return JSON.parse(text) as T;
+    return { data, status: res.status, etag: res.headers.get("etag"),
+      location: res.headers.get("location"), retryAfter: res.headers.get("retry-after"),
+      traceId: res.headers.get("x-trace-id"), headers: res.headers };
   }
 `)
 
 	if len(endpoints) == 0 {
-		b.WriteString("\n  return {};\n}\n\nexport type Client = ReturnType<typeof createClient>;\n")
+		b.WriteString("\n  return { withMeta: {} };\n}\n\nexport type Client = ReturnType<typeof createClient>;\n")
 		return b.String(), nil
 	}
 
@@ -239,10 +257,15 @@ export interface RequestOptions {
 		if i > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(renderClientMethod(ep))
+		b.WriteString(renderClientMethod(ep, false))
 		b.WriteString("\n")
 	}
-	b.WriteString("  };\n}\n\nexport type Client = ReturnType<typeof createClient>;\n")
+	b.WriteString("    withMeta: {\n")
+	for _, ep := range endpoints {
+		b.WriteString(renderClientMethod(ep, true))
+		b.WriteString("\n")
+	}
+	b.WriteString("    },\n  };\n}\n\nexport type Client = ReturnType<typeof createClient>;\n")
 
 	return b.String(), nil
 }
@@ -475,7 +498,7 @@ func buildClientEndpoint(methodName, httpMethod, routePath string, op map[string
 	}
 }
 
-func renderClientMethod(ep clientEndpoint) string {
+func renderClientMethod(ep clientEndpoint, meta bool) string {
 	hasParams := len(ep.pathParams) > 0 || len(ep.queryParams) > 0
 	hasRequiredParam := len(ep.pathParams) > 0
 	if !hasRequiredParam {
@@ -522,7 +545,11 @@ func renderClientMethod(ep clientEndpoint) string {
 	args = append(args, "reqOptions?: RequestOptions")
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "    async %s(%s): Promise<%s> {\n", ep.methodName, strings.Join(args, ", "), ep.returnType)
+	returnType := ep.returnType
+	if meta {
+		returnType = "MTCResponse<" + returnType + ">"
+	}
+	fmt.Fprintf(&b, "    async %s(%s): Promise<%s> {\n", ep.methodName, strings.Join(args, ", "), returnType)
 
 	pathExpr := strconv.Quote(ep.routePath)
 	if len(ep.pathParams) > 0 {
@@ -567,8 +594,11 @@ func renderClientMethod(ep clientEndpoint) string {
 	optFields = append(optFields, fmt.Sprintf("        responseMode: %q,", ep.responseMode))
 	optFields = append(optFields, "        reqOptions,")
 
-	fmt.Fprintf(&b, "      return request<%s>(%q, %s, {\n%s\n      });\n",
-		ep.returnType, ep.httpMethod, pathExpr, strings.Join(optFields, "\n"))
+	prefix, suffix := "", ""
+	if !meta {
+		prefix, suffix = "(await ", ").data"
+	}
+	fmt.Fprintf(&b, "      return %srequest<%s>(%q, %s, {\n%s\n      })%s;\n", prefix, ep.returnType, ep.httpMethod, pathExpr, strings.Join(optFields, "\n"), suffix)
 	b.WriteString("    },")
 
 	return b.String()

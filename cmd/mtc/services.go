@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/format"
 	"go/types"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,10 +24,11 @@ import (
 )
 
 type serviceConfig struct {
-	Protocol string `json:"protocol"`
-	Contract string `json:"contract"`
-	Client   string `json:"client"`
-	Auth     struct {
+	Protocol  string `json:"protocol"`
+	Contract  string `json:"contract"`
+	Client    string `json:"client"`
+	Interface string `json:"interface"`
+	Auth      struct {
 		Audience string `json:"audience"`
 	} `json:"auth"`
 	Calls      servicePolicy `json:"calls"`
@@ -89,8 +91,8 @@ func generateServices(root, modulePath string) error {
 		if decodeError := decoder.Decode(&config); decodeError != nil {
 			return fmt.Errorf("%s: %w", path, decodeError)
 		}
-		if !slices.Contains([]string{"http", "grpc", "go"}, config.Protocol) || config.Contract == "" {
-			return fmt.Errorf("%s: protocol must be http, grpc or go, with a contract", path)
+		if !slices.Contains([]string{"http", "grpc", "go", "adapter"}, config.Protocol) || (config.Protocol != "adapter" && config.Contract == "") {
+			return fmt.Errorf("%s: protocol must be http, grpc, go or adapter, with a contract for non-adapters", path)
 		}
 		if config.Protocol == "grpc" && config.Auth.Audience == "" {
 			return fmt.Errorf("%s: gRPC services must declare an auth audience", path)
@@ -110,7 +112,7 @@ func generateServices(root, modulePath string) error {
 			return fmt.Errorf("%s: contract must stay inside its service folder", path)
 		}
 		output := filepath.Join(folder, "client")
-		if config.Protocol != "go" {
+		if config.Protocol != "go" && config.Protocol != "adapter" {
 			if removeError := os.RemoveAll(output); removeError != nil {
 				return removeError
 			}
@@ -118,6 +120,11 @@ func generateServices(root, modulePath string) error {
 		packageName := strings.ReplaceAll(filepath.Base(folder), "-", "")
 		clientType := "Client"
 		switch config.Protocol {
+		case "adapter":
+			clientType = config.Interface
+			if clientType == "" {
+				clientType = "Client"
+			}
 		case "grpc":
 			clientType = exportedServiceName(filepath.Base(folder)) + "Client"
 			plugins := `{"version":"v2","plugins":[{"local":["go","tool","protoc-gen-go"],"out":"client","opt":["paths=source_relative"]},{"local":["go","tool","protoc-gen-go-grpc"],"out":"client","opt":["paths=source_relative"]}]}`
@@ -174,13 +181,26 @@ func generateServices(root, modulePath string) error {
 				return err
 			}
 		}
-		loaded, loadError := packages.Load(&packages.Config{Dir: root, Mode: packages.NeedName | packages.NeedTypes}, "./"+filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client")))
+		clientPath := filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client"))
+		if config.Protocol == "adapter" {
+			clientPath = filepath.ToSlash(filepath.Join("services", filepath.Base(folder)))
+		}
+		loaded, loadError := packages.Load(&packages.Config{Dir: root, Mode: packages.NeedName | packages.NeedTypes}, "./"+clientPath)
 		if loadError != nil || len(loaded) != 1 || len(loaded[0].Errors) != 0 {
 			loadErrors := append([]error{loadError}, packageErrors(loaded)...)
 			return fmt.Errorf("load generated client %s: %w", folder, errors.Join(loadErrors...))
 		}
+		if config.Protocol == "adapter" {
+			obj := loaded[0].Types.Scope().Lookup(clientType)
+			if obj == nil {
+				return fmt.Errorf("%s: interface %s not found", path, clientType)
+			}
+			if _, ok := obj.Type().Underlying().(*types.Interface); !ok {
+				return fmt.Errorf("%s: %s must be an interface", path, clientType)
+			}
+		}
 		name := exportedServiceName(filepath.Base(folder))
-		services = append(services, servicePackage{key: filepath.Base(folder), name: name, field: name, protocol: config.Protocol, clientPath: filepath.ToSlash(filepath.Join("services", filepath.Base(folder), "client")), clientPkg: loaded[0], clientType: clientType, config: config})
+		services = append(services, servicePackage{key: filepath.Base(folder), name: name, field: name, protocol: config.Protocol, clientPath: clientPath, clientPkg: loaded[0], clientType: clientType, config: config})
 	}
 	return writeServiceHandles(root, modulePath, services)
 }
@@ -254,7 +274,9 @@ import (
 		source.WriteString("\t\"crypto/tls\"\n\t\"google.golang.org/grpc\"\n\t\"google.golang.org/grpc/credentials\"\n")
 	}
 	hasOutbox := slices.ContainsFunc(services, servicePackage.hasOutboxOperation)
-	if hasOutbox || slices.ContainsFunc(services, func(service servicePackage) bool { return service.config.Auth.Audience != "" }) {
+	if hasOutbox || slices.ContainsFunc(services, func(service servicePackage) bool {
+		return service.protocol != "adapter" && service.config.Auth.Audience != ""
+	}) {
 		source.WriteString("\t\"errors\"\n")
 	}
 	if hasOutbox {
@@ -263,9 +285,29 @@ import (
 	if slices.ContainsFunc(services, func(service servicePackage) bool { return service.protocol == "http" }) {
 		source.WriteString("\t\"fmt\"\n")
 	}
+	imports := map[string]string{}
 	for index := range services {
 		service := &services[index]
 		fmt.Fprintf(&source, "\t%s %q\n", service.clientPkg.Name, modulePath+"/"+service.clientPath)
+		if service.protocol != "adapter" {
+			continue
+		}
+		obj := service.clientPkg.Types.Scope().Lookup(service.clientType)
+		if obj == nil {
+			continue
+		}
+		methods := types.NewMethodSet(obj.Type())
+		for i := 0; i < methods.Len(); i++ {
+			types.TypeString(methods.At(i).Obj().Type(), func(pkg *types.Package) string {
+				if pkg.Path() != service.clientPkg.PkgPath && pkg.Path() != "context" && pkg.Path() != "time" && pkg.Path() != coreModule+"/factory" && pkg.Path() != coreModule+"/platform" {
+					imports[pkg.Path()] = pkg.Name()
+				}
+				return pkg.Name()
+			})
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(imports)) {
+		fmt.Fprintf(&source, "\t%s %q\n", imports[path], path)
 	}
 	source.WriteString(")\n\n")
 	source.WriteString("// Services contains the typed handles to the outside services.\ntype Services struct {\n\t// Clock supplies the runtime clock.\n\tClock platform.Clock\n\t// Logger writes runtime events.\n\tLogger platform.Logger\n")
@@ -329,7 +371,7 @@ func Build(deps platform.Dependencies, mounts ...Mount) (factory.Service, error)
 			return fmt.Errorf("%s: generated client has no Client type", service.name)
 		}
 		clientDeclaration := service.clientPkg.Name + "." + service.clientType
-		if service.protocol != "grpc" {
+		if service.protocol != "grpc" && service.protocol != "adapter" {
 			clientDeclaration = "*" + clientDeclaration
 		}
 		if service.protocol == "grpc" {
@@ -345,20 +387,25 @@ func Build(deps platform.Dependencies, mounts ...Mount) (factory.Service, error)
 		if service.protocol == "grpc" {
 			parameters = ", credentialSource platform.Credentials, tlsConfig *tls.Config, dialOptions ...grpc.DialOption"
 		}
-		fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n", service.name, service.name, service.name, parameters, service.name)
-		fields := "client: client"
-		switch service.protocol {
-		case "grpc":
-			source.WriteString("\tif credentialSource == nil { return nil, errors.New(\"service requires credentials\") }\n\tif tlsConfig == nil { tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12} } else { tlsConfig = tlsConfig.Clone(); if tlsConfig.MinVersion == 0 { tlsConfig.MinVersion = tls.VersionTLS12 } }\n\toptions := append([]grpc.DialOption(nil), dialOptions...)\n\toptions = append(options, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithUnaryInterceptor(factory.GRPCTraceUnaryClientInterceptor))\n\tconnection, err := grpc.NewClient(serverURL, options...)\n")
-			fields = fmt.Sprintf("client: %s.New%sClient(connection), connection: connection, credentials: factory.NewGRPCServiceCredentials(credentialSource, %q)", service.clientPkg.Name, service.name, service.config.Auth.Audience)
-		case "go":
-			fmt.Fprintf(&source, "\thttpClient, err := factory.NewServiceHTTPClient(serverURL)\n\tif err != nil { return nil, err }\n\tclient, err := %s.NewClient(httpClient)\n", service.clientPkg.Name)
-		default:
-			fmt.Fprintf(&source, "\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n", authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience))
-		}
 		calls := service.config.Calls
-		source.WriteString("\tif err != nil { return nil, err }\n")
-		fmt.Fprintf(&source, "\tpolicy := factory.Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{%s, ServiceHandle: factory.NewServiceHandle(policy)}, nil\n}\n", service.key, calls.Attempts, durationLiteral(calls.Base), durationLiteral(calls.Max), durationLiteral(calls.Timeout), calls.Failures, durationLiteral(calls.Cooldown), service.name, fields)
+		if service.protocol == "adapter" {
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(impl %s) *%s {\n", service.name, service.name, service.name, clientDeclaration, service.name)
+			fmt.Fprintf(&source, "\tpolicy := factory.Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{client: impl, ServiceHandle: factory.NewServiceHandle(policy)}\n}\n", service.key, calls.Attempts, durationLiteral(calls.Base), durationLiteral(calls.Max), durationLiteral(calls.Timeout), calls.Failures, durationLiteral(calls.Cooldown), service.name)
+		} else {
+			fmt.Fprintf(&source, "\n// New%s creates the typed handle for %s.\nfunc New%s(serverURL string%s) (*%s, error) {\n", service.name, service.name, service.name, parameters, service.name)
+			fields := "client: client"
+			switch service.protocol {
+			case "grpc":
+				source.WriteString("\tif credentialSource == nil { return nil, errors.New(\"service requires credentials\") }\n\tif tlsConfig == nil { tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12} } else { tlsConfig = tlsConfig.Clone(); if tlsConfig.MinVersion == 0 { tlsConfig.MinVersion = tls.VersionTLS12 } }\n\toptions := append([]grpc.DialOption(nil), dialOptions...)\n\toptions = append(options, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithUnaryInterceptor(factory.GRPCTraceUnaryClientInterceptor))\n\tconnection, err := grpc.NewClient(serverURL, options...)\n")
+				fields = fmt.Sprintf("client: %s.New%sClient(connection), connection: connection, credentials: factory.NewGRPCServiceCredentials(credentialSource, %q)", service.clientPkg.Name, service.name, service.config.Auth.Audience)
+			case "go":
+				fmt.Fprintf(&source, "\thttpClient, err := factory.NewServiceHTTPClient(serverURL)\n\tif err != nil { return nil, err }\n\tclient, err := %s.NewClient(httpClient)\n", service.clientPkg.Name)
+			default:
+				fmt.Fprintf(&source, "\t%sclient, err := %s.NewClient(serverURL, %s.WithClient(%s))\n", authSetup, service.clientPkg.Name, service.clientPkg.Name, serviceHTTPClient(service.config.Auth.Audience))
+			}
+			source.WriteString("\tif err != nil { return nil, err }\n")
+			fmt.Fprintf(&source, "\tpolicy := factory.Policy{Dependency: %q, Attempts: %d, Base: %s, Max: %s, Timeout: %s, Failures: %d, Cooldown: %s}\n\treturn &%s{%s, ServiceHandle: factory.NewServiceHandle(policy)}, nil\n}\n", service.key, calls.Attempts, durationLiteral(calls.Base), durationLiteral(calls.Max), durationLiteral(calls.Timeout), calls.Failures, durationLiteral(calls.Cooldown), service.name, fields)
+		}
 		if service.protocol == "grpc" {
 			fmt.Fprintf(&source, "\n// Close closes the connection to %s.\nfunc (handle *%s) Close() error { return handle.connection.Close() }\n", service.name, service.name)
 		}
@@ -412,7 +459,11 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			continue
 		}
 		signature := method.Type().(*types.Signature)
-		if signature.Params().Len() == 0 || signature.Results().Len() != 2 || typeName(signature.Params().At(0).Type()) != "context.Context" || typeName(signature.Results().At(1).Type()) != "error" {
+		errorOnly := service.protocol == "adapter" && signature.Results().Len() == 1 && typeName(signature.Results().At(0).Type()) == "error"
+		if signature.Params().Len() == 0 || (!errorOnly && (signature.Results().Len() != 2 || typeName(signature.Results().At(1).Type()) != "error")) || typeName(signature.Params().At(0).Type()) != "context.Context" {
+			if service.protocol == "adapter" {
+				return fmt.Errorf("%s.%s: adapter methods must accept context and return error or (value, error)", service.name, method.Name())
+			}
 			continue
 		}
 		operation := method.Name()
@@ -443,6 +494,13 @@ func writeServiceMethods(source *strings.Builder, service *servicePackage) error
 			callArgs[i] = name
 		}
 		callArgs[0] = "executionContext"
+		if signature.Variadic() && service.protocol != "grpc" {
+			callArgs[len(callArgs)-1] += "..."
+		}
+		if errorOnly {
+			fmt.Fprintf(source, "\n// %s calls %s.%s with the client.\nfunc (handle *%s) %s(%s) error {\n\t_, err := factory.CallService(ctx, handle.ServiceHandle, %t, func(executionContext context.Context) (struct{}, error) { return struct{}{}, handle.client.%s(%s) })\n\treturn err\n}\n", operation, service.name, operation, service.name, operation, strings.Join(params, ", "), slices.Contains(service.config.Repeatable, operation), operation, strings.Join(callArgs, ", "))
+			continue
+		}
 		resultType := signature.Results().At(0).Type()
 		resultName := types.TypeString(resultType, func(pkg *types.Package) string {
 			if pkg.Path() == service.clientPkg.PkgPath {

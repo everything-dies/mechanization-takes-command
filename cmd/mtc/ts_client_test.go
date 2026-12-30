@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -377,5 +378,60 @@ func assertNoRequiredAfterOptionalParam(t *testing.T, code string) {
 				t.Fatalf("found required parameter %q after optional parameter in signature %q", trimmed, sig)
 			}
 		}
+	}
+}
+
+func TestTSClientMetadata(t *testing.T) {
+	doc := openAPIDocument{Paths: map[string]map[string]any{"/items": {"get": map[string]any{"operationId": "items", "responses": map[string]any{"200": map[string]any{"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "string"}}}}}}}}}
+	code, err := renderTSClient(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fragment := range []string{"export interface MTCResponse<T>", "export interface MTCProblem", "Promise<string>", "Promise<MTCResponse<string>>", "withMeta:", `res.headers.get("etag")`, `res.headers.get("location")`, `res.headers.get("retry-after")`, `res.headers.get("x-trace-id")`} {
+		if !strings.Contains(code, fragment) {
+			t.Fatalf("missing %q", fragment)
+		}
+	}
+	if _, err := exec.LookPath("tsc"); err != nil {
+		t.Skip("tsc unavailable")
+	}
+	dir := t.TempDir()
+	source := code + `
+const client = createClient({baseUrl: ""});
+const old: Promise<string> = client.items();
+const meta: Promise<MTCResponse<string>> = client.withMeta.items();
+meta.then(result => { const fields: (string | null)[] = [result.etag, result.location, result.retryAfter, result.traceId]; return fields; });
+void old;
+`
+	file := filepath.Join(dir, "client.ts")
+	if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "tsc", "--noEmit", "--strict", "--target", "es2020", "--lib", "es2020,dom", "client.ts")
+	cmd.Dir = dir
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("tsc: %v\n%s", err, output)
+	}
+}
+
+func TestTSClientMetadataRuntime(t *testing.T) {
+	if err := exec.CommandContext(t.Context(), "node", "--input-type=module-typescript", "-e", "const value: number = 1").Run(); err != nil {
+		t.Skip("node type stripping unavailable")
+	}
+	doc := openAPIDocument{Paths: map[string]map[string]any{"/items": {"get": map[string]any{"operationId": "items", "responses": map[string]any{"200": map[string]any{"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "string"}}}}}}}}}
+	code, err := renderTSClient(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := code + `
+const client = createClient({baseUrl: "https://example.test", fetch: async () => new Response('"answer"', {status: 201, headers: {etag: 'tag', location: '/item', 'retry-after': '5', 'x-trace-id': 'trace'}})});
+const data = await client.items();
+const meta = await client.withMeta.items();
+if (data !== 'answer' || meta.data !== 'answer' || meta.status !== 201 || meta.etag !== 'tag' || meta.location !== '/item' || meta.retryAfter !== '5' || meta.traceId !== 'trace' || meta.headers.get('etag') !== 'tag') throw new Error('metadata mismatch');
+`
+	cmd := exec.CommandContext(t.Context(), "node", "--input-type=module-typescript")
+	cmd.Stdin = strings.NewReader(script)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("node: %v\n%s", err, output)
 	}
 }

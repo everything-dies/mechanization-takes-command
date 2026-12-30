@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -28,8 +31,25 @@ type List struct {
 
 // Cache bounds the reuse of a read answer.
 type Cache struct {
+	Scope   string `json:"-"`
 	TTL     string `json:"ttl"`
 	Entries int    `json:"entries"`
+}
+
+func (cache *Cache) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		if err := json.Unmarshal(data, &cache.Scope); err != nil {
+			return err
+		}
+		if cache.Scope != "shared" {
+			return errors.New("cache must be an object or shared")
+		}
+		return nil
+	}
+	type cacheObject Cache
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode((*cacheObject)(cache))
 }
 
 var cacheFields = []string{"cache", "cache.ttl", "cache.entries"}
@@ -271,6 +291,8 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "Same identifies equivalent submissions for the same idempotency key.", stub: "return input"},
 			{name: "OnTerminal", params: []param{ctxParam, envParam, p("run", "platform.FlowRunSummary"), p("state", "State")}, results: []string{"error"},
 				doc: "OnTerminal handles failed and timed-out runs in the transition transaction."},
+			{name: "CheckAccess", params: []param{ctxParam, p("env", "factory.ReadEnv"), callerParam, p("req", "factory.AccessRequest")}, results: []string{"factory.AccessDecision", "error"}, required: feature.Access == "contextual",
+				doc: "CheckAccess evaluates live contextual authorization against current database state.", stub: "return factory.AccessDecision{Allowed: true}, nil"},
 			{name: "Begin", params: []param{ctxParam, envParam, p("id", "string"), inputParam}, results: []string{"State", "error"}, required: true,
 				doc: "Begin creates the initial state inside the submission transaction.", stub: "return State{}, errors.New(\"not decided yet\")"},
 		}
@@ -279,8 +301,12 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 				doc: "GuardKey returns the row ID to guard from the validated submission.", stub: `return ""`})
 		}
 		if feature.hasDispatch() {
-			contracts = append(contracts, contract{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
-				doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided})
+			contracts = append(contracts,
+				contract{name: "Dispatch", params: []param{ctxParam, servicesParam, p("key", "string"), p("state", "*State")}, results: []string{"error"}, required: true,
+					doc: "Dispatch sends the request to the outside service using the supplied key.", stub: undecided},
+				contract{name: "Revalidate", params: []param{ctxParam, p("env", "factory.ReadEnv"), p("state", "State")}, results: []string{"factory.AccessDecision", "error"},
+					doc: "Revalidate rechecks live authority immediately before deferred dispatch.", stub: "return factory.AccessDecision{Allowed: true}, nil"},
+			)
 		}
 		switch feature.Completion.Mode {
 		case "event":
@@ -303,8 +329,12 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 			contracts = append(contracts, contract{name: "Complete", params: []param{ctxParam, envParam, p("state", "State"), p("callback", "Callback")}, results: []string{"Result", "error"}, required: true,
 				doc: "Complete handles the callback and produces the result inside the city transaction.", stub: "return Result{}, errors.New(\"not decided yet\")"})
 		default:
-			contracts = append(contracts, contract{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
-				doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"})
+			contracts = append(contracts,
+				contract{name: "Poll", params: []param{ctxParam, servicesParam, p("state", "State")}, results: []string{"factory.PollOutcome[Result]", "error"}, required: true,
+					doc: "Poll observes the outside work and returns its outcome.", stub: "return factory.PollOutcome[Result]{}, errors.New(\"not decided yet\")"},
+				contract{name: "OnPollDone", params: []param{ctxParam, envParam, p("state", "State"), p("result", "Result")}, results: []string{"error"},
+					doc: "OnPollDone commits domain updates atomically when Poll returns PollDone.", stub: "return nil"},
+			)
 		}
 		if feature.hasDispatch() {
 			contracts = append(contracts, transient())
@@ -435,7 +465,11 @@ func (feature *Feature) workContracts() ([]kind, []contract) {
 		list = append(list, contract{name: "Restrict", params: []param{p("flags", "factory.Flags"), inputParam}, results: []string{"error"}, required: true,
 			doc: "Restrict returns a platform.FieldError for an argument disallowed by the city's flags. The build answers 400.", stub: "return nil"})
 	}
-	list = append(list, authorize)
+	list = append(list, authorize, contract{
+		name: "CheckAccess", params: []param{ctxParam, p("env", "factory.ReadEnv"), callerParam, p("req", "factory.AccessRequest")},
+		results: []string{"factory.AccessDecision", "error"}, required: feature.Access == "contextual",
+		doc: "CheckAccess evaluates live contextual authorization against current database state.", stub: "return factory.AccessDecision{Allowed: true}, nil",
+	})
 	if feature.Request != nil && feature.Request.Format != "json" {
 		list = append(list, contract{name: "Parse", params: []param{p("file", "factory.File"), p("input", "*Input")}, results: []string{"error"}, required: true,
 			doc: "Parse turns the bounded upload into input fields before Validate and outside the transaction.", stub: "return nil"})

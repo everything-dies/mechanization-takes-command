@@ -66,7 +66,7 @@ func TestManifestSagaGroupAndProjectionOrder(t *testing.T) {
 	if got[0].Kind != "projection" {
 		t.Fatalf("order: %+v", got)
 	}
-	if got[1].Slots[1].Name != "Authorize" || !reflect.DeepEqual(got[1].Groups, [][]string{{"Validate"}, {"Same"}, {"Authorize"}, {"Steps"}, {"Transient"}}) {
+	if got[1].Slots[1].Name != "Authorize" || !reflect.DeepEqual(got[1].Groups, [][]string{{"Validate"}, {"CheckAccess"}, {"Authorize"}, {"Same"}, {"Steps"}, {"Transient"}}) {
 		t.Fatalf("HTTP vocabulary or pipeline order: %+v", got[1])
 	}
 	want := [][]string{{"Validate"}, {"Authorize"}, {"Same"}, {"Begin", "StepReserve", "UndoReserve", "Finish"}, {"Transient"}}

@@ -1,0 +1,21 @@
+.github/workflows/pages.yml
+  s_c8cb07470199cc::t_2be7752de5f2c6 28
+llms.txt
+  s_c8cb07470199cc::t_d8a692facf12ac 8,11-12,60,62-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d9bb0261c096a63e4063364db090d690bb11e41e",
+  "prompts": {},
+  "sessions": {
+    "s_c8cb07470199cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c75e-9413-7271-8b4e-f0b8b44a1c98",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

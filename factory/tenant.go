@@ -71,24 +71,24 @@ func (source TenantSource) check(roles []string, permission string) error {
 }
 
 func (runtime *Runtime) routeCallerWithAuth(writer http.ResponseWriter, request *http.Request, partnerMaxSkew time.Duration, maxBytes int64,
-	roles []string, source TenantSource, permission string, caller *platform.Identity) error {
-	return runtime.routeCallerWithContext(request.Context(), writer, request, partnerMaxSkew, maxBytes, roles, source, permission, caller)
+	roles []string, source TenantSource, permission string, caller *platform.Identity, featureName string) error {
+	return runtime.routeCallerWithContext(request.Context(), writer, request, partnerMaxSkew, maxBytes, roles, source, permission, caller, featureName)
 }
 
 func (runtime *Runtime) routeCallerWithContext(ctx context.Context, writer http.ResponseWriter, request *http.Request, partnerMaxSkew time.Duration, maxBytes int64,
-	roles []string, source TenantSource, permission string, caller *platform.Identity) error {
+	roles []string, source TenantSource, permission string, caller *platform.Identity, featureName string) error {
 	if partnerMaxSkew == 0 {
 		identity, err := runtime.identify(ctx, request)
 		if err != nil {
 			return err
 		}
-		return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false)
+		return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false, featureName)
 	}
 	identity, err := runtime.identifyPartnerWithContext(ctx, writer, request, partnerMaxSkew, maxBytes)
 	if err != nil {
 		return err
 	}
-	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, true)
+	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, true, featureName)
 }
 
 func (runtime *Runtime) routeCaller(request *http.Request, roles []string, source TenantSource, permission string, caller *platform.Identity) error {
@@ -97,13 +97,37 @@ func (runtime *Runtime) routeCaller(request *http.Request, roles []string, sourc
 	if err != nil {
 		return err
 	}
-	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false)
+	return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false, "")
 }
 
 func (runtime *Runtime) scopeCallerWithContext(ctx context.Context, request *http.Request, roles []string, source TenantSource, permission string,
-	caller *platform.Identity, identity platform.Identity, signedPartner bool) error {
+	caller *platform.Identity, identity platform.Identity, signedPartner bool, featureName string) error {
 	*caller = identity
-	if err := Require(identity, roles); err != nil {
+	if identity.AgentID != "" {
+		if runtime.Deps.Agents == nil {
+			return Forbidden("agent credentials are not enabled")
+		}
+		agent, found, err := runtime.Deps.Agents.Lookup(ctx, identity.AgentID)
+		if err != nil {
+			return err
+		}
+		if !found || !agent.Active {
+			runtime.Count(ctx, "mtc_agent_revoked_rejections_total")
+			return Forbidden("agent credential is revoked or unregistered")
+		}
+		if strings.TrimSpace(agent.OwnerID) == "" {
+			return Forbidden("agent credential requires an accountable owner")
+		}
+		if len(agent.Features) > 0 && featureName != "" && !slices.Contains(agent.Features, featureName) {
+			return Forbidden("agent is not authorized for this feature")
+		}
+		caller.AgentID, caller.OwnerID = agent.ID, agent.OwnerID
+		caller.Roles, caller.Grants = agent.Roles, agent.Grants
+		if source.From == "" || source.From == "token" {
+			caller.Tenant = agent.Tenant
+		}
+	}
+	if err := Require(*caller, roles); err != nil {
 		return err
 	}
 
@@ -128,7 +152,10 @@ func (runtime *Runtime) scopeCallerWithContext(ctx context.Context, request *htt
 		if !found || !partner.Active {
 			return Forbidden("a registered partner is required")
 		}
-		caller.Tenant, caller.Grants = partner.Tenant, partner.Grants
+		caller.Tenant = partner.Tenant
+		if identity.AgentID == "" {
+			caller.Grants = partner.Grants
+		}
 	}
 	if !validTenant(caller.Tenant) {
 		if source.From == "path" {

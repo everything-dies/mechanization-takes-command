@@ -117,7 +117,7 @@ When a function returns an error, the transaction rolls back. Nothing that it wr
 | Field or method | What it is |
 |---|---|
 | `env.Tx` | the transaction, scoped to the tenant. See below. |
-| `env.Caller` | the caller: `UserID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.Has("support")` checks a role. `env.Caller.Can("lisbon", "read")` checks a city grant. |
+| `env.Caller` | the caller: `UserID`, `AgentID`, `OwnerID`, `Tenant`, `Roles`, `Grants`, `Partner`, and `APIKey`. `env.Caller.IsAgent()` reports an agent caller, `env.Caller.Principal()` returns `"agent:<id>"`, partner, or user id, `env.Caller.Has("support")` checks a role, and `env.Caller.Can("lisbon", "read")` checks a city grant. When `AgentID` is set, the runtime resolves live `platform.AgentCredentials` from `Deps.Agents` (requiring `Active` and `OwnerID`, enforcing any `Features` allowlist, overriding token roles/grants, and incrementing `mtc_agent_revoked_rejections_total` on revoked/unregistered calls). |
 | `env.Flags` | the flag values for this unit of work. |
 | `env.Clock` | the only clock. `env.Clock.Now()`. |
 | `env.NewID()` | a new id |

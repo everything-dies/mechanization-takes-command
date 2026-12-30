@@ -288,7 +288,7 @@ func (endpoint Endpoint[I, R, O]) check() error {
 
 func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
-	if err := runtime.routeCallerWithContext(ctx, writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	if err := runtime.routeCallerWithContext(ctx, writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
 	identity := *caller
@@ -980,7 +980,7 @@ type sagaCallerKey struct{}
 func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtime, runner *Runner[S], limiter *Limiter,
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
 	request = request.WithContext(ctx)
-	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
 	identity := *caller

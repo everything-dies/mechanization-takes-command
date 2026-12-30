@@ -477,6 +477,8 @@ func checkReplayPrincipal(ctx context.Context, storedPrincipal string) error {
 func (runtime *Runtime) prepareReplay(ctx context.Context, caller platform.Identity, scope featureScope, table, operation, key string) (context.Context, error) {
 	var principal string
 	switch {
+	case caller.AgentID != "":
+		principal = caller.Principal()
 	case caller.Partner != "":
 		principal = "partner:" + caller.Partner
 	case caller.UserID != "":

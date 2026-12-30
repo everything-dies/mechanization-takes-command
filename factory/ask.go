@@ -60,7 +60,7 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 				var caller platform.Identity
 				status := func() int {
 					tracedRequest := request.WithContext(ctx)
-					if err := runtime.routeCallerWithAuth(writer, tracedRequest, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller); err != nil {
+					if err := runtime.routeCallerWithAuth(writer, tracedRequest, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller, endpoint.Name); err != nil {
 						return Fail(writer, err)
 					}
 					if limiter != nil {

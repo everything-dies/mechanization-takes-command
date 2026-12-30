@@ -7,12 +7,44 @@ import (
 
 // Identity is the authenticated caller.
 type Identity struct {
+	AgentID string              `json:"agentId,omitempty"`
+	OwnerID string              `json:"ownerId,omitempty"`
 	UserID  string              `json:"userId"`
 	Tenant  string              `json:"tenant,omitempty"`
 	Roles   []string            `json:"roles"`
 	Grants  map[string][]string `json:"grants,omitempty"`
 	Partner string              `json:"partner,omitempty"`
 	APIKey  string              `json:"apiKey,omitempty"`
+}
+
+// IsAgent reports whether the caller is an agent.
+func (identity Identity) IsAgent() bool { return identity.AgentID != "" }
+
+// Principal returns the caller's principal identifier.
+func (identity Identity) Principal() string {
+	if identity.AgentID != "" {
+		return "agent:" + identity.AgentID
+	}
+	if identity.Partner != "" {
+		return identity.Partner
+	}
+	return identity.UserID
+}
+
+// AgentCredentials is the live authorization scope for an agent.
+type AgentCredentials struct {
+	ID       string
+	OwnerID  string
+	Tenant   string
+	Roles    []string
+	Grants   map[string][]string
+	Features []string
+	Active   bool
+}
+
+// Agents resolves the current credentials of an agent.
+type Agents interface {
+	Lookup(ctx context.Context, agentID string) (AgentCredentials, bool, error)
 }
 
 // Has reports whether the caller has a role.

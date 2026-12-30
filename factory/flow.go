@@ -208,7 +208,7 @@ func ServeFlow[I, S, R any](runtime *Runtime, service *Service, endpoint FlowEnd
 func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
 	const limit = 1 << 20
-	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, limit, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, limit, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
 	if limiter != nil {
@@ -329,7 +329,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 }
 
 func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.ResponseWriter, request *http.Request, caller *platform.Identity) int {
-	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, nil, endpoint.Tenant, "read", caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, nil, endpoint.Tenant, "read", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
 	ctx := (featureScope{name: endpoint.Name, readOnly: true}).context(request.Context())
@@ -353,7 +353,7 @@ func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.Respo
 
 func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.ResponseWriter, request *http.Request, caller *platform.Identity,
 	trigger string, work func(context.Context, Env, S, R) error) int {
-	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
 	ctx := (featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context())

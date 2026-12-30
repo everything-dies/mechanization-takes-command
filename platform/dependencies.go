@@ -13,6 +13,7 @@ type Dependencies struct {
 	Clock         Clock
 	Store         Store
 	Tenants       Tenants
+	Agents        Agents
 	Tokens        Tokens
 	Queue         Queue
 	Logger        Logger

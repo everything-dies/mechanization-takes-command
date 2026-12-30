@@ -24,6 +24,14 @@ func Process(ctx context.Context, env factory.Env, input Input, prepared Prepare
 
 The store targets PostgreSQL 17 with PostGIS 3.5. Core and application migrations have separate histories under one advisory lock. At startup the service checks forced row-level security and the policy definitions on tenant tables before serving traffic. Business writes and transactional outbox deliveries commit together. River runs the delivery jobs.
 
+## Scoped Agent Credentials & Instant Kill Switch
+
+Automated callers that authenticate with an `AgentID` on `platform.Identity` are resolved against the live `platform.Agents` registry (`Deps.Agents`) on every request — never trusting stale token claims:
+
+- **Accountable owner & least privilege:** Every active agent credential (`platform.AgentCredentials`) must declare a non-empty `OwnerID` and receives its live `Tenant`, `Roles`, `Grants`, and optional `Features` allowlist from the registry. Requests fail closed (`403`) if `Deps.Agents` is nil, the agent is unregistered, `OwnerID` is empty, or the route's feature is outside `Features`.
+- **Single-agent kill switch:** Setting `Active: false` (e.g., `fake.Agents.Revoke(id)`) revokes that agent immediately on the next request (`403` + OpenTelemetry counter `mtc_agent_revoked_rejections_total`) without affecting its human `OwnerID` or sibling agents.
+- **Audit & idempotency attribution:** Outbox audit records emit `actor: "agent:<id>"`, `agentId`, and `ownerId`, and idempotency keys are scoped to the agent principal (`identity.Principal()`). Human callers (`AgentID == ""`) incur zero additional allocations on the dispatch hot path.
+
 ## Quick start
 
 From a checkout with Go 1.27.5, a C compiler and a disposable PostgreSQL 17 / PostGIS 3.5 server, run the following. Set `STORETEST_DATABASE_URL` privately to an administrative connection that can create roles and databases. With it unset, the test fixture starts a container through Docker.

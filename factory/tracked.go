@@ -205,7 +205,7 @@ func (endpoint Endpoint[I, R, O]) trackedStatus(runtime *Runtime, writer http.Re
 	ctx := runtime.metricContext(Trace(request.Context(), request), featureScope{name: endpoint.Name})
 	writer.Header().Set(platform.TraceHeader, platform.TraceID(ctx))
 	var caller platform.Identity
-	if err := runtime.routeCallerWithAuth(writer, request.WithContext(ctx), endpoint.PartnerMaxSkew, 0, roles, endpoint.Tenant, permission, &caller); err != nil {
+	if err := runtime.routeCallerWithAuth(writer, request.WithContext(ctx), endpoint.PartnerMaxSkew, 0, roles, endpoint.Tenant, permission, &caller, endpoint.Name); err != nil {
 		status := Fail(writer, err)
 		runtime.recordRequest(ctx, started, status)
 		runtime.Log(ctx, endpoint.Name, caller.Tenant, status, map[string]any{"route": request.Pattern, "caller": caller.UserID})

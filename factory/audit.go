@@ -25,6 +25,8 @@ type auditRecord struct {
 	Time    time.Time      `json:"time"`
 	Tenant  string         `json:"tenant"`
 	Region  string         `json:"region"`
+	AgentID string         `json:"agentId,omitempty"`
+	OwnerID string         `json:"ownerId,omitempty"`
 	Actor   string         `json:"actor"`
 	Action  string         `json:"action"`
 	Before  map[string]any `json:"before,omitempty"`
@@ -63,8 +65,13 @@ func (settings AuditSettings) recordFlow(tx *traced, caller platform.Identity, f
 
 func (settings AuditSettings) stage(env Env, tx *traced, feature string, change Change, before, after map[string]any) error {
 	actor := env.Caller.UserID
+	var agentID, ownerID string
 	if env.Caller.Partner != "" {
 		actor = env.Caller.Partner
+	}
+	if env.Caller.AgentID != "" {
+		agentID, ownerID = env.Caller.AgentID, env.Caller.OwnerID
+		actor = "agent:" + agentID
 	}
 	if actor == "" {
 		actor = "system:" + feature
@@ -76,7 +83,7 @@ func (settings AuditSettings) stage(env Env, tx *traced, feature string, change 
 	return env.Publish(auditTopic, auditRecord{
 		Change: change, ID: NewID(), Time: env.Clock.Now().UTC(), Tenant: env.Caller.Tenant,
 		Region: tx.runtime.Deps.Region, Actor: actor, Action: settings.Action, Before: before, After: after,
-		Feature: feature, TraceID: platform.TraceID(tx.ctx),
+		AgentID: agentID, OwnerID: ownerID, Feature: feature, TraceID: platform.TraceID(tx.ctx),
 	})
 }
 

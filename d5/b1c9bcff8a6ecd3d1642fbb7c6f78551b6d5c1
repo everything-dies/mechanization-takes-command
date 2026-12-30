@@ -1,0 +1,22 @@
+tools/verify-consumer.sh
+  s_c8cb07470199cc::t_ae6c378b79eb72 35-36,53-62
+platform/postgres/upgrade_test.go
+  s_c8cb07470199cc::t_ae6c378b79eb72 1-13,17-77
+  s_c8cb07470199cc::t_cfbbe7d65d5ae6 14-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d5b1c9bcff8a6ecd3d1642fbb7c6f78551b6d5c1",
+  "prompts": {},
+  "sessions": {
+    "s_c8cb07470199cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c75e-9413-7271-8b4e-f0b8b44a1c98",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

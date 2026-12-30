@@ -5,9 +5,11 @@
 ## Start Here
 
 - [README.md](README.md): Framework overview, architectural philosophy, quick start, and verification commands.
+- [COMPATIBILITY.md](COMPATIBILITY.md): Versioning policy (`v0.x`), `v1.0` graduation criteria, and rolling-upgrade contract.
 - [REFERENCE.md](REFERENCE.md): Complete contract reference for all feature kinds, environment handles, and table operations.
 - [skills/mtc/SKILL.md](skills/mtc/SKILL.md): Practical agent skill for authoring, auditing, and verifying mtc features.
-- [examples/parking/](examples/parking/): Production-grade city parking reference service demonstrating all contract kinds, tables, and outbox sinks.
+- [examples/parking/](examples/parking/): Production-grade city parking reference service with distroless `Dockerfile`, one-command `docker-compose.yml`, `cmd/host`, and `cmd/migrate`.
+- [examples/deploy/](examples/deploy/): Hardened Kubernetes Kustomize manifests and multi-arch SBOM/provenance CI/CD deployment pipeline.
 
 ## Live Reference Consumer
 
@@ -55,4 +57,10 @@ The `mtc` tool provides deterministic build-time inspection, generation, and sta
 - `go tool mtc -anatomy-repo <url>`: Adds clickable repository source links to anatomy X-ray.
 - `go tool mtc -anatomy-trace <path>`: Pre-loads OTLP/Jaeger execution trace JSON into the anatomy waterfall view.
 - `go tool mtc -mcp`: Built-in Model Context Protocol JSON-RPC server over stdio exposing read/inspect tools (`mtc_blast_radius`, `mtc_forensics`, `mtc_audit`, `mtc_lint_migrations`, `mtc_slots`, `mtc_anatomy_diff`).
+- `go tool mtc -init <module> -init-dir <dir>`: Scaffolds a complete, runnable consumer service (`go.mod`, `generate.go`, FORCE RLS starter migration, starter HTTP feature, `cmd/host`, `cmd/migrate`, distroless `Dockerfile`, least-privilege `docker-compose.yml`, `AGENTS.md`, `.mcp.json`, and PR architecture gate).
 - `go tool mtc -init-agent`: Scaffolds consumer agent harness files (`AGENTS.md` and `.mcp.json`).
+
+## Production Host & Scoped Agent Credentials
+
+- `platform/host`: Ships `host.Main` and `host.MigrateMain`, separate `/livez` and DB-pinging `/readyz`, zero-drop `SC_DRAIN_DELAY`, dedicated internal `SC_OPS_ADDR` (`/livez`, `/readyz`, Prometheus `/metrics` from OTel `sdkmetric.ManualReader`), and `pgxpool` tuning knobs (`SC_DB_MAX_CONNS`, `SC_DB_MIN_CONNS`, `SC_DB_MAX_CONN_LIFETIME`).
+- `platform.Agents` & `postgres.NewAgents`: Automated callers with `Identity.AgentID` resolve live `AgentCredentials` (`OwnerID`, `Tenant`, `Roles`, `Grants`, `Features`, `Active`) from `public.agent_credentials` on every request; setting `Active: false` revokes that agent across all replicas immediately (`403` + `mtc_agent_revoked_rejections_total`), with `actor: "agent:<id>"` + `ownerId` audit attribution.

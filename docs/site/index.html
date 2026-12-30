@@ -1602,7 +1602,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       MTC / BACKEND ARCHITECTURE &amp; MENTAL MODEL
-      <span class="brand-tag">v0.6.0 · Go 1.27.5 · PG 17</span>
+      <span class="brand-tag">v0.8.1 · Go 1.27.5 · PG 17</span>
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
@@ -1634,7 +1634,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </ol>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
-      Release: <code>mtc@v0.6.0</code><br>
+      Release: <code>mtc@v0.8.1</code><br>
       Linux CI: green (PG 17)<br>
       Consumer: <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a><br>
       <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live X-Ray ↗</a> · 0 <code>nolint</code>
@@ -2457,6 +2457,10 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
           </div>
         </div>
       </div>
+      <div class="callout">
+        <strong>Scoped Agent Credentials &amp; Instant Multi-Replica Kill Switch (<code>v0.7.0</code> / <code>v0.8.0</code>):</strong>
+        Automated callers with <code>platform.Identity.AgentID</code> resolve against the live <code>platform.Agents</code> registry (<code>Deps.Agents</code>, backed by <code>public.agent_credentials</code> in <code>platform/host</code>) on every request, not stale bearer claims. Requests fail closed with <code>403</code> when the registry is nil, the agent is unregistered, <code>OwnerID</code> is empty, or the feature is outside its <code>Features</code> allowlist. Setting <code>Active: false</code> with <code>postgres.NewAgents(pool).Revoke(ctx, id)</code> blocks that agent on its next request across replicas (<code>403</code> and <code>mtc_agent_revoked_rejections_total</code>), without affecting its human owner or sibling agents. Outbox audit records include <code>actor: "agent:&lt;id&gt;"</code>, <code>agentId</code>, and <code>ownerId</code>; idempotency keys use <code>identity.Principal()</code>. Human callers (<code>AgentID == ""</code>) add zero allocations: <code>BenchmarkStepsDispatchNoDB</code> remains <code>45 allocs/op</code>.
+      </div>
     </section>
 
         <section id="durability" class="band">
@@ -2668,6 +2672,9 @@ mtc architecture &amp; invariant audit
         </div>
       </div>
 
+      <div class="callout">
+        <strong>14B retrieval vs. single-repository fine-tuning:</strong> On 34 held-out <code>examples/parking</code> features, single-shot with identical 4-bit 14B weights, a 1,637-token vocabulary card (Arm R, $0 training) raised <code>go tool mtc</code> pass rate from <strong>0.0% to 70.6%</strong> (82.4% AST pass; 5.9% full build). Single-repository QLoRA trained on <code>hotel-twin</code> (Arm C, in-repo <code>eval_loss 0.104</code>) memorized its training module path and reached only 5.9% generator pass cross-service. This supports retrieval-based onboarding such as <code>llms.txt</code> and <code>AGENTS.md</code>, alongside the read-only <code>-mcp</code> oracle, over naive single-repository fine-tuning; the experiment did not directly compare those individual tools.
+      </div>
       <div class="callout" style="margin-top:20px">
         <strong>Why contracts? Empirical Harness Benchmark across 4 Model Tiers (<code>repeat-2026-12-16</code> counted repeat + commercial pilots):</strong>
         Under identical budgets (250 steps, 3,600s), contracts shift value cleanly across model tiers — while heavy custom edit tools (<strong>Way H</strong>: <code>18/24</code>) underperformed ordinary editing inside <strong>Way B+</strong> (<code>23/24</code>), which is why <code>go tool mtc -mcp</code> is strictly a read/inspect/verify oracle paired with <code>go tool mtc -init-agent</code>, <a href="https://everything-dies.github.io/mechanization-takes-command/llms.txt" target="_blank" rel="noopener"><code>llms.txt</code></a>, and <code>skills/mtc/SKILL.md</code>. The run records of the counted repeat are not public yet, and its statistics describe these four tasks only.
@@ -2706,7 +2713,7 @@ mtc architecture &amp; invariant audit
               <td><strong>Frontier commercial (flagship)</strong><br><span class="muted">2 models · single-run pilot</span></td>
               <td><code>4/4</code> (<code>46/46</code>)<br>1.49M–2.54M tokens<br>9.6–25.8 min · up to $9.77</td>
               <td><code>4/4</code> (<code>46/46</code>)<br><strong>0.42M–1.06M tokens</strong><br><strong>4.6–5.2 min</strong> · <strong>$0.92–$2.20</strong></td>
-              <td>Same pass rate; <strong>2.4–3.5× fewer tokens</strong>, up to <strong>5× faster</strong>, up to <strong>4.4× cheaper</strong>. Sub-everyday mini/haiku commercial tiers were not benchmarked.</td>
+              <td>Same pass rate; <strong>2.4–3.5× fewer tokens</strong>, up to <strong>5× faster</strong>, up to <strong>4.4× cheaper</strong>. Sub-everyday commercial tiers were not benchmarked.</td>
             </tr>
           </tbody>
         </table>
@@ -2754,6 +2761,12 @@ mtc architecture &amp; invariant audit
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="callout">
+        <strong>Production Host, Distroless Containers &amp; AAA Deployment (<code>v0.8.1</code>):</strong>
+        <code>go tool mtc -init example.com/my-service -init-dir ./my-service</code> scaffolds 21 starter files, including <code>go.mod</code>, <code>generate.go</code>, a FORCE RLS migration, a starter HTTP feature, <code>cmd/host</code>, <code>cmd/migrate</code>, a distroless <code>Dockerfile</code>, least-privilege <code>docker-compose.yml</code>, <code>AGENTS.md</code>, <code>.mcp.json</code>, and a PR architecture gate.
+        The static <code>/app/host</code> binary and dedicated <code>/app/migrate</code> binary (<code>host.MigrateMain</code>) run with PostgreSQL 17 / PostGIS 3.5 and in-process River; no Kafka or Redis cluster is required to start. <code>platform/host</code> provides separate <code>GET /livez</code> and DB-pinging <code>GET /readyz</code>; <code>SC_DRAIN_DELAY</code> sets readiness to <code>503</code> immediately on shutdown while serving traffic during propagation, without a shell. Internal <code>SC_OPS_ADDR</code> serves both probes and stdlib Prometheus <code>/metrics</code> from OpenTelemetry <code>sdkmetric.ManualReader</code> without new dependencies. Pool settings include <code>SC_DB_MAX_CONNS</code>, <code>SC_DB_MIN_CONNS</code>, and <code>SC_DB_MAX_CONN_LIFETIME</code>.
+        Start the parking stack with <code>docker compose -f examples/parking/docker-compose.yml up --build</code>, or run <code>docker compose up --build</code> in <code>hotel-twin</code>. The non-root distroless image uses <code>65532:65532</code>; <code>examples/deploy/k8s/</code> provides dual-role secrets, a pre-deploy migration Job, <code>readOnlyRootFilesystem</code>, and a <code>PodDisruptionBudget</code>. <code>examples/deploy/ci/mtc-deploy-pipeline.yml</code> provides multi-arch SBOM and SLSA provenance CI/CD; <code>COMPATIBILITY.md</code> specifies <code>v1.0</code> graduation criteria.
       </div>
     </section>
 
@@ -2867,6 +2880,12 @@ mtc architecture &amp; invariant audit
       </div>
 
       <div class="accordion" id="faq-accordion">
+        <details>
+          <summary>Is it production-ready / how do you deploy it?</summary>
+          <div class="accordion-body">
+            <p><code>v0.8.1</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
+          </div>
+        </details>
         <details>
           <summary>Why not just hand-roll chi + sqlc + River?</summary>
           <div class="accordion-body">
@@ -3006,7 +3025,7 @@ mtc architecture &amp; invariant audit
 <p class="band signoff">Built with love and class hatred, like everything else I do <span class="sym">☭</span></p>
 </div>
 <footer class="doc-foot">
-  <span>Mechanization Takes Command (<code>mtc@v0.6.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
+  <span>Mechanization Takes Command (<code>mtc@v0.8.1</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
   <span><a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mechanization-takes-command</a> · <a href="https://everything-dies.github.io/mechanization-takes-command/llms.txt" target="_blank" rel="noopener">llms.txt ↗</a> · <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a> · <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live WebGL2 X-Ray ↗</a> · <a href="https://fernandocamargo.github.io/hotel-twin/client.ts" target="_blank" rel="noopener">client.ts ↗</a></span>
 </footer>
 

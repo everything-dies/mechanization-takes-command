@@ -25,6 +25,7 @@ jobs:
           cp docs/site/index.html docs/site/og.png _site/
           cp llms.txt _site/llms.txt
           cp README.md _site/README.md
+          cp COMPATIBILITY.md _site/COMPATIBILITY.md
           cp REFERENCE.md _site/REFERENCE.md
           cp skills/mtc/SKILL.md _site/skills/mtc/SKILL.md
           touch _site/.nojekyll

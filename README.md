@@ -73,6 +73,8 @@ Because every route, schema, table handle, flow guard, saga step, and outbox top
 go tool mtc -audit          # static security, isolation, and guardrail inventory (-audit-json for CI)
 go tool mtc -graph          # deterministic Mermaid topology of features, tables, flows, and topics
 go tool mtc -openapi        # deterministic OpenAPI 3.1.0 JSON derived from Go types and feature.json
+go tool mtc -ts-client      # zero-dependency strict TypeScript fetch client derived from Go types
+go tool mtc -lint-migrations # zero-downtime PostgreSQL 17 migration safety linter (-lint-migrations-json, -fail-on)
 go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
 go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
 go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate

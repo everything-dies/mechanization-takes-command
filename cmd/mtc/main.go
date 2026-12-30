@@ -50,11 +50,14 @@ func main() {
 	diffFormat := flag.String("diff-format", "md", "anatomy diff format: md or json")
 	failOn := flag.String("fail-on", "", "minimum new finding severity to fail")
 	anatomyTrace := flag.String("anatomy-trace", "", "trace JSON path or comma-separated label=path pairs")
+	lintMigrationsFlag := flag.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
+	lintMigrationsJSON := flag.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
+	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots && !*anatomyDiff {
+	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -66,6 +69,32 @@ func main() {
 		if *check {
 			return
 		}
+	}
+	if *lintMigrationsFlag || *lintMigrationsJSON {
+		root, err := os.Getwd()
+		var report MigrationLintReport
+		if err == nil {
+			report, err = lintMigrations(root)
+		}
+		if err == nil {
+			if *lintMigrationsJSON {
+				err = writeMigrationLintJSON(os.Stdout, report)
+			} else {
+				err = writeMigrationLintText(os.Stdout, report)
+			}
+		}
+		var failed bool
+		if err == nil {
+			failed, err = migrationLintFails(report, *failOn)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if failed {
+			os.Exit(2)
+		}
+		return
 	}
 	if *anatomyDiff {
 		code, err := runAnatomyDiff(flag.Args(), *diffFormat, *failOn, os.Stdout)
@@ -115,6 +144,21 @@ func main() {
 			} else {
 				err = writeAnatomyHTML(os.Stdout, model)
 			}
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *tsClient {
+		root, err := os.Getwd()
+		var out string
+		if err == nil {
+			out, err = generateTSClient(root, features)
+		}
+		if err == nil {
+			_, err = os.Stdout.WriteString(out)
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)

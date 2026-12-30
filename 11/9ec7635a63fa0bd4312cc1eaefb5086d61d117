@@ -1,0 +1,29 @@
+README.md
+  s_4d89aeaec55d50::t_108fa21aa56473 83-84
+cmd/mtc/anatomy_build.go
+  s_4d89aeaec55d50::t_108fa21aa56473 148,175
+cmd/mtc/anatomy_test.go
+  s_4d89aeaec55d50::t_464e0f0180e8b0 13,30-33,42-44,76-86,123-152
+cmd/mtc/anatomy_ui.html
+  s_4d89aeaec55d50::t_108fa21aa56473 216-217,672-681,1430,1443,1531,1727
+cmd/mtc/main.go
+  s_4d89aeaec55d50::t_108fa21aa56473 49,135-137,142-144
+cmd/mtc/anatomy.go
+  s_4d89aeaec55d50::t_108fa21aa56473 9,12,15,25,48-49,239-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "119ec7635a63fa0bd4312cc1eaefb5086d61d117",
+  "prompts": {},
+  "sessions": {
+    "s_4d89aeaec55d50": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c553-3740-7f71-8ceb-8a8a873d95fe",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

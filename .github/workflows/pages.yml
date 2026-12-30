@@ -19,15 +19,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Stage llms.txt, skill, and reference bundle
+      - name: Stage architecture guide, llms.txt, skill, and reference bundle
         run: |
-          mkdir -p _site/skills/mtc
+          mkdir -p _site/skills/mtc _site/agents
+          cp docs/site/index.html docs/site/og.png _site/
           cp llms.txt _site/llms.txt
           cp README.md _site/README.md
           cp REFERENCE.md _site/REFERENCE.md
           cp skills/mtc/SKILL.md _site/skills/mtc/SKILL.md
           touch _site/.nojekyll
-          cat > _site/index.html <<'HTML'
+          cat > _site/agents/index.html <<'HTML'
           <!doctype html>
           <html lang="en">
           <head>
@@ -47,10 +48,11 @@ jobs:
             <h1>Mechanization Takes Command (mtc)</h1>
             <p>Contract-first Go + PostgreSQL 17 backend framework. Zero runtime reflection, compile-time AST guardrails, forced RLS, transactional River outbox.</p>
             <ul>
-              <li><a href="llms.txt"><code>llms.txt</code></a> — one-URL agent onboarding index</li>
-              <li><a href="skills/mtc/SKILL.md"><code>skills/mtc/SKILL.md</code></a> — installable agent skill (<code>npx skills add everything-dies/mechanization-takes-command</code>)</li>
-              <li><a href="REFERENCE.md"><code>REFERENCE.md</code></a> — full contract reference (Parts 1–7)</li>
-              <li><a href="README.md"><code>README.md</code></a> — architecture, empirical harness study, and quick start</li>
+              <li><a href="../">Architecture guide</a> — the mental model, sheet by sheet</li>
+              <li><a href="../llms.txt"><code>llms.txt</code></a> — one-URL agent onboarding index</li>
+              <li><a href="../skills/mtc/SKILL.md"><code>skills/mtc/SKILL.md</code></a> — installable agent skill (<code>npx skills add everything-dies/mechanization-takes-command</code>)</li>
+              <li><a href="../REFERENCE.md"><code>REFERENCE.md</code></a> — full contract reference (Parts 1–7)</li>
+              <li><a href="../README.md"><code>README.md</code></a> — architecture, empirical harness study, and quick start</li>
               <li><a href="https://fernandocamargo.github.io/hotel-twin/">Live 229-Endpoint WebGL2 System Anatomy X-Ray (hotel-twin) ↗</a></li>
               <li><a href="https://github.com/everything-dies/mechanization-takes-command">GitHub Repository ↗</a></li>
             </ul>

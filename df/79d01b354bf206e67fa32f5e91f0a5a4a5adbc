@@ -1,0 +1,38 @@
+cmd/mtc/ts_client.go
+  s_2d38482ea92b05::t_6dfa66c5c01519 1-40,42-150,152-231,233-301,303-360,363-367,369-524,526-569,572-592,594-599,601-605,607-885,887-893,896-897,899-926,930-965,969-996,998-1000
+  s_2d38482ea92b05::t_779ee9ed47b2bd 966-968
+  s_2d38482ea92b05::t_4156388303380f 151
+  s_2d38482ea92b05::t_9d2d8d8c4ff4c2 41,232,302,361-362,368,525,570-571,593,600,606,886,894-895,898,927-929,997
+cmd/mtc/ts_client_test.go
+  s_2d38482ea92b05::t_17feaf607cac7d 60-61,301,331-333
+  s_2d38482ea92b05::t_23caa973d5919c 326-329
+  s_2d38482ea92b05::t_2dd0dea696881b 330
+  s_2d38482ea92b05::t_fe13191c27c264 1-4,6-10,12-59,62-300,302-325,334-381
+  s_2d38482ea92b05::t_7192185a206308 5,11
+cmd/mtc/lint_migrations_test.go
+  s_8970efc136ee20::t_b9f580ab1b98ac 1-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "df79d01b354bf206e67fa32f5e91f0a5a4a5adbc",
+  "prompts": {},
+  "sessions": {
+    "s_2d38482ea92b05": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "d9fefead-7790-470f-adbc-ab010bafcc51",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_8970efc136ee20": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c4fb-6940-7d22-8415-331ceb07e7a9",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

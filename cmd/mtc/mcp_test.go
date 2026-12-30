@@ -1,0 +1,145 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMCP(t *testing.T) {
+	root := "../../examples/parking"
+	features := filepath.Join(root, "features")
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base.json")
+	head := filepath.Join(dir, "head.json")
+	for _, path := range []string{base, head} {
+		if err := os.WriteFile(path, []byte(`{"v":1,"service":"parking"}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requests := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mtc_audit"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mtc_lint_migrations"}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mtc_blast_radius","arguments":{"target":"tariffs","hops":2}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mtc_blast_radius","arguments":{"target":"approve-tariff"}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"mtc_blast_radius","arguments":{"target":"missing"}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"mtc_forensics","arguments":{"severity":"HIGH","limit":2}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"mtc_slots"}}`,
+		fmt.Sprintf(`{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"mtc_anatomy_diff","arguments":{"base":%q,"head":%q,"failOn":"HIGH"}}}`, base, head),
+		`{"jsonrpc":"2.0","id":12,"method":"resources/list"}`,
+		`{"jsonrpc":"2.0","id":13,"method":"resources/read","params":{"uri":"mtc://audit"}}`,
+		`{"jsonrpc":"2.0","id":14,"method":"resources/read","params":{"uri":"mtc://forensics"}}`,
+		`{`, `{"jsonrpc":"2.0","id":15,"method":"unknown"}`,
+	}
+	var out bytes.Buffer
+	if err := serveMCP(root, features, strings.NewReader(strings.Join(requests, "\n")+"\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 16 {
+		t.Fatalf("got %d responses", len(lines))
+	}
+	responses := map[int]map[string]any{}
+	for _, line := range lines {
+		var response map[string]any
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			t.Fatal(err)
+		}
+		if id, ok := response["id"].(float64); ok {
+			responses[int(id)] = response
+		} else if response["error"].(map[string]any)["code"] != float64(-32700) {
+			t.Fatalf("bad parse error: %v", response)
+		}
+	}
+	if responses[1]["result"].(map[string]any)["protocolVersion"] != "2024-11-05" {
+		t.Fatal(responses[1])
+	}
+	if responses[15]["error"].(map[string]any)["code"] != float64(-32601) {
+		t.Fatal(responses[15])
+	}
+	tools := responses[3]["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 6 {
+		t.Fatal(tools)
+	}
+	names := map[string]bool{}
+	for _, item := range tools {
+		tool := item.(map[string]any)
+		names[tool["name"].(string)] = true
+		if tool["inputSchema"].(map[string]any)["type"] != "object" {
+			t.Fatal(tool)
+		}
+	}
+	for _, name := range []string{"mtc_audit", "mtc_lint_migrations", "mtc_blast_radius", "mtc_forensics", "mtc_slots", "mtc_anatomy_diff"} {
+		if !names[name] {
+			t.Fatal(name)
+		}
+	}
+	for id := 4; id <= 11; id++ {
+		result := responses[id]["result"].(map[string]any)
+		if result["isError"] != (id == 8) {
+			t.Fatalf("tool %d: %v", id, result)
+		}
+		if id != 8 {
+			var v any
+			text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+			if err := json.Unmarshal([]byte(text), &v); err != nil {
+				t.Fatalf("tool %d: %v", id, err)
+			}
+			if id == 11 && v.(map[string]any)["markdown"] == "" {
+				t.Fatal(v)
+			}
+		}
+	}
+	if len(responses[12]["result"].(map[string]any)["resources"].([]any)) != 2 {
+		t.Fatal(responses[12])
+	}
+	for _, id := range []int{13, 14} {
+		content := responses[id]["result"].(map[string]any)["contents"].([]any)[0].(map[string]any)
+		if !json.Valid([]byte(content["text"].(string))) {
+			t.Fatal(content)
+		}
+	}
+}
+
+func TestMCPValidation(t *testing.T) {
+	for _, tc := range []struct{ name, args string }{
+		{"mtc_blast_radius", `{"target":"x","hops":3}`}, {"mtc_forensics", `{"severity":"LOW"}`}, {"mtc_forensics", `{"limit":-1}`}, {"mtc_slots", `{"paths":null}`}, {"mtc_anatomy_diff", `{}`}, {"missing", `{}`},
+	} {
+		if _, err := mcpCall(".", ".", tc.name, json.RawMessage(tc.args)); err == nil {
+			t.Errorf("%s %s accepted", tc.name, tc.args)
+		}
+	}
+}
+
+func TestMCPBlastGraph(t *testing.T) {
+	model := AnatomyModel{
+		Tables:   []AnatomyTable{{ID: "t:a", Name: "a", File: "migration.sql", Line: 3, Heat: 5, RLS: true}, {ID: "t:b", Name: "b"}},
+		Features: []AnatomyFeature{{ID: "f:x", Name: "x"}},
+		Edges:    []AnatomyEdge{{From: "f:x", To: "t:a"}, {From: "f:x", To: "t:b"}},
+		Findings: []AnatomyFinding{{Severity: "HIGH", Targets: []string{"t:b"}}},
+	}
+	result, err := mcpBlast(model, "a", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph := result.(map[string]any)
+	if graph["node"].(AnatomyTable).File != "migration.sql" || len(graph["neighbors"].([]any)) != 2 || len(graph["edges"].([]AnatomyEdge)) != 2 || len(graph["findings"].([]AnatomyFinding)) != 1 {
+		t.Fatal(graph)
+	}
+	result, err = mcpBlast(model, "t:a", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph = result.(map[string]any)
+	if len(graph["neighbors"].([]any)) != 1 || len(graph["findings"].([]AnatomyFinding)) != 0 {
+		t.Fatal(graph)
+	}
+}

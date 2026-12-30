@@ -54,11 +54,14 @@ func main() {
 	lintMigrationsFlag := flag.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
 	lintMigrationsJSON := flag.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
 	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
+	mcpFlag := flag.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
+	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
+	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON {
+	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -70,6 +73,36 @@ func main() {
 		if *check {
 			return
 		}
+	}
+	if *initAgent {
+		root, err := os.Getwd()
+		var res InitAgentResult
+		if err == nil {
+			res, err = initAgentHarness(root, *force)
+		}
+		if err == nil {
+			err = writeInitAgentText(os.Stdout, res)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *mcpFlag {
+		root, err := os.Getwd()
+		features := "features"
+		if flag.NArg() > 0 {
+			features = flag.Arg(0)
+		}
+		if err == nil {
+			err = serveMCP(root, features, os.Stdin, os.Stdout)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *lintMigrationsFlag || *lintMigrationsJSON {
 		root, err := os.Getwd()

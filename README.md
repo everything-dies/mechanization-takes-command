@@ -78,11 +78,40 @@ go tool mtc -lint-migrations # zero-downtime PostgreSQL 17 migration safety lint
 go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
 go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
 go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate
+go tool mtc -mcp            # built-in read/inspect/verify stdio MCP oracle (JSON-RPC 2.0, zero extra deps)
+go tool mtc -init-agent     # scaffold consumer AGENTS.md and .mcp.json harness files (-force to overwrite)
 ```
 
 Add `-anatomy-repo https://github.com/org/repo/blob/main` to `-anatomy` or `-anatomy-json` to include source links.
 
 The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import and optional `-anatomy-trace` presets), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
+
+## Why Contracts: Empirical Harness Experiment
+
+`mtc` was shaped by a pre-registered, audited benchmark (frozen at `repeat-2026-12-16`: 126 runs across two local models — 20B and 30B parameters — on rented GPUs for \$7.56 total) testing whether moving service invariants into compile-time contracts helps coding agents finish more real backend work under identical budgets (250 steps, 3,600s).
+
+| Way | Setup | Full passes (4 shared tasks) | 20B cost / pass | 30B cost / pass |
+| --- | --- | ---: | ---: | ---: |
+| **Way 0** | Plain Go, team rules, tested policy kit, 4 examples | **4 / 24** (16.7%) | \$0.068 (4/12) | no pass (0/12) |
+| **Way B+** | Contracts, generated wiring, reference, compiler checks, repair loop | **23 / 24** (95.8%) | \$0.022 (12/12) | \$0.050 (11/12) |
+| **Way H** | Way B+ plus heavy slot-by-slot custom edit tools | **18 / 24** (75.0%) | \$0.019 (8/12) | \$0.022 (10/12) |
+
+Bootstrap 95% CI for `Way B+` minus `Way 0` across the four shared tasks (`sagas-2`, `views-2`, `delivery-2`, `idempotency-2`): **`+0.792` (`[+0.667, +0.917]`)**, run-level permutation **`p = 0.00001`**.
+
+**Honest limits (equally important):**
+- **Harder tasks hit a floor for local 20B/30B models:** On three harder cross-feature, upgrade, and crash tasks (`handoffs-1`, `upgrades-1`, `hazards-2`), no way finished a full pass in 54 runs (`0/54`), though `Way B+` passed **66.7%–77.1%** of hidden checks versus **0.0%–12.6%** for plain Go.
+- **Capable commercial models hit a ceiling:** In the pilot with stronger commercial models, both plain Go and contracts passed every task. There, the framework's value shifts from pass rate to **4–5× less code to review** (e.g., 54.0 avg Go lines/endpoint across 229 endpoints in `hotel-twin`) and unskippable compile-time / database invariants.
+- **Tiny 14B models fail everywhere:** They hallucinate symbols outside the contract vocabulary; structure alone does not compensate for missing knowledge.
+- **Why `go tool mtc -mcp` is read/inspect-only:** `Way H` used ~3× fewer input tokens (`7.0M` vs `24.0M`) but scored *worse* than normal file editing inside `Way B+` (`18/24` vs `23/24`). Heavy custom edit harnesses get in the way; let agents edit ordinary Go files and query the compiler for structure, blast radius, and verification.
+
+## Agent Onboarding, Skill & Built-in MCP Oracle
+
+Everything that made `Way B+` effective is packaged directly into the repository with zero extra daemons:
+
+- **One-URL onboarding (`llms.txt`):** Point any coding agent at `https://everything-dies.github.io/mechanization-takes-command/llms.txt` (or [llms.txt](llms.txt)) for a concise map into [REFERENCE.md](REFERENCE.md), CLI flags, and the 5-step contract loop.
+- **Installable agent skill:** [skills/mtc/SKILL.md](skills/mtc/SKILL.md) can be installed via `npx skills add everything-dies/mechanization-takes-command` for progressive-disclosure guidance across all six contract kinds.
+- **Consumer harness bootstrapper:** Run `go tool mtc -init-agent` inside any consumer module to scaffold `AGENTS.md` (routing table + repair loop) and `.mcp.json`.
+- **Built-in stdio MCP oracle:** `go tool mtc -mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing read/inspect/verify tools (`mtc_audit`, `mtc_lint_migrations`, `mtc_blast_radius`, `mtc_forensics`, `mtc_slots`, `mtc_anatomy_diff`) and live resources (`mtc://audit`, `mtc://forensics`).
 
 For a larger external reference consumer built on the published module with zero `replace` directives, see [`fernandocamargo/hotel-twin`](https://github.com/fernandocamargo/hotel-twin) (229 endpoints, 80 PostgreSQL 17 tables) and its [live compiler-emitted WebGL2 System Anatomy X-Ray](https://fernandocamargo.github.io/hotel-twin/) (also serving live [`openapi.json`](https://fernandocamargo.github.io/hotel-twin/openapi.json) and [`client.ts`](https://fernandocamargo.github.io/hotel-twin/client.ts)).
 

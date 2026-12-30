@@ -1,0 +1,74 @@
+name: Deploy Docs & llms.txt to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage llms.txt, skill, and reference bundle
+        run: |
+          mkdir -p _site/skills/mtc
+          cp llms.txt _site/llms.txt
+          cp README.md _site/README.md
+          cp REFERENCE.md _site/REFERENCE.md
+          cp skills/mtc/SKILL.md _site/skills/mtc/SKILL.md
+          touch _site/.nojekyll
+          cat > _site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Mechanization Takes Command (mtc) — Agent &amp; Reference Index</title>
+            <style>
+              body { font: 15px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; max-width: 760px; margin: 48px auto; padding: 0 20px; color: #141920; background: #f5f3ed; }
+              a { color: #1a4ed8; }
+              h1 { font-size: 20px; margin-bottom: 8px; }
+              ul { padding-left: 20px; }
+              li { margin: 8px 0; }
+              code { background: #ebe8df; padding: 2px 5px; }
+            </style>
+          </head>
+          <body>
+            <h1>Mechanization Takes Command (mtc)</h1>
+            <p>Contract-first Go + PostgreSQL 17 backend framework. Zero runtime reflection, compile-time AST guardrails, forced RLS, transactional River outbox.</p>
+            <ul>
+              <li><a href="llms.txt"><code>llms.txt</code></a> — one-URL agent onboarding index</li>
+              <li><a href="skills/mtc/SKILL.md"><code>skills/mtc/SKILL.md</code></a> — installable agent skill (<code>npx skills add everything-dies/mechanization-takes-command</code>)</li>
+              <li><a href="REFERENCE.md"><code>REFERENCE.md</code></a> — full contract reference (Parts 1–7)</li>
+              <li><a href="README.md"><code>README.md</code></a> — architecture, empirical harness study, and quick start</li>
+              <li><a href="https://fernandocamargo.github.io/hotel-twin/">Live 229-Endpoint WebGL2 System Anatomy X-Ray (hotel-twin) ↗</a></li>
+              <li><a href="https://github.com/everything-dies/mechanization-takes-command">GitHub Repository ↗</a></li>
+            </ul>
+          </body>
+          </html>
+          HTML
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

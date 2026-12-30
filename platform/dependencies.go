@@ -14,6 +14,7 @@ type Dependencies struct {
 	Store         Store
 	Tenants       Tenants
 	Agents        Agents
+	AccessAuditor AccessAuditor
 	Tokens        Tokens
 	Queue         Queue
 	Logger        Logger

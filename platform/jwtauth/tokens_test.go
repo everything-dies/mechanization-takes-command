@@ -81,6 +81,43 @@ func TestVerifyJWT(test *testing.T) {
 	test.Run("valid RS256", func(test *testing.T) {
 		checkIdentity(test, sign(test, jwt.SigningMethodRS256, rsaKey, "first", valid))
 	})
+	test.Run("agent binding", func(test *testing.T) {
+		for _, scenario := range []struct {
+			name, agent, use string
+			allowed          bool
+		}{
+			{"agent", " bot-1 ", "agent", true},
+			{"forged", "bot-1", "", false},
+			{"missing agent", " ", "agent", false},
+		} {
+			test.Run(scenario.name, func(test *testing.T) {
+				changed := maps.Clone(valid)
+				changed["agent_id"], changed["token_use"] = scenario.agent, scenario.use
+				token := sign(test, jwt.SigningMethodRS256, rsaKey, "first", changed)
+				if !scenario.allowed {
+					checkRejection(test, tokens, token)
+					return
+				}
+				identity, verifyErr := tokens.Verify(test.Context(), token)
+				if verifyErr != nil || identity.AgentID != "bot-1" {
+					test.Fatalf("Verify returned %+v, %v", identity, verifyErr)
+				}
+			})
+		}
+	})
+	test.Run("agent issuer allowlist", func(test *testing.T) {
+		changed := maps.Clone(valid)
+		changed["agent_id"], changed["token_use"] = "bot", "agent"
+		token := sign(test, jwt.SigningMethodRS256, rsaKey, "first", changed)
+		tokens.SetAgentIssuers([]string{"other"})
+		checkRejection(test, tokens, token)
+		checkIdentity(test, sign(test, jwt.SigningMethodRS256, rsaKey, "first", valid))
+		tokens.SetAgentIssuers([]string{issuer})
+		if _, err := tokens.Verify(test.Context(), token); err != nil {
+			test.Fatal(err)
+		}
+		tokens.SetAgentIssuers(nil)
+	})
 	for _, scenario := range []struct {
 		name, claim string
 		value       any

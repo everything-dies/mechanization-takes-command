@@ -188,13 +188,20 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 	if deps.Agents == nil {
 		deps.Agents = postgres.NewAgents(pool)
 	}
+	if deps.AccessAuditor == nil {
+		deps.AccessAuditor = postgres.NewAccessAuditor(pool)
+	}
 	deps.Operations = postgres.Operations{}
 	deps.Flows = postgres.Flows{}
 
-	deps.Tokens, err = jwtauth.New(ctx, settings.JWT.Endpoint, settings.JWT.Issuer, settings.JWT.Audience)
+	tokens, err := jwtauth.New(ctx, settings.JWT.Endpoint, settings.JWT.Issuer, settings.JWT.Audience)
 	if err != nil {
 		return err
 	}
+	if len(settings.AgentJWTIssuers) > 0 {
+		tokens.SetAgentIssuers(settings.AgentJWTIssuers)
+	}
+	deps.Tokens = tokens
 	if push := settings.PushJWT; push.Endpoint != "" {
 		protocol, protocolError := cloudevents.New(ctx, push.Endpoint, push.Issuer, push.Audience, settings.PushOrigins)
 		if protocolError != nil {

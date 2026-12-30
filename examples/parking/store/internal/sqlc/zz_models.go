@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccessAudit struct {
+	ID              string             `db:"id"`
+	OccurredAt      pgtype.Timestamptz `db:"occurred_at"`
+	ScopeTenant     string             `db:"scope_tenant"`
+	Actor           string             `db:"actor"`
+	AgentID         string             `db:"agent_id"`
+	OwnerID         string             `db:"owner_id"`
+	Feature         string             `db:"feature"`
+	Action          string             `db:"action"`
+	Target          string             `db:"target"`
+	ResourceVersion int64              `db:"resource_version"`
+	Purpose         string             `db:"purpose"`
+	Policy          string             `db:"policy"`
+	GrantRef        string             `db:"grant_ref"`
+	Decision        string             `db:"decision"`
+	TraceID         string             `db:"trace_id"`
+	SafeMeta        []byte             `db:"safe_meta"`
+}
+
 type AgentCredential struct {
 	ID            string             `db:"id"`
 	OwnerID       string             `db:"owner_id"`

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/MicahParks/jwkset"
@@ -17,17 +18,20 @@ import (
 
 // Tokens verifies JWT signatures and maps their claims to platform identities.
 type Tokens struct {
-	keys   keyfunc.Keyfunc
-	parser *jwt.Parser
+	keys         keyfunc.Keyfunc
+	parser       *jwt.Parser
+	agentIssuers []string
 }
 
 var _ platform.Tokens = (*Tokens)(nil)
 
 type claims struct {
 	jwt.RegisteredClaims
-	Tenant string              `json:"tenant"`
-	Roles  []string            `json:"roles"`
-	Grants map[string][]string `json:"tenant_grants"`
+	AgentID  string              `json:"agent_id"`
+	TokenUse string              `json:"token_use"`
+	Tenant   string              `json:"tenant"`
+	Roles    []string            `json:"roles"`
+	Grants   map[string][]string `json:"tenant_grants"`
 }
 
 type refreshFailureKey struct{}
@@ -72,6 +76,9 @@ func New(ctx context.Context, endpoint string, issuer string, audience string) (
 	return &Tokens{keys: keys, parser: parser}, nil
 }
 
+// SetAgentIssuers restricts agent tokens to the listed verified issuers.
+func (tokens *Tokens) SetAgentIssuers(issuers []string) { tokens.agentIssuers = slices.Clone(issuers) }
+
 // Verify authenticates the token and maps its sub, tenant, roles and tenant_grants claims.
 func (tokens *Tokens) Verify(ctx context.Context, token string) (platform.Identity, error) {
 	if ctx.Err() != nil {
@@ -90,6 +97,13 @@ func (tokens *Tokens) Verify(ctx context.Context, token string) (platform.Identi
 	if strings.TrimSpace(verified.Subject) == "" || verified.Tenant == platform.EveryTenant {
 		return platform.Identity{}, platform.ErrUnauthenticated
 	}
+	agentID := strings.TrimSpace(verified.AgentID)
+	if (agentID != "" && verified.TokenUse != "agent") || (verified.TokenUse == "agent" && agentID == "") {
+		return platform.Identity{}, platform.ErrUnauthenticated
+	}
+	if agentID != "" && len(tokens.agentIssuers) > 0 && !slices.Contains(tokens.agentIssuers, verified.Issuer) {
+		return platform.Identity{}, platform.ErrUnauthenticated
+	}
 	for tenant, grants := range verified.Grants {
 		if tenant == "" || tenant == platform.EveryTenant {
 			return platform.Identity{}, platform.ErrUnauthenticated
@@ -101,6 +115,6 @@ func (tokens *Tokens) Verify(ctx context.Context, token string) (platform.Identi
 		}
 	}
 	return platform.Identity{
-		UserID: verified.Subject, Tenant: verified.Tenant, Roles: verified.Roles, Grants: verified.Grants,
+		AgentID: agentID, UserID: verified.Subject, Tenant: verified.Tenant, Roles: verified.Roles, Grants: verified.Grants,
 	}, nil
 }

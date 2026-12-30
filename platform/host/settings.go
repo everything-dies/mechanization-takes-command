@@ -32,6 +32,7 @@ type Settings struct {
 	Agents            platform.Agents
 	DatabaseURL       string
 	Credentials       platform.Credentials
+	AgentJWTIssuers   []string
 	JWT               JWTSettings
 	PushJWT           JWTSettings
 	PushOrigins       []string
@@ -59,9 +60,10 @@ func FromEnv() (Settings, error) {
 			Region:      os.Getenv("SC_REGION"),
 			Environment: platform.Environment(os.Getenv("SC_ENVIRONMENT")),
 		},
-		JWT:         JWTSettings{os.Getenv("SC_JWKS_URL"), os.Getenv("SC_JWT_ISSUER"), os.Getenv("SC_JWT_AUDIENCE")},
-		PushJWT:     JWTSettings{os.Getenv("SC_PUSH_JWKS_URL"), os.Getenv("SC_PUSH_ISSUER"), os.Getenv("SC_PUSH_AUDIENCE")},
-		PushOrigins: list("SC_PUSH_ORIGINS"),
+		JWT:             JWTSettings{os.Getenv("SC_JWKS_URL"), os.Getenv("SC_JWT_ISSUER"), os.Getenv("SC_JWT_AUDIENCE")},
+		PushJWT:         JWTSettings{os.Getenv("SC_PUSH_JWKS_URL"), os.Getenv("SC_PUSH_ISSUER"), os.Getenv("SC_PUSH_AUDIENCE")},
+		PushOrigins:     list("SC_PUSH_ORIGINS"),
+		AgentJWTIssuers: list("SC_AGENT_JWT_ISSUERS"),
 	}
 	for _, name := range []string{
 		"SC_HOST_NAME", "SC_LISTEN_ADDR", "SC_DATABASE_URL", "SC_REGION", "SC_ENVIRONMENT",

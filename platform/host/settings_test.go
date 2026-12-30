@@ -15,6 +15,7 @@ func TestHostSettings(test *testing.T) {
 	test.Setenv("SC_JWKS_URL", "https://parking.example/keys")
 	test.Setenv("SC_JWT_ISSUER", "https://parking.example")
 	test.Setenv("SC_JWT_AUDIENCE", "parking")
+	test.Setenv("SC_AGENT_JWT_ISSUERS", " one, , two ")
 	test.Setenv("SC_JOB_TIMEOUT", "45s")
 	test.Setenv("SC_SHUTDOWN_TIMEOUT", "15s")
 	test.Setenv("SC_SERVICES", `{"optimizer":"https://optimizer.parking.example"}`)
@@ -56,6 +57,9 @@ func TestHostSettings(test *testing.T) {
 	if settings.Buckets["flags"].Scope != "region" || settings.PubSubProject != "parking" || settings.DeadLetter != "parking-rejected" ||
 		len(settings.KafkaBrokers) != 2 || settings.Topics["rebalance"] != "zone-rebalance" {
 		test.Errorf("bucket, Pub/Sub and Kafka settings = %v, %q, %q, %v, %v", settings.Buckets, settings.PubSubProject, settings.DeadLetter, settings.KafkaBrokers, settings.Topics)
+	}
+	if len(settings.AgentJWTIssuers) != 2 || settings.AgentJWTIssuers[0] != "one" || settings.AgentJWTIssuers[1] != "two" {
+		test.Errorf("agent issuers = %v", settings.AgentJWTIssuers)
 	}
 	if settings.JWT.Audience != "parking" || settings.PushJWT.Audience != "parking-events" || len(settings.PushOrigins) != 1 {
 		test.Errorf("bearer, push and origin settings = %+v, %+v, %v", settings.JWT, settings.PushJWT, settings.PushOrigins)

@@ -16,6 +16,7 @@ import (
 
 type sinkDefinition struct {
 	Type     string          `json:"type"`
+	Topics   []string        `json:"topics"`
 	Handle   string          `json:"handle"`
 	Attempts int             `json:"attempts"`
 	Workers  int             `json:"workers"`

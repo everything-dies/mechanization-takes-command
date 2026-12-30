@@ -66,7 +66,7 @@ func TestMCP(t *testing.T) {
 		t.Fatal(responses[15])
 	}
 	tools := responses[3]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 6 {
+	if len(tools) != 8 {
 		t.Fatal(tools)
 	}
 	names := map[string]bool{}
@@ -77,7 +77,7 @@ func TestMCP(t *testing.T) {
 			t.Fatal(tool)
 		}
 	}
-	for _, name := range []string{"mtc_audit", "mtc_lint_migrations", "mtc_blast_radius", "mtc_forensics", "mtc_slots", "mtc_anatomy_diff"} {
+	for _, name := range []string{"mtc_journeys", "mtc_journey_audit", "mtc_audit", "mtc_lint_migrations", "mtc_blast_radius", "mtc_forensics", "mtc_slots", "mtc_anatomy_diff"} {
 		if !names[name] {
 			t.Fatal(name)
 		}
@@ -98,7 +98,7 @@ func TestMCP(t *testing.T) {
 			}
 		}
 	}
-	if len(responses[12]["result"].(map[string]any)["resources"].([]any)) != 2 {
+	if len(responses[12]["result"].(map[string]any)["resources"].([]any)) != 3 {
 		t.Fatal(responses[12])
 	}
 	for _, id := range []int{13, 14} {
@@ -141,5 +141,23 @@ func TestMCPBlastGraph(t *testing.T) {
 	graph = result.(map[string]any)
 	if len(graph["neighbors"].([]any)) != 1 || len(graph["findings"].([]AnatomyFinding)) != 0 {
 		t.Fatal(graph)
+	}
+}
+
+func TestMCPJourneys(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"mtc_journeys", "mtc_journey_audit"} {
+		result, err := mcpCall(root, "features", name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(result)
+		if err != nil || !json.Valid(data) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	result, rpcErr := mcpDispatch(root, "features", "resources/read", json.RawMessage(`{"uri":"mtc://journeys"}`))
+	if rpcErr != nil || result == nil {
+		t.Fatalf("resource: %v", rpcErr)
 	}
 }

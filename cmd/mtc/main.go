@@ -47,6 +47,11 @@ func main() {
 	anatomy := flag.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
 	anatomyJSON := flag.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
 	anatomyRepo := flag.String("anatomy-repo", "", "base URL for clickable source links (e.g. https://github.com/org/repo/blob/main)")
+	journeysJSON := flag.Bool("journeys-json", false, "emit journeys and audit as JSON")
+	journeyAudit := flag.Bool("journey-audit", false, "audit journeys")
+	journeyDiff := flag.Bool("journey-diff", false, "compare journey snapshots")
+	journeyManual := flag.Bool("journey-manual", false, "render journey manuals")
+	journeyRole := flag.String("journey-role", "", "filter manuals by role")
 	anatomyDiff := flag.Bool("anatomy-diff", false, "compare two anatomy snapshots")
 	diffFormat := flag.String("diff-format", "md", "anatomy diff format: md or json")
 	failOn := flag.String("fail-on", "", "minimum new finding severity to fail")
@@ -58,13 +63,13 @@ func main() {
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
 	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.8.0", "mtc module version for -init")
+	mtcVersion := flag.String("mtc-version", "v0.9.0", "mtc module version for -init")
 	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
+	if !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -135,6 +140,49 @@ func main() {
 		var failed bool
 		if err == nil {
 			failed, err = migrationLintFails(report, *failOn)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if failed {
+			os.Exit(2)
+		}
+		return
+	}
+	if *journeyDiff {
+		code, err := runJourneyDiff(flag.Args(), *diffFormat, *failOn, os.Stdout)
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
+	if *journeysJSON || *journeyAudit || *journeyManual {
+		root, err := os.Getwd()
+		features := "features"
+		if flag.NArg() > 0 {
+			features = flag.Arg(0)
+		}
+		var failed bool
+		if err == nil && *journeyManual {
+			err = runJourneyManual(root, *journeyRole, os.Stdout)
+		} else if err == nil {
+			report, js, buildErr := buildJourneyReport(root, features)
+			err = buildErr
+			if err == nil {
+				if *journeysJSON {
+					err = writeJourneysJSON(os.Stdout, js, report)
+				} else {
+					err = writeJourneyAuditText(os.Stdout, report)
+					if err == nil {
+						failed, err = journeyAuditFails(report, *failOn)
+					}
+				}
+			}
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
@@ -291,66 +339,72 @@ func main() {
 
 // Feature is one feature.json.
 type Feature struct {
-	Kind             string              `json:"kind"`  // http (the default), saga, consumer, projection, schedule, flow
-	Route            string              `json:"route"` // "POST /tariff-approvals/{id}"
-	Roles            []string            `json:"roles"`
-	Status           int                 `json:"status"`
-	Resource         *Resource           `json:"resource"`
-	ReadOnly         *bool               `json:"readonly"`
-	Scan             int                 `json:"scan"`
-	Flags            []string            `json:"flags"`
-	Restrict         bool                `json:"restrict"`
-	Work             string              `json:"work"` // steps (the default), apply, claim, process, list, ask
-	List             *List               `json:"list"`
-	Cache            *Cache              `json:"cache"`
-	Isolation        string              `json:"isolation"`
-	Retries          *int                `json:"retries"`
-	Idempotent       bool                `json:"idempotent"`
-	Auth             *AuthSettings       `json:"auth"`
-	Optional         bool                `json:"optional"`
-	Allowance        *Allowance          `json:"allowance"`
-	Capacity         *Capacity           `json:"capacity"`
-	Fanout           string              `json:"fanout"`
-	Tracked          *Tracked            `json:"tracked"`
-	Replay           *Replay             `json:"replay"`
-	Calls            map[string]Policy   `json:"calls"`
-	Deadline         string              `json:"deadline"`
-	Steps            []SagaStep          `json:"steps"`
-	Topic            string              `json:"topic"`
-	Ingress          Ingress             `json:"ingress"`
-	Attempts         int                 `json:"attempts"`
-	Mode             string              `json:"mode"`
-	Concurrency      *int                `json:"concurrency"`
-	View             string              `json:"view"`
-	Tenant           *TenantSource       `json:"tenant"`
-	Shared           []string            `json:"shared"`
-	Permission       string              `json:"permission"`
-	Environments     []string            `json:"environments"`     // environments where the route can run
-	RegionSwitch     bool                `json:"regionSwitch"`     // requires a regional feature switch
-	SkipMissingQueue bool                `json:"skipMissingQueue"` // makes the topic optional at start-up
-	Request          *RequestSettings    `json:"request"`
-	Response         *ResponseSettings   `json:"response"`
-	Trigger          string              `json:"trigger"`
-	Cron             string              `json:"cron"`
-	Interval         string              `json:"interval"`
-	Scope            string              `json:"scope"`
-	Task             string              `json:"task"` // run, ensure, sweep, poll or refresh
-	Lock             *ScheduleLock       `json:"lock"`
-	Source           *SweepSource        `json:"source"`
-	PageSize         int                 `json:"pageSize"`
-	Age              string              `json:"age"`
-	Publish          map[string][]string `json:"publish"`
-	Audit            AuditDeclaration    `json:"audit"`
-	Routes           FlowRoutes          `json:"routes"`
-	Completion       FlowCompletion      `json:"completion"`
-	CallbackAuth     *FlowCallbackAuth   `json:"callbackAuth"`
-	CallbackFile     *FlowCallbackFile   `json:"callbackFile"`
-	MaxAge           string              `json:"maxAge"`
-	Dispatch         FlowDispatch        `json:"dispatch"`
-	Retain           string              `json:"retain"`
-	StateVersion     int                 `json:"stateVersion"`
-	Guard            *Guard              `json:"guard"`
-	Review           *FlowReview         `json:"review"`
+	Kind                 string              `json:"kind"`  // http (the default), saga, consumer, projection, schedule, flow
+	Route                string              `json:"route"` // "POST /tariff-approvals/{id}"
+	Roles                []string            `json:"roles"`
+	Status               int                 `json:"status"`
+	Resource             *Resource           `json:"resource"`
+	ReadOnly             *bool               `json:"readonly"`
+	Scan                 int                 `json:"scan"`
+	Flags                []string            `json:"flags"`
+	Restrict             bool                `json:"restrict"`
+	Work                 string              `json:"work"` // steps (the default), apply, claim, process, list, ask
+	List                 *List               `json:"list"`
+	Cache                *Cache              `json:"cache"`
+	AllowedClasses       []string            `json:"allowedClasses"`
+	MaxClass             string              `json:"maxClass"`
+	Access               string              `json:"access"`
+	AccessAudit          bool                `json:"accessAudit"`
+	AccessAuditMandatory bool                `json:"accessAuditMandatory"`
+	DenyAgents           bool                `json:"denyAgents"`
+	Isolation            string              `json:"isolation"`
+	Retries              *int                `json:"retries"`
+	Idempotent           bool                `json:"idempotent"`
+	Auth                 *AuthSettings       `json:"auth"`
+	Optional             bool                `json:"optional"`
+	Allowance            *Allowance          `json:"allowance"`
+	Capacity             *Capacity           `json:"capacity"`
+	Fanout               string              `json:"fanout"`
+	Tracked              *Tracked            `json:"tracked"`
+	Replay               *Replay             `json:"replay"`
+	Calls                map[string]Policy   `json:"calls"`
+	Deadline             string              `json:"deadline"`
+	Steps                []SagaStep          `json:"steps"`
+	Topic                string              `json:"topic"`
+	Ingress              Ingress             `json:"ingress"`
+	Attempts             int                 `json:"attempts"`
+	Mode                 string              `json:"mode"`
+	Concurrency          *int                `json:"concurrency"`
+	View                 string              `json:"view"`
+	Tenant               *TenantSource       `json:"tenant"`
+	Shared               []string            `json:"shared"`
+	Permission           string              `json:"permission"`
+	Environments         []string            `json:"environments"`     // environments where the route can run
+	RegionSwitch         bool                `json:"regionSwitch"`     // requires a regional feature switch
+	SkipMissingQueue     bool                `json:"skipMissingQueue"` // makes the topic optional at start-up
+	Request              *RequestSettings    `json:"request"`
+	Response             *ResponseSettings   `json:"response"`
+	Trigger              string              `json:"trigger"`
+	Cron                 string              `json:"cron"`
+	Interval             string              `json:"interval"`
+	Scope                string              `json:"scope"`
+	Task                 string              `json:"task"` // run, ensure, sweep, poll or refresh
+	Lock                 *ScheduleLock       `json:"lock"`
+	Source               *SweepSource        `json:"source"`
+	PageSize             int                 `json:"pageSize"`
+	Age                  string              `json:"age"`
+	Publish              map[string][]string `json:"publish"`
+	Audit                AuditDeclaration    `json:"audit"`
+	Routes               FlowRoutes          `json:"routes"`
+	Completion           FlowCompletion      `json:"completion"`
+	CallbackAuth         *FlowCallbackAuth   `json:"callbackAuth"`
+	CallbackFile         *FlowCallbackFile   `json:"callbackFile"`
+	MaxAge               string              `json:"maxAge"`
+	Dispatch             FlowDispatch        `json:"dispatch"`
+	Retain               string              `json:"retain"`
+	StateVersion         int                 `json:"stateVersion"`
+	Guard                *Guard              `json:"guard"`
+	Review               *FlowReview         `json:"review"`
 
 	Files     map[string]FileGrant `json:"files"`
 	File      *FileImport          `json:"file"`
@@ -513,6 +567,12 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		problems = append(problems, "publish must be an object")
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	policy, policyErr := loadClassPolicy(root)
+	if policyErr != nil {
+		problems = append(problems, policyErr.Error())
+	} else if policyErr = policy.check(feature); policyErr != nil {
+		problems = append(problems, policyErr.Error())
+	}
 	if file := feature.CallbackFile; feature.Kind == "flow" && feature.Completion.Mode == "callback" && file != nil && strings.TrimSpace(file.Bucket) != "" {
 		catalogPath := filepath.Join(root, "buckets.json")
 		var buckets map[string]json.RawMessage
@@ -571,7 +631,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	}
 	for _, field := range fields {
 		switch {
-		case !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
+		case !slices.Contains([]string{"maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents"}, field) && !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
 			if (feature.Kind == "http" || feature.Kind == "saga") && slices.Contains([]string{"topic", "view", "attempts"}, field) {
 				add("field %q does not apply to kind %q: topic, view and attempts are for consumers and projections", field, feature.Kind)
 			} else {
@@ -625,7 +685,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add(`guard.from must be "contract"`)
 		case field == "guard.param" && slices.Contains(fields, "guard.from"):
 			add("guard.param and guard.from are mutually exclusive")
-		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit"}, field):
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit", "maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
 	}
@@ -1386,6 +1446,10 @@ func generate(featuresDir string, serviceDir string) error {
 			failures = append(failures, fmt.Sprintf("%s: %s already consumes %s", path, other, topic))
 		}
 		topics[topic] = feature.name
+		if classificationError := checkFieldClassification(root, []featureCheckTarget{{dir: dir, feature: feature}}); classificationError != nil {
+			failures = append(failures, classificationError.Error())
+			continue
+		}
 		if rowError := feature.checkRowResource(root); rowError != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", path, rowError))
 			continue
@@ -1774,7 +1838,16 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	}
 	switch feature.Kind {
 	case "flow":
-		settings += optional("OnTerminal") + optional("GuardKey") + optional("CallbackRunID")
+		settings += optional("OnTerminal") + optional("GuardKey") + optional("CallbackRunID") + optional("CheckAccess") + optional("Revalidate") + optional("OnPollDone")
+		if feature.DenyAgents {
+			settings += "DenyAgents: true,\n"
+		}
+		if feature.AccessAudit {
+			settings += "AccessAudit: true,\n"
+		}
+		if feature.AccessAuditMandatory {
+			settings += "AccessAuditMandatory: true,\n"
+		}
 		if feature.Guard != nil {
 			settings += fmt.Sprintf("GuardRow: %q, GuardParam: %q,\n", feature.Guard.name(), feature.Guard.Param)
 		}
@@ -1896,6 +1969,16 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			}
 			text += fmt.Sprintf("Isolation: platform.Serializable,\nRetries: %d,\n", retries)
 		}
+		if feature.DenyAgents {
+			text += "DenyAgents: true,\n"
+		}
+		if feature.AccessAudit {
+			text += "AccessAudit: true,\n"
+		}
+		if feature.AccessAuditMandatory {
+			text += "AccessAuditMandatory: true,\n"
+		}
+		text += optional("CheckAccess")
 		text += policyField + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: func(ctx context.Context, input Input) (Output, error) { return Ask(ctx, services, input) },\n})\n", common(feature)+settings+bind(bounds), optional("Restrict"))

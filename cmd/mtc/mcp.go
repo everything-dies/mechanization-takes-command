@@ -47,6 +47,8 @@ func mcpTools() []mcpTool {
 		return s
 	}
 	return []mcpTool{
+		{"mtc_journeys", "Compiled journeys and audit", schema(map[string]any{"features": str})},
+		{"mtc_journey_audit", "Static journey audit", schema(map[string]any{"features": str})},
 		{"mtc_audit", "Static security, tenancy, isolation, and guardrail report", schema(map[string]any{"features": str})},
 		{"mtc_lint_migrations", "Zero-downtime PostgreSQL 17 migration linter", schema(map[string]any{})},
 		{"mtc_blast_radius", "Impact graph for a table or feature", schema(map[string]any{"target": str, "hops": map[string]any{"type": "integer", "minimum": 1, "maximum": 2, "default": 1}}, "target")},
@@ -88,7 +90,7 @@ func serveMCP(root, featuresDir string, in io.Reader, out io.Writer) error {
 func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any, *mcpError) {
 	switch method {
 	case "initialize":
-		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.6.0"}}, nil
+		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.9.0"}}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
@@ -104,7 +106,7 @@ func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any,
 		result, err := mcpCall(root, featuresDir, p.Name, p.Arguments)
 		return mcpToolResult(result, err), nil
 	case "resources/list":
-		return map[string]any{"resources": []map[string]string{{"uri": "mtc://audit", "name": "Architecture audit", "mimeType": "application/json"}, {"uri": "mtc://forensics", "name": "Static forensics", "mimeType": "application/json"}}}, nil
+		return map[string]any{"resources": []map[string]string{{"uri": "mtc://journeys", "name": "Journeys", "mimeType": "application/json"}, {"uri": "mtc://audit", "name": "Architecture audit", "mimeType": "application/json"}, {"uri": "mtc://forensics", "name": "Static forensics", "mimeType": "application/json"}}}, nil
 	case "resources/read":
 		var p struct {
 			URI string `json:"uri"`
@@ -114,6 +116,8 @@ func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any,
 		}
 		var name string
 		switch p.URI {
+		case "mtc://journeys":
+			name = "mtc_journeys"
 		case "mtc://audit":
 			name = "mtc_audit"
 		case "mtc://forensics":
@@ -196,6 +200,18 @@ func mcpCall(root, featuresDir, name string, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "mtc_journeys", "mtc_journey_audit":
+		if args.Features != "" {
+			featuresDir = args.Features
+		}
+		report, js, err := buildJourneyReport(root, featuresDir)
+		if err != nil {
+			return nil, err
+		}
+		if name == "mtc_journey_audit" {
+			return report, nil
+		}
+		return journeyOutput{js, report}, nil
 	case "mtc_audit":
 		if args.Features != "" {
 			featuresDir = args.Features

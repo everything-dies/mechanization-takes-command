@@ -1,0 +1,99 @@
+cmd/mtc/journeys.go
+  s_b3b6d4223914ed::t_2df04b7e6a4794 74-77
+  s_b3b6d4223914ed::t_45fd4a59f52141 161
+  s_b3b6d4223914ed::t_eced9c3f2373b2 1-73,79-160,162-217
+  s_9e55e78239f268::t_8be3f6875013fd 78
+cmd/mtc/mcp.go
+  s_b3b6d4223914ed::t_eced9c3f2373b2 50-51,93,109,119-120,203-214
+internal/journey/validate.go
+  s_4c8299de430d28::t_4c105bd376ff26 170-171,174
+  s_4c8299de430d28::t_cada4d9a1d1aa5 146,148-149,151-154,157,177-184
+  s_70508407b63e0a::t_a01fd4ff3a6571 1-30,33-145,150,155-156,158-169,172-173,175-176,185-411
+  s_b3b6d4223914ed::t_edc354c7c1b3b1 31-32
+  s_b3b6d4223914ed::t_2e7ac192ffc082 147
+cmd/mtc/mcp_test.go
+  s_b3b6d4223914ed::t_327025c5acd441 69,80,101,146-162
+  s_b3b6d4223914ed::t_31d9bc8375a84e 163
+internal/journey/schema.go
+  s_4c8299de430d28::t_cada4d9a1d1aa5 42-45,76-80
+  s_70508407b63e0a::t_a01fd4ff3a6571 115-117
+  s_70508407b63e0a::t_263f16e7d495b3 2-41,46-74,81-101,103-114,118-168
+  s_4c8299de430d28::t_4c105bd376ff26 1,102
+  s_9e55e78239f268::t_287dd839298ef6 75
+internal/journey/journey_test.go
+  s_9e55e78239f268::t_2ccce337e2ef36 282,449,456-457,459,466,468,475,477,482-483,492,495,500,504,511,514,517,529,532,535-536,539-540,543-547,550,552,555-556,565-566,571-572,574-575,578-579,681-683,686-689,691,694,697,700,704-705,708,710-716,718,721-825
+  s_70508407b63e0a::t_69f09905ea4098 568,570,580-613
+  s_9e55e78239f268::t_4f1321d8a5a0fe 518-520
+  s_9e55e78239f268::t_cc8a857b552925 1-281,283-448,450-455,458,460-465,467,469-474,476,478-481,484-491,493-494,496-499,501-503,505-510,512-513,515-516,521-528,530-531,533-534,537-538,541-542,548-549,551,553-554,557-564,567,569,573,576-577,614-680,684-685,690,692-693,695-696,698-699,701-703,706-707,709,717,719-720
+cmd/mtc/journeys_test.go
+  s_b3b6d4223914ed::t_67594af5bc29f9 18-19,21-22,25-26,91-92
+  s_b3b6d4223914ed::t_38cad785b258c2 49-70,93-98
+  s_9e55e78239f268::t_9270da77767bd5 71-90
+  s_e6e5eb404c12ad::t_6b694f3c3280eb 1-17,20,23-24,27-48
+cmd/mtc/main.go
+  s_b3b6d4223914ed::t_8c826fcc82a6e6 570
+  s_e50502065535ab::t_afa45942b76b67 355-359,1449-1452,1844,1847,1850,1974,1977,1980
+  s_b3b6d4223914ed::t_eced9c3f2373b2 50-54,66,72,153-195,571-575
+  s_4c8299de430d28::t_9e7d2f727f1955 342-354,360-407,634,688
+  s_b3b6d4223914ed::t_662273693602c7 1841-1843,1845-1846,1848-1849,1972-1973,1975-1976,1978-1979,1981
+cmd/mtc/outbox.go
+  s_9e55e78239f268::t_d1fe049aee7e8c 19
+internal/journey/manual.go
+  s_4c8299de430d28::t_f4e93b2d793243 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "861fe33e68755689fdd969a71ce846b0b3a06967",
+  "prompts": {},
+  "sessions": {
+    "s_4c8299de430d28": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7a9-66e5-7952-a8b4-797e636e9748",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_70508407b63e0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7a9-78d6-76e0-839d-9586984b691c",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_9e55e78239f268": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c850-ddc3-7741-91ce-2f6836cba648",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_b3b6d4223914ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7b5-6d10-72d0-a611-00c785e76a2e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_e50502065535ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c786-8ba3-72b1-ab2a-6e23204253e5",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_e6e5eb404c12ad": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7b5-75a7-74c2-b1da-824f6eaec735",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

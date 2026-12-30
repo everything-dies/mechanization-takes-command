@@ -56,12 +56,15 @@ func main() {
 	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
 	mcpFlag := flag.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
-	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent")
+	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
+	initDir := flag.String("init-dir", ".", "target directory for -init")
+	mtcVersion := flag.String("mtc-version", "v0.8.0", "mtc module version for -init")
+	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent {
+	if !*slots && !*anatomyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -73,6 +76,18 @@ func main() {
 		if *check {
 			return
 		}
+	}
+	if *initProjectFlag != "" {
+		opts := InitProjectOptions{Module: *initProjectFlag, MTCVersion: *mtcVersion, Dir: *initDir, Force: *force}
+		res, err := initProject(opts)
+		if err == nil {
+			err = writeInitProjectText(os.Stdout, res)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *initAgent {
 		root, err := os.Getwd()

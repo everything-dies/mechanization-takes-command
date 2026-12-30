@@ -225,7 +225,8 @@ The host uses an already migrated PostgreSQL database and an application login t
 | `OutboxPolicies` | Returns a fresh map of declared sink policies, keyed by sink name, before the service is built. |
 | `ConfiguredServices` | `app.ConfiguredServices` builds the typed HTTP handles for configured service URLs. A configured authenticated service requires client credentials. |
 | `host.Main` | Accepts the service constructor, sink policy function, handle constructor and PostgreSQL options. Loads the environment and handles process signals. |
-| `host.Run` | Runs the service with explicit settings until cancellation or a component error. |
+| `host.MigrateMain` | Loads `SC_MIGRATE_DATABASE_URL` (falling back to `SC_DATABASE_URL`), runs core, River, and consumer migrations under the advisory lock, and exits. |
+| `host.Run` | Runs the service with explicit settings until cancellation or a component error. Wires OTel `Meter`/`Tracer`, live `postgres.Agents`, `/livez`, DB-ping `/readyz`, optional `SC_DRAIN_DELAY`, and optional `SC_OPS_ADDR` (`/livez`, `/readyz`, Prometheus `/metrics`). |
 | `postgres.Migrate(ctx, pool, migrations.Files)` | Applies the core, River and consumer migrations under one advisory lock. Use a privileged session pool. |
 | `postgres.WithMigrations(migrations.Files)` | Pass this option to `host.Main`, `host.Run` or `postgres.New` to include consumer migrations in `Pending`. |
 | `host.Settings` | Holds the deployment settings and adapter configuration for one instance. |

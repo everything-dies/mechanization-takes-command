@@ -29,7 +29,7 @@ The store targets PostgreSQL 17 with PostGIS 3.5. Core and application migration
 Automated callers that authenticate with an `AgentID` on `platform.Identity` are resolved against the live `platform.Agents` registry (`Deps.Agents`) on every request — never trusting stale token claims:
 
 - **Accountable owner & least privilege:** Every active agent credential (`platform.AgentCredentials`) must declare a non-empty `OwnerID` and receives its live `Tenant`, `Roles`, `Grants`, and optional `Features` allowlist from the registry. Requests fail closed (`403`) if `Deps.Agents` is nil, the agent is unregistered, `OwnerID` is empty, or the route's feature is outside `Features`.
-- **Single-agent kill switch:** Setting `Active: false` (e.g., `fake.Agents.Revoke(id)`) revokes that agent immediately on the next request (`403` + OpenTelemetry counter `mtc_agent_revoked_rejections_total`) without affecting its human `OwnerID` or sibling agents.
+- **Single-agent kill switch:** Setting `Active: false` (via `postgres.NewAgents(pool).Revoke(ctx, id)` in production or `fake.Agents.Revoke(id)` in tests) revokes that agent immediately across replicas on the next request (`403` + OpenTelemetry counter `mtc_agent_revoked_rejections_total`) without affecting its human `OwnerID` or sibling agents. `platform/host` wires `postgres.NewAgents(pool)` by default.
 - **Audit & idempotency attribution:** Outbox audit records emit `actor: "agent:<id>"`, `agentId`, and `ownerId`, and idempotency keys are scoped to the agent principal (`identity.Principal()`). Human callers (`AgentID == ""`) incur zero additional allocations on the dispatch hot path.
 
 ## Quick start
@@ -87,6 +87,7 @@ go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-
 go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
 go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate
 go tool mtc -mcp            # built-in read/inspect/verify stdio MCP oracle (JSON-RPC 2.0, zero extra deps)
+go tool mtc -init example.com/my-service -init-dir ./my-service  # scaffold a runnable service, Dockerfile, Compose, and CI gate
 go tool mtc -init-agent     # scaffold consumer AGENTS.md and .mcp.json harness files (-force to overwrite)
 ```
 
@@ -142,6 +143,14 @@ For end-to-end TCP HTTP/1.1 + PostgreSQL 17 + River outbox load testing and live
 ./tools/verify-claims.sh
 (cd examples/parking && go run ./cmd/loadtest -duration 5s -concurrency 16 -otlp-out trace.json)
 ```
+
+## Deployment & Production Host
+
+Every `mtc` service compiles to two minimal static binaries — `/app/host` (`host.Main`) and `/app/migrate` (`host.MigrateMain`) — backed by PostgreSQL 17 + PostGIS 3.5 with River embedded in-process:
+
+- **Probes, drain & metrics:** `platform/host` serves `GET /livez` and DB-pinging `GET /readyz`, honors `SC_DRAIN_DELAY` after flipping `/readyz` to `503` on `SIGTERM` (no shell needed in distroless), wires OpenTelemetry `Meter` and `Tracer` with zero extra dependencies, exposes `/livez`, `/readyz`, and Prometheus `/metrics` on a dedicated internal `SC_OPS_ADDR`, and supports `pgxpool` knobs (`SC_DB_MAX_CONNS`, `SC_DB_MIN_CONNS`, `SC_DB_MAX_CONN_LIFETIME`).
+- **One-command local stack:** Run `docker compose -f examples/parking/docker-compose.yml up --build` to boot PostGIS 17, least-privilege RLS role initialization, pre-start migration, a local dev-only JWKS issuer, and the parking host (`:8080` API, `:9090` ops/metrics).
+- **Production blueprints & stability contract:** See [examples/deploy/README.md](examples/deploy/README.md) (hardened non-root distroless `Dockerfile`, Kubernetes pre-deploy `migrate` Job, `Deployment`, `PodDisruptionBudget`, and multi-arch SBOM/provenance CI/CD pipeline) and [COMPATIBILITY.md](COMPATIBILITY.md) (`v0.x` policy and `v1.0` graduation criteria).
 
 ## Working in this repository
 

@@ -1,0 +1,19 @@
+README.md
+  s_bacc4574e4de31::t_586db8bd08276c 91-95,105-113,115-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3d084092911415a0982f2634c786966d3089d1b6",
+  "prompts": {},
+  "sessions": {
+    "s_bacc4574e4de31": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3566fea7-4a44-40ad-99ab-abde5f54d2e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

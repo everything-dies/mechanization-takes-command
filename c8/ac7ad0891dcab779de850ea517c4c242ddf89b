@@ -1,0 +1,64 @@
+internal/migrations/00047_agent_credentials.sql
+  s_ff2ae9412af448::t_7a145b2bea82cd 1-19
+platform/host/settings.go
+  s_ff2ae9412af448::t_8f12fb22f361c6 120
+  s_ff2ae9412af448::t_a7a33a47bb6463 8,10,23-45,53,121-154
+platform/host/host_test.go
+  s_ff2ae9412af448::t_67bfff210f3856 73-74,79,86-87
+  s_ff2ae9412af448::t_d86358e25f9a01 75-78,80-85
+platform/host/host.go
+  s_ff2ae9412af448::t_8f12fb22f361c6 76,86
+  s_ff2ae9412af448::t_d86358e25f9a01 98
+  s_ff2ae9412af448::t_a7a33a47bb6463 26-27,55-58,60,62-63,87-90,111-115,135-150,153,164-172,177,187-190
+  s_f572e7421f8970::t_03561d576a6505 65,99,263-264
+platform/host/ops.go
+  s_ff2ae9412af448::t_a7a33a47bb6463 1-131
+  s_ff2ae9412af448::t_d86358e25f9a01 132-143
+platform/postgres/agents.go
+  s_ff2ae9412af448::t_7a145b2bea82cd 1-3,12-14,16-23,36-39,56,58-60,65,69,75
+  s_ff2ae9412af448::t_a7a33a47bb6463 4-11,15,24-35,40-55,57,61-64,66-68,70-74
+platform/host/migrate.go
+  s_ff2ae9412af448::t_a7a33a47bb6463 4-9,11-12,17-25,30-38
+  s_ff2ae9412af448::t_7a145b2bea82cd 1-3,10,13-16,26-29,39
+platform/postgres/agents_test.go
+  s_ead5c3997d696b::t_9a6dcc08ee67ca 1-57
+examples/parking/cmd/migrate/main.go
+  s_ff2ae9412af448::t_a7a33a47bb6463 4-5
+  s_ff2ae9412af448::t_7a145b2bea82cd 1-3,6-8
+platform/host/ops_test.go
+  s_ead5c3997d696b::t_9a6dcc08ee67ca 1-73
+platform/host/settings_test.go
+  s_ead5c3997d696b::t_9a6dcc08ee67ca 85-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "c8ac7ad0891dcab779de850ea517c4c242ddf89b",
+  "prompts": {},
+  "sessions": {
+    "s_ead5c3997d696b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c727-b4ea-79d3-a0ea-3735d53be191",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_f572e7421f8970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273e1-878c-74d2-8b30-7cca6be9e340",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_ff2ae9412af448": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c727-98c8-7ce2-b277-330f9fafac85",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

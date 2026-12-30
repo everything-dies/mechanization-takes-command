@@ -82,6 +82,19 @@ The `mtc` generator inspects author code in `features/`, `lib/`, and `services/`
   - `tables.<Model>.Delete(ctx, tx, id)` / `DeleteWhere(ctx, tx, filter)`
 - **External Services:** Remote clients are grouped in `app.Services` and accessible to non-transactional phases (`Prepare`, `Ask`, `Optional`, saga steps). Transactional contracts take `factory.Env` with no service handles.
 
+### Contextual authorization and flow completion
+
+- Declare `"access": "contextual"` and implement `CheckAccess(ctx context.Context, env factory.ReadEnv, caller platform.Identity, req factory.AccessRequest) (factory.AccessDecision, error)`. It checks live authority, including `Once` replay hits, flow status/decide, and tracked status.
+- Use `"accessAudit": true` to record decisions and `"accessAuditMandatory": true` to fail closed if recording fails. The host supplies `postgres.NewAccessAuditor(pool)`, which writes outside the business transaction. `"denyAgents": true` blocks agent callers.
+- Tag fields `mtc:"class=<name>"`; `allowedClasses` or ordered `maxClass` limits what a feature may expose. The defaults are `public`, `internal`, `restricted`, `secret`; optional `store/classes.json` defines `classes`, `defaultAllowed`, `publicClass`, and `restricted`. Shared caching is rejected for contextual access or non-public classes.
+- Flow `Revalidate(ctx context.Context, env factory.ReadEnv, state State) (factory.AccessDecision, error)` runs before deferred dispatch. `OnPollDone(ctx context.Context, env factory.Env, state State, result Result) error` commits business writes with the guarded transition and outbox.
+- `factory.ProblemError` produces structured problem responses. Set `SC_AGENT_JWT_ISSUERS` to restrict verified agent token issuers.
+- For a host-injected interface in `app.Services`, declare `"protocol": "adapter"` and `"interface"` in `services/<name>/service.json`.
+
+### Opt-in journeys
+
+Declare graphs at `journeys/<id>/<version>/journey.json`. Human steps require an accountable owner; automated steps need no placeholder owner, deadline or evidence. Audit bindings, sinks and restricted classes with `go tool mtc -journey-audit -fail-on ERROR`; emit snapshots with `-journeys-json`, compare them with `-journey-diff -diff-format md -fail-on ERROR <base> <head>` (`json` is also supported), and render manuals with `-journey-manual -journey-role <role>`. MCP provides read-only `mtc_journeys`, `mtc_journey_audit` and `mtc://journeys`. See `REFERENCE.md` for diagnostics and confidence levels.
+
 ## 5. Zero-Downtime PostgreSQL 17 Migrations (`-lint-migrations`)
 
 Run `go tool mtc -lint-migrations -fail-on ERROR` to ensure all SQL migrations under `store/migrations/` satisfy zero-downtime rules:

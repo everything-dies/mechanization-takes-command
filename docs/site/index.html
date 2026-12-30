@@ -1604,7 +1604,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       MTC / BACKEND ARCHITECTURE &amp; MENTAL MODEL
-      <span class="brand-tag">v0.8.1 · Go 1.27.5 · PG 17</span>
+      <span class="brand-tag">v0.9.0 · Go 1.27.5 · PG 17</span>
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
@@ -1636,7 +1636,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </ol>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
-      Release: <code>mtc@v0.8.1</code><br>
+      Release: <code>mtc@v0.9.0</code><br>
       Linux CI: green (PG 17)<br>
       Consumer: <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a><br>
       <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live X-Ray ↗</a> · 0 <code>nolint</code>
@@ -2463,6 +2463,10 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
         <strong>Scoped Agent Credentials &amp; Instant Multi-Replica Kill Switch (<code>v0.7.0</code> / <code>v0.8.0</code>):</strong>
         Automated callers with <code>platform.Identity.AgentID</code> resolve against the live <code>platform.Agents</code> registry (<code>Deps.Agents</code>, backed by <code>public.agent_credentials</code> in <code>platform/host</code>) on every request, not stale bearer claims. Requests fail closed with <code>403</code> when the registry is nil, the agent is unregistered, <code>OwnerID</code> is empty, or the feature is outside its <code>Features</code> allowlist. Setting <code>Active: false</code> with <code>postgres.NewAgents(pool).Revoke(ctx, id)</code> blocks that agent on its next request across replicas (<code>403</code> and <code>mtc_agent_revoked_rejections_total</code>), without affecting its human owner or sibling agents. Outbox audit records include <code>actor: "agent:&lt;id&gt;"</code>, <code>agentId</code>, and <code>ownerId</code>; idempotency keys use <code>identity.Principal()</code>. Human callers (<code>AgentID == ""</code>) add zero allocations: <code>BenchmarkStepsDispatchNoDB</code> remains <code>45 allocs/op</code>.
       </div>
+      <div class="callout">
+        <strong>Contextual Access &amp; Durable Flows (<code>v0.9.0</code>):</strong>
+        <code>CheckAccess</code> evaluates current authority, including on <code>Once</code> replay hits and flow and tracked status requests. Optional access auditing records allow and deny decisions outside the business transaction, so a denial or rollback does not erase the decision. Tagged fields are checked against feature classification limits, with an optional consumer-defined taxonomy; shared caches reject contextual access and non-public classifications. For deferred flows, <code>Revalidate</code> checks authority before dispatch and <code>OnPollDone</code> commits business writes with the guarded state transition and outbox. Opt-in business journeys describe graphs in <code>journeys/&lt;id&gt;/&lt;version&gt;/journey.json</code>; CLI and read-only MCP inspection audit their feature bindings, delivery claims, and restricted classes.
+      </div>
     </section>
 
         <section id="durability" class="band">
@@ -2885,7 +2889,7 @@ mtc architecture &amp; invariant audit
         <details>
           <summary>Is it production-ready / how do you deploy it?</summary>
           <div class="accordion-body">
-            <p><code>v0.8.1</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
+            <p><code>v0.9.0</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
           </div>
         </details>
         <details>
@@ -3027,7 +3031,7 @@ mtc architecture &amp; invariant audit
 <p class="band signoff">Built with love and class hatred, like everything else I do <span class="sym">☭</span></p>
 </div>
 <footer class="doc-foot">
-  <span>Mechanization Takes Command (<code>mtc@v0.8.1</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
+  <span>Mechanization Takes Command (<code>mtc@v0.9.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
   <span><a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mechanization-takes-command</a> · <a href="https://everything-dies.github.io/mechanization-takes-command/llms.txt" target="_blank" rel="noopener">llms.txt ↗</a> · <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a> · <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live WebGL2 X-Ray ↗</a> · <a href="https://fernandocamargo.github.io/hotel-twin/client.ts" target="_blank" rel="noopener">client.ts ↗</a></span>
 </footer>
 

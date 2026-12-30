@@ -442,6 +442,47 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `response.format` | `json` (default) or `file`; file output requires `Format`. |
 | `response.maxBytes` | maximum buffered bytes for a file response. |
 
+### Contextual access, classification and adapters
+
+| `feature.json` field | Behavior |
+|---|---|
+| `access` | `"contextual"` requires `CheckAccess` to evaluate current authority. |
+| `accessAudit` | Records access decisions using `Dependencies.AccessAuditor`. |
+| `accessAuditMandatory` | Fails the request if the access decision cannot be recorded. |
+| `denyAgents` | Rejects agent callers. |
+| `allowedClasses` | Explicitly allowed field classifications. |
+| `maxClass` | Highest allowed classification in the compiler's ordered taxonomy. |
+
+`CheckAccess(ctx context.Context, env factory.ReadEnv, caller platform.Identity, req factory.AccessRequest) (factory.AccessDecision, error)` runs in a read-only transaction. Checks cover requests and idempotent `Once` replay hits, as well as flow status/decide and tracked status routes. Configure `postgres.NewAccessAuditor(pool)` as `Dependencies.AccessAuditor`; it writes append-only decisions to `public.access_audit` outside the business transaction. The production host supplies it by default. `factory.ProblemError` carries structured details rendered as a JSON error response.
+
+A struct field tagged `mtc:"class=<name>"` is checked against the feature's `allowedClasses` or `maxClass`. The compiler rejects `"cache": {"scope": "shared", ...}` when contextual access or non-public classes are allowed. The default ordered classes are `public`, `internal`, `restricted`, and `secret`, with `public` and `internal` allowed by default. An optional `store/classes.json` replaces this policy: `classes` is the ordered list, `defaultAllowed` is the default list, `publicClass` names the public class (defaulting to the first), and `restricted` identifies restricted classes for journey auditing.
+
+For a flow, `Revalidate(ctx context.Context, env factory.ReadEnv, state State) (factory.AccessDecision, error)` checks authority immediately before deferred dispatch. A denial stops transmission. `OnPollDone(ctx context.Context, env factory.Env, state State, result Result) error` runs domain writes with the completion transition and outbox in one transaction; stale versions and expired deadlines prevent completion.
+
+```go
+func CheckAccess(ctx context.Context, env factory.ReadEnv, caller platform.Identity, req factory.AccessRequest) (factory.AccessDecision, error)
+func Revalidate(ctx context.Context, env factory.ReadEnv, state State) (factory.AccessDecision, error)
+func OnPollDone(ctx context.Context, env factory.Env, state State, result Result) error
+```
+
+For an injected Go service, declare `"protocol": "adapter"` and `"interface": "InterfaceName"` in `services/<name>/service.json`. The interface is exposed through `app.Services` and supplied by the host. Normal service call policy fields remain required.
+
+Agent JWTs require matching `token_use: "agent"` and non-empty `agent_id` claims. The optional comma-separated `SC_AGENT_JWT_ISSUERS` restricts agent issuers after ordinary JWT verification; `Tokens.SetAgentIssuers` sets the allowlist programmatically.
+
+The OpenAPI generator includes a `Problem` schema. The generated TypeScript client's `withMeta` methods return `MTCResponse<T>`; it exports `MTCProblem` and throws `MTCError` with an `unknown` body.
+
+### Opt-in business journeys
+
+Place each declaration at `journeys/<id>/<version>/journey.json`. The graph binds steps to features, describes exits and terminals, and may declare owners, deadlines, evidence, delivery claims and scenarios. Human steps (`"human": true`) require a declared accountable owner; automated steps do not require placeholder owners, deadlines or evidence. The audit checks graph structure, feature bindings, delivery sinks and restricted classes with diagnostics `J001`–`J006`. Confidence levels are `declared`, `structurally_checked`, `observed_in_test` and `externally_confirmed`; structural checks do not establish external confirmation.
+
+- `go tool mtc -journeys-json` emits declarations and audit JSON.
+- `go tool mtc -journey-audit -fail-on ERROR` audits declarations.
+- `go tool mtc -journey-diff -diff-format md -fail-on ERROR <base> <head>` compares snapshots or directories; `-diff-format json` emits JSON.
+- `go tool mtc -journey-manual -journey-role <role>` renders manuals filtered by owner; omit the role for all steps.
+- The read-only MCP server exposes `mtc_journeys`, `mtc_journey_audit` and `mtc://journeys`.
+
+Consumers without `journeys/` do not opt in.
+
 ### 2.2 The order of the pipeline
 
 `Start` evaluates the environment and region gates before publishing routes. A skipped feature has no route, including any associated status route. Each skipped feature logs `feature.skipped` with its name, region, environment and reason.

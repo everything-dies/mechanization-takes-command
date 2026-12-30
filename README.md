@@ -32,6 +32,27 @@ Automated callers that authenticate with an `AgentID` on `platform.Identity` are
 - **Single-agent kill switch:** Setting `Active: false` (via `postgres.NewAgents(pool).Revoke(ctx, id)` in production or `fake.Agents.Revoke(id)` in tests) revokes that agent immediately across replicas on the next request (`403` + OpenTelemetry counter `mtc_agent_revoked_rejections_total`) without affecting its human `OwnerID` or sibling agents. `platform/host` wires `postgres.NewAgents(pool)` by default.
 - **Audit & idempotency attribution:** Outbox audit records emit `actor: "agent:<id>"`, `agentId`, and `ownerId`, and idempotency keys are scoped to the agent principal (`identity.Principal()`). Human callers (`AgentID == ""`) incur zero additional allocations on the dispatch hot path.
 
+## Authorization, classification and durable flows
+
+- **Contextual access:** Set `"access": "contextual"` to require `CheckAccess` against current state. The runtime checks access again on `Once` replay hits and on flow and tracked status routes. `"denyAgents": true` blocks agent callers. `"accessAudit": true` records decisions; `"accessAuditMandatory": true` fails closed if recording fails. `postgres.NewAccessAuditor(pool)` records outside the business transaction, so denials and decisions survive rollback.
+- **Field classification:** Tag fields with `mtc:"class=<name>"` and declare `allowedClasses` or an ordered `maxClass` in `feature.json`; generation checks the tagged fields and rejects shared caching when non-public classes or contextual access are allowed. The default classes are `public`, `internal`, `restricted`, and `secret`; consumers can define their own in `store/classes.json`.
+- **Deferred work:** A flow's `Revalidate` checks authority before dispatch; a denial stops transmission. `OnPollDone` runs business writes and the transition in the same transaction, guarded against stale or expired runs.
+- **Adapter handles:** A `services/<name>/service.json` with `"protocol": "adapter"` and `"interface"` names a Go interface injected into `app.Services`, without an HTTP or gRPC contract.
+- **Agent token issuers:** `SC_AGENT_JWT_ISSUERS` optionally restricts verified agent token issuers. Agent identity requires both `token_use: "agent"` and a non-empty `agent_id`.
+
+## Opt-in business journeys
+
+Declare graphs in `journeys/<id>/<version>/journey.json`. The audit checks bindings against features, delivery sinks and restricted classes (diagnostics `J001`–`J006`). Human steps require an accountable owner; automated steps need no placeholder owners, deadlines or evidence. Confidence ranges from declared to externally confirmed.
+
+```sh
+go tool mtc -journeys-json
+go tool mtc -journey-audit -fail-on ERROR
+go tool mtc -journey-diff -diff-format md -fail-on ERROR base.json head.json
+go tool mtc -journey-manual -journey-role operator
+```
+
+The read-only MCP tools `mtc_journeys` and `mtc_journey_audit`, and resource `mtc://journeys`, expose journey inspection. Consumers without a `journeys/` directory do not opt in.
+
 ## Quick start
 
 From a checkout with Go 1.27.5, a C compiler and a disposable PostgreSQL 17 / PostGIS 3.5 server, run the following. Set `STORETEST_DATABASE_URL` privately to an administrative connection that can create roles and databases. With it unset, the test fixture starts a container through Docker.
@@ -81,7 +102,7 @@ Because every route, schema, table handle, flow guard, saga step, and outbox top
 go tool mtc -audit          # static security, isolation, and guardrail inventory (-audit-json for CI)
 go tool mtc -graph          # deterministic Mermaid topology of features, tables, flows, and topics
 go tool mtc -openapi        # deterministic OpenAPI 3.1.0 JSON derived from Go types and feature.json
-go tool mtc -ts-client      # zero-dependency strict TypeScript fetch client derived from Go types
+go tool mtc -ts-client      # strict TypeScript fetch client; withMeta exposes response metadata
 go tool mtc -lint-migrations # zero-downtime PostgreSQL 17 migration safety linter (-lint-migrations-json, -fail-on)
 go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
 go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model

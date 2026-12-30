@@ -1,0 +1,136 @@
+# Copy-paste PR architectural regression gate for any mtc consumer repository.
+# Place this file at .github/workflows/mtc-pr-gate.yml.
+#
+# On every pull request against main, it:
+# 1. Runs `go tool mtc -audit` and `go tool mtc -lint-migrations`
+# 2. Compares base vs head anatomy snapshots via `go tool mtc -anatomy-diff`
+# 3. Posts (or updates) a single sticky PR comment with the blast-radius report
+# 4. Fails the check if new CRITICAL/HIGH static forensic findings or ERROR migration hazards appear
+
+name: MTC PR Architecture Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: mtc-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  anatomy-gate:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Populate module cache
+        run: go mod download
+
+      - name: Build head anatomy, audit, and migration lint
+        id: head
+        run: |
+          set +e
+          go tool mtc -audit > /tmp/mtc-audit.txt 2>&1
+          AUDIT_EXIT=$?
+          go tool mtc -lint-migrations -fail-on ERROR > /tmp/mtc-mig.txt 2>&1
+          MIG_EXIT=$?
+          go tool mtc -anatomy-json > /tmp/head-anatomy.json
+          ANAT_EXIT=$?
+          echo "audit_exit=$AUDIT_EXIT" >> "$GITHUB_OUTPUT"
+          echo "mig_exit=$MIG_EXIT" >> "$GITHUB_OUTPUT"
+          echo "anat_exit=$ANAT_EXIT" >> "$GITHUB_OUTPUT"
+
+      - name: Build base anatomy from PR base SHA
+        if: steps.head.outputs.anat_exit == '0'
+        run: |
+          git worktree add --detach /tmp/mtc-base "${{ github.event.pull_request.base.sha }}"
+          (cd /tmp/mtc-base && go tool mtc -anatomy-json > /tmp/base-anatomy.json)
+          git worktree remove --force /tmp/mtc-base
+
+      - name: Compute PR blast-radius diff (-fail-on HIGH)
+        id: diff
+        if: steps.head.outputs.anat_exit == '0'
+        run: |
+          set +e
+          go tool mtc -anatomy-diff -fail-on HIGH /tmp/base-anatomy.json /tmp/head-anatomy.json > /tmp/mtc-diff.md 2>/tmp/mtc-diff.err
+          DIFF_EXIT=$?
+          echo "diff_exit=$DIFF_EXIT" >> "$GITHUB_OUTPUT"
+
+      - name: Post or update sticky PR comment
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- mtc-pr-anatomy-gate -->';
+            const read = (p, fallback) => {
+              try { return fs.readFileSync(p, 'utf8').trim(); } catch { return fallback; }
+            };
+            const diffMd = read('/tmp/mtc-diff.md', '_Anatomy diff unavailable._');
+            const migTxt = read('/tmp/mtc-mig.txt', '_Migration lint unavailable._');
+            const auditTxt = read('/tmp/mtc-audit.txt', '_Audit unavailable._');
+            const diffExit = '${{ steps.diff.outputs.diff_exit }}';
+            const migExit = '${{ steps.head.outputs.mig_exit }}';
+            const auditExit = '${{ steps.head.outputs.audit_exit }}';
+            const status = (diffExit === '0' && migExit === '0' && auditExit === '0') ? 'PASS' : 'FAILED';
+
+            const body = [
+              marker,
+              `## MTC Architecture Gate: **${status}**`,
+              '',
+              diffMd,
+              '',
+              '<details><summary>Zero-Downtime Migration Lint (<code>go tool mtc -lint-migrations</code>)</summary>',
+              '',
+              '```text',
+              migTxt.slice(0, 12000),
+              '```',
+              '</details>',
+              '',
+              '<details><summary>Architecture &amp; Invariant Audit (<code>go tool mtc -audit</code>)</summary>',
+              '',
+              '```text',
+              auditTxt.slice(0, 8000),
+              '```',
+              '</details>',
+            ].join('\n');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+      - name: Enforce gate exit codes
+        run: |
+          if [ "${{ steps.head.outputs.audit_exit }}" != "0" ]; then
+            echo "mtc -audit failed" >&2
+            exit 1
+          fi
+          if [ "${{ steps.head.outputs.mig_exit }}" != "0" ]; then
+            echo "mtc -lint-migrations found ERROR-level migration hazards" >&2
+            exit 1
+          fi
+          if [ "${{ steps.diff.outputs.diff_exit }}" != "0" ]; then
+            echo "mtc -anatomy-diff found new HIGH/CRITICAL static forensic findings" >&2
+            exit 1
+          fi

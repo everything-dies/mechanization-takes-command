@@ -1,0 +1,14 @@
+examples/parking/go.mod
+  h_c82b19fdcb9818 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "697abb9304f9ea29df3dbade3c6d878ea99864f9",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

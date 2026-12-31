@@ -1,0 +1,69 @@
+factory/endpoint.go
+  s_ccd1e0897f665d::t_6574bfe1ab418f 295
+  s_07c63ae181ee65::t_45d5238a5da7fb 107,301
+  s_ccd1e0897f665d::t_fb3060919da045 389
+  s_ccd1e0897f665d::t_5fcd7533eb3e3e 300,302,308,315,377,382,416,440,471,480,494,544
+  s_07c63ae181ee65::t_ef77c22729ad25 1001-1005
+factory/ask.go
+  s_07c63ae181ee65::t_f09bcfcfef92c7 31,68-69
+  s_07c63ae181ee65::t_45d5238a5da7fb 30,70-71
+  s_07c63ae181ee65::t_571a54fe8e72f7 72
+platform/identity.go
+  s_07c63ae181ee65::t_45d5238a5da7fb 19,31-32,34-35,38,40
+  s_ccd1e0897f665d::t_4b3d49057638ad 10-18,20-25,33,39
+cmd/mtc/flow.go
+  s_07c63ae181ee65::t_168876fe15d19d 34-35
+  s_07c63ae181ee65::t_12dcc5cda09413 33
+cmd/mtc/generate_test.go
+  s_07c63ae181ee65::t_cd09c7b24c4496 317-319,324,326-328
+  s_07c63ae181ee65::t_462df1e6b674ec 325
+factory/flow.go
+  s_07c63ae181ee65::t_a1729eacb7a52b 397-399,439
+  s_07c63ae181ee65::t_45d5238a5da7fb 38-45,224-225,296,334,356-357
+  s_07c63ae181ee65::t_94e96f4946f4eb 385-386
+  s_07c63ae181ee65::t_168876fe15d19d 390-396,402-403,406,409-411,434-438,440-442
+  s_ccd1e0897f665d::t_78693291868fe0 416-422,433
+  s_ccd1e0897f665d::t_f9e2c87d430535 37,407-408
+factory/access.go
+  s_07c63ae181ee65::t_45d5238a5da7fb 47-51,59,63-64,88-89,94-96,105,107
+  s_07c63ae181ee65::t_78edeca289c77c 79-84
+factory/tenant.go
+  s_07c63ae181ee65::t_928a9a7e04e71a 85-92
+factory/access_test.go
+  s_07c63ae181ee65::t_79394164207692 166,198-202,204-212
+  s_07c63ae181ee65::t_45d5238a5da7fb 51
+  s_ccd1e0897f665d::t_e3b3eed983f023 161-165,167-197,203
+factory/tracked.go
+  s_07c63ae181ee65::t_45d5238a5da7fb 108,219-220
+factory/flow_review_test.go
+  s_ccd1e0897f665d::t_396428ba479488 5-86
+  s_ccd1e0897f665d::t_3bf3ba130c106e 1-4
+cmd/mtc/classify_test.go
+  s_07c63ae181ee65::t_0ac5a9d8070a39 178-201
+cmd/mtc/vocabulary.go
+  s_07c63ae181ee65::t_a2fe4b12908b15 553
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "66c6a19831f7cf8f44a3b922a041c4bf891ab7fc",
+  "prompts": {},
+  "sessions": {
+    "s_07c63ae181ee65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c98f-eed4-74b2-b173-8fdea60b3b84",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_ccd1e0897f665d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c99a-7751-7513-a31a-b7332d3b5fb6",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

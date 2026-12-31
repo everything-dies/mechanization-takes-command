@@ -1,0 +1,14 @@
+.github/FUNDING.yml
+  h_c82b19fdcb9818 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9c24770e790e9338e2461a23e3682628ed4b394b",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

@@ -1,6 +1,8 @@
 # Mechanization Takes Command
 
 
+**v0.12.0:** Audit reports include a Trusted-Base / Escape-Hatch Ledger and transitive call-graph effect checks for transactional and pure contracts. Anatomy diffs surface new effects as high-severity findings.
+
 **v0.11.0:** Declarative step-up MFA contracts (`requireMFA`, `maxAuthAge`) run before transactions and idempotency replays, returning structured `403` `step_up_required` problems. OIDC strength claims `sid`, `amr`, and `auth_time` populate `platform.Identity` (`SessionID`, `AuthMethods`, `AuthTime`, `HasMFA()`, `AuthFresh()`). The minimal `host.Settings.WrapHandler` hook extends HTTP handling for official satellites. Generated `-ts-client` clients support BFF cookies without `localStorage` through `credentials: "include"`, optional `getToken`, and an `onAuthChallenge` single-retry hook for step-up MFA.
 
 **v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.

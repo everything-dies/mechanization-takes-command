@@ -176,3 +176,38 @@ func TestPromptCacheErrorOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedBasePromptCachePaths(t *testing.T) {
+	var previous []byte
+	for range 2 {
+		root := t.TempDir()
+		dir := filepath.Join(root, "features", "route")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for name, content := range map[string]string{
+			filepath.Join(root, "go.mod"):      "module example.test/cache\n\ngo 1.26\n",
+			filepath.Join(dir, "feature.json"): `{"auth":{"kind":"none"}}`,
+			filepath.Join(dir, "contracts.go"): "package route\nimport \"time\"\nfunc Apply() { time.Sleep(1) }\n",
+		} {
+			if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		report, _, err := buildAuditReport(root, filepath.Join(root, "features"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(report.TrustedBase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(root)) || len(report.TrustedBase) == 0 {
+			t.Fatalf("invalid ledger paths: %s", data)
+		}
+		if previous != nil && !bytes.Equal(previous, data) {
+			t.Fatalf("ledger differs: %s != %s", previous, data)
+		}
+		previous = data
+	}
+}

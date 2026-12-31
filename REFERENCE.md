@@ -1615,3 +1615,7 @@ A flow may declare `"review": {"distinctApprover": true, "denyAgents": true}`.  
 `Identity.IsDelegated()` identifies a caller with an impersonator in `Identity.Delegation`, a `*platform.Delegation` containing `ImpersonatorID`, optional `Ticket`, and optional `Reason`. `Identity.Principal()` includes both the impersonator and represented user. Delegated access is read-only and requires an access audit; `"denyDelegated"` blocks it entirely.
 
 `platform/repro` captures bundles, sanitizes them with a caller-provided policy, and provides `LoadBundle`, `SaveBundle`, `NewMockHandler`, and `WriteTSFixture`. Review the policy and sanitized output before sharing. `go tool mtc -repro-serve [-repro-addr 127.0.0.1:8089] bundle.json` serves sanitized bundles with an inventory at `/__mtc_repro`; `go tool mtc -repro-ts bundle.json` emits a TypeScript `createReproFetch()` fixture. Both accept multiple bundle files.
+
+### Transitive effects and trusted base (v0.12.0)
+
+`mtc -audit` inventories public routes, no-op authorization, adapter boundaries, lint suppressions, and ambient effects reachable from transactional and pure contracts. Findings include workspace-relative locations and call chains. Anatomy snapshots include the ledger; `-anatomy-diff -fail-on HIGH` reports newly introduced transitive effects. Outside-transaction hooks are excluded from effect analysis. The syntactic call graph resolves named functions and explicitly typed concrete receivers; calls through function values, interfaces, or inferred receiver types may be missed.

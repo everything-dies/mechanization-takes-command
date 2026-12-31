@@ -63,6 +63,10 @@ type AnatomyDiff struct {
 		Added   []AnatomyDiffEdge `json:"added"`
 		Removed []AnatomyDiffEdge `json:"removed"`
 	} `json:"edges"`
+	TrustedBase struct {
+		Added   []TrustedBaseEntry `json:"added"`
+		Removed []TrustedBaseEntry `json:"removed"`
+	} `json:"trustedBase"`
 	Findings struct {
 		Added    []AnatomyFinding `json:"added"`
 		Resolved []AnatomyFinding `json:"resolved"`
@@ -229,6 +233,17 @@ func diffAnatomy(base, head AnatomyModel) AnatomyDiff {
 			d.Edges.Removed = append(d.Edges.Removed, diffEdge(bed[k], domains(base)))
 		}
 	}
+	baseTrusted, headTrusted := indexed(base.Audit.TrustedBase, func(e TrustedBaseEntry) string { return encoded(e) }), indexed(head.Audit.TrustedBase, func(e TrustedBaseEntry) string { return encoded(e) })
+	for _, k := range keys(headTrusted) {
+		if _, ok := baseTrusted[k]; !ok {
+			d.TrustedBase.Added = append(d.TrustedBase.Added, headTrusted[k])
+		}
+	}
+	for _, k := range keys(baseTrusted) {
+		if _, ok := headTrusted[k]; !ok {
+			d.TrustedBase.Removed = append(d.TrustedBase.Removed, baseTrusted[k])
+		}
+	}
 	bfind, hfind := indexed(base.Findings, findingKey), indexed(head.Findings, findingKey)
 	d.Summary.NewBySeverity = map[string]int{}
 	for _, k := range keys(hfind) {
@@ -290,6 +305,17 @@ func writeAnatomyDiffMarkdown(w io.Writer, d AnatomyDiff) error {
 				fmt.Fprintf(&b, " — %s", strings.Join(f.Targets, ", "))
 			}
 			b.WriteByte('\n')
+		}
+	}
+	if len(d.TrustedBase.Added)+len(d.TrustedBase.Removed) > 0 {
+		b.WriteString("\n## Trusted base / escape hatches\n\n")
+		for _, section := range []struct {
+			name    string
+			entries []TrustedBaseEntry
+		}{{"Added", d.TrustedBase.Added}, {"Removed", d.TrustedBase.Removed}} {
+			for _, entry := range section.entries {
+				fmt.Fprintf(&b, "- %s: [%s] %s (`%s:%d`): %s\n", section.name, entry.Severity, entry.Category, entry.File, entry.Line, entry.Detail)
+			}
 		}
 	}
 	b.WriteString("\n## Table heat changes\n\n")

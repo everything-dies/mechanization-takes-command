@@ -13,25 +13,26 @@ import (
 
 // AuditReport is the deterministic architectural and security inventory of an mtc service.
 type AuditReport struct {
-	Features         int            `json:"features"`
-	ByKind           map[string]int `json:"byKind"`
-	HTTPByWork       map[string]int `json:"httpByWork"`
-	TenantScoped     int            `json:"tenantScoped"`
-	Regional         int            `json:"regional"`
-	FanoutTenants    int            `json:"fanoutTenants"`
-	Serializable     int            `json:"serializable"`
-	Idempotent       int            `json:"idempotent"`
-	Cached           int            `json:"cached"`
-	Audited          int            `json:"audited"`
-	PartnerHMAC      int            `json:"partnerHmac"`
-	Tracked          int            `json:"tracked"`
-	Replay           int            `json:"replay"`
-	MultipartOrRaw   int            `json:"multipartOrRaw"`
-	GuardedTables    []string       `json:"guardedTables"`
-	ExternalServices []string       `json:"externalServices"`
-	OutboxSinks      []string       `json:"outboxSinks"`
-	PublishedTopics  []string       `json:"publishedTopics"`
-	ASTGuardrails    string         `json:"astGuardrails"`
+	TrustedBase      []TrustedBaseEntry `json:"trustedBase,omitempty"`
+	Features         int                `json:"features"`
+	ByKind           map[string]int     `json:"byKind"`
+	HTTPByWork       map[string]int     `json:"httpByWork"`
+	TenantScoped     int                `json:"tenantScoped"`
+	Regional         int                `json:"regional"`
+	FanoutTenants    int                `json:"fanoutTenants"`
+	Serializable     int                `json:"serializable"`
+	Idempotent       int                `json:"idempotent"`
+	Cached           int                `json:"cached"`
+	Audited          int                `json:"audited"`
+	PartnerHMAC      int                `json:"partnerHmac"`
+	Tracked          int                `json:"tracked"`
+	Replay           int                `json:"replay"`
+	MultipartOrRaw   int                `json:"multipartOrRaw"`
+	GuardedTables    []string           `json:"guardedTables"`
+	ExternalServices []string           `json:"externalServices"`
+	OutboxSinks      []string           `json:"outboxSinks"`
+	PublishedTopics  []string           `json:"publishedTopics"`
+	ASTGuardrails    string             `json:"astGuardrails"`
 }
 
 type auditManifest struct {
@@ -102,11 +103,16 @@ func buildAuditReport(root, featuresDir string) (AuditReport, []auditedFeature, 
 	if err != nil {
 		return AuditReport{}, nil, err
 	}
+	trustedBase, err := collectTrustedBase(root, featuresDir, items)
+	if err != nil {
+		return AuditReport{}, nil, err
+	}
 	sinks, err := readSinkCatalog(root)
 	if err != nil {
 		return AuditReport{}, nil, err
 	}
 	report := AuditReport{
+		TrustedBase:      trustedBase,
 		Features:         len(items),
 		ByKind:           map[string]int{},
 		HTTPByWork:       map[string]int{},
@@ -182,7 +188,7 @@ func buildAuditReport(root, featuresDir string) (AuditReport, []auditedFeature, 
 func writeAuditText(w io.Writer, report AuditReport) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "mtc architecture & invariant audit\n")
-	fmt.Fprintf(&b, "  ast guardrails : %s (0 forbidden imports, 0 wall-clock calls, 0 direct clients)\n", report.ASTGuardrails)
+	fmt.Fprintf(&b, "  ast guardrails : %s (direct checks)\n", report.ASTGuardrails)
 	fmt.Fprintf(&b, "  total features : %d\n", report.Features)
 	fmt.Fprintf(&b, "  by kind        : %s\n", formatCounts(report.ByKind))
 	if len(report.HTTPByWork) > 0 {
@@ -196,6 +202,14 @@ func writeAuditText(w io.Writer, report AuditReport) error {
 	fmt.Fprintf(&b, "  outside calls  : %s\n", formatList(report.ExternalServices))
 	fmt.Fprintf(&b, "  outbox sinks   : %s\n", formatList(report.OutboxSinks))
 	fmt.Fprintf(&b, "  topics         : %s\n", formatList(report.PublishedTopics))
+	if len(report.TrustedBase) == 0 {
+		b.WriteString("  Trusted Base: 0 escape hatches\n")
+	} else {
+		fmt.Fprintf(&b, "\nTrusted Base / Escape Hatches (%d)\n", len(report.TrustedBase))
+		for _, entry := range report.TrustedBase {
+			fmt.Fprintf(&b, "  [%s] %s %s:%d: %s\n", entry.Severity, entry.Category, entry.File, entry.Line, entry.Detail)
+		}
+	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }

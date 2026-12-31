@@ -185,6 +185,8 @@ type AnatomyTopic struct {
 }
 
 type AnatomyFinding struct {
+	Category string   `json:"category,omitempty"`
+	Feature  string   `json:"feature,omitempty"`
 	Severity string   `json:"severity"`
 	Code     string   `json:"code"`
 	Title    string   `json:"title"`

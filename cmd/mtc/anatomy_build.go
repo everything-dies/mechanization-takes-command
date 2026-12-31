@@ -513,6 +513,11 @@ func buildAnatomy(root, featuresDir string) (AnatomyModel, error) {
 	})
 
 	findings := computeContentionAndFindings(tableMap, featByID, edges, cyclicGroups, featureLocks, topicSet)
+	for _, entry := range auditReport.TrustedBase {
+		if entry.Category == "transitive_effect" {
+			findings = append(findings, AnatomyFinding{Severity: "HIGH", Category: "transitive-effect", Feature: entry.Feature, Code: "transitive-effect", Title: entry.Detail, Detail: fmt.Sprintf("%s:%d", entry.File, entry.Line), Targets: []string{"f:" + entry.Feature}})
+		}
+	}
 
 	tables := make([]AnatomyTable, 0, len(tableMap))
 	for _, name := range slices.Sorted(maps.Keys(tableMap)) {

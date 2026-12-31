@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -30,6 +31,41 @@ func TestMetricsRendering(test *testing.T) {
 	for _, want := range []string{"# TYPE mtc_agent_revoked_rejections_total counter", `mtc_agent_revoked_rejections_total{reason="revoked"} 2`, "active_agents 3", "request_seconds_bucket{le=\"+Inf\"} 1", "request_seconds_sum 0.5", "request_seconds_count 1"} {
 		if !strings.Contains(w.Body.String(), want) {
 			test.Errorf("missing %q in %s", want, w.Body.String())
+		}
+	}
+}
+
+func TestPoolMetricsRendering(test *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = provider.Shutdown(context.Background()) }()
+	reg, err := registerPoolMetrics(provider.Meter("test"), func() poolStatSnapshot {
+		return poolStatSnapshot{
+			acquired:        6,
+			idle:            2,
+			total:           8,
+			max:             16,
+			emptyAcquires:   4,
+			acquireDuration: 250 * time.Millisecond,
+		}
+	})
+	if err != nil {
+		test.Fatal(err)
+	}
+	defer func() { _ = reg.Unregister() }()
+	w := httptest.NewRecorder()
+	metricsHandler(reader).ServeHTTP(w, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/metrics", nil))
+	body := w.Body.String()
+	for _, want := range []string{
+		"db_pool_acquired_connections 6",
+		"db_pool_idle_connections 2",
+		"db_pool_total_connections 8",
+		"db_pool_max_connections 16",
+		"db_pool_empty_acquires_total 4",
+		"db_pool_acquire_duration_seconds_total 0.25",
+	} {
+		if !strings.Contains(body, want) {
+			test.Errorf("missing %q in %s", want, body)
 		}
 	}
 }

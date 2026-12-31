@@ -4,11 +4,13 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -73,9 +75,27 @@ type Logger interface {
 	Log(ctx context.Context, event string, fields map[string]any)
 }
 
+// RequestLogger is an optional fast path for structured HTTP request logs without per-request map allocation.
+type RequestLogger interface {
+	LogRequest(ctx context.Context, event, tenant string, status int, route, caller string)
+}
+
 // ---- HTTP helpers ------------------------------------------------------------------------------------------------
 
 var jsonNewline = []byte{'\n'}
+
+type jsonWriteBuffer struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var jsonWritePool = sync.Pool{
+	New: func() any {
+		w := &jsonWriteBuffer{}
+		w.enc = json.NewEncoder(&w.buf)
+		return w
+	},
+}
 
 type errorPayload struct {
 	Error string `json:"error"`
@@ -90,7 +110,16 @@ func WriteJSON(writer http.ResponseWriter, status int, body any) {
 		_, _ = writer.Write(jsonNewline)
 		return
 	}
-	_ = json.NewEncoder(writer).Encode(body)
+	pooled, _ := jsonWritePool.Get().(*jsonWriteBuffer)
+	pooled.buf.Reset()
+	err := pooled.enc.Encode(body)
+	if err == nil {
+		_, _ = writer.Write(pooled.buf.Bytes())
+		if pooled.buf.Cap() <= 64<<10 {
+			pooled.buf.Reset()
+			jsonWritePool.Put(pooled)
+		}
+	}
 }
 
 // WriteStatus writes the safe public status envelope for tracked work.

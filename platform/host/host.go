@@ -172,6 +172,12 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		return err
 	}
 	poolRef.Store(pool)
+	if poolReg, regErr := registerPoolMetrics(deps.Meter, pgxPoolSnapshot(pool)); regErr != nil {
+		pool.Close()
+		return regErr
+	} else if poolReg != nil {
+		closeResources = append(closeResources, func(context.Context) error { return poolReg.Unregister() })
+	}
 	closeResources = append(closeResources, func(context.Context) error {
 		pool.Close()
 		return nil

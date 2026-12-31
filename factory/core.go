@@ -242,6 +242,10 @@ func (runtime *Runtime) Log(ctx context.Context, event string, tenant string, st
 }
 
 func (runtime *Runtime) logRequest(ctx context.Context, event string, tenant string, status int, route string, caller string) {
+	if fast, ok := runtime.Deps.Logger.(platform.RequestLogger); ok {
+		fast.LogRequest(ctx, event, tenant, status, route, caller)
+		return
+	}
 	runtime.Deps.Logger.Log(ctx, event, map[string]any{
 		"tenant": tenant,
 		"status": status,
@@ -284,31 +288,38 @@ func Decode(request *http.Request, value any) ([]byte, error) {
 	return DecodeLimit(request, value, 1<<20)
 }
 
+type decodeScratch struct {
+	buf     bytes.Buffer
+	limited io.LimitedReader
+}
+
 var decodeBufPool = sync.Pool{
-	New: func() any { return new(bytes.Buffer) },
+	New: func() any { return new(decodeScratch) },
 }
 
 func decodeJSONLimit(body io.Reader, value any, limit int64) error {
 	if limit <= 0 {
 		return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
 	}
-	buf, _ := decodeBufPool.Get().(*bytes.Buffer)
-	buf.Reset()
+	scratch, _ := decodeBufPool.Get().(*decodeScratch)
+	scratch.buf.Reset()
+	scratch.limited.R = body
+	scratch.limited.N = limit + 1
 	defer func() {
-		if buf.Cap() <= 64<<10 {
-			buf.Reset()
-			decodeBufPool.Put(buf)
+		scratch.limited.R = nil
+		if scratch.buf.Cap() <= 64<<10 {
+			scratch.buf.Reset()
+			decodeBufPool.Put(scratch)
 		}
 	}()
-	limited := io.LimitedReader{R: body, N: limit + 1}
-	if _, err := buf.ReadFrom(&limited); err != nil {
+	if _, err := scratch.buf.ReadFrom(&scratch.limited); err != nil {
 		var maxError *http.MaxBytesError
 		if errors.As(err, &maxError) {
 			return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
 		}
 		return Status{http.StatusBadRequest, "the body cannot be read"}
 	}
-	raw := buf.Bytes()
+	raw := scratch.buf.Bytes()
 	if int64(len(raw)) > limit {
 		return Status{http.StatusRequestEntityTooLarge, "the body exceeds its size limit"}
 	}

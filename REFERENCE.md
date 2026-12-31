@@ -272,7 +272,7 @@ The host uses an already migrated PostgreSQL database and an application login t
 
 ### Vendor adapter hooks
 
-The v0.13.0+ core keeps vendor adapters in the official satellites `mtc-approvals`, `mtc-auth`, `mtc-realtime`, `mtc-graphql`, `mtc-blob`, `mtc-kafka`, and `mtc-pubsub`. Set `host.Settings.OpenFiles` for configured buckets, `OpenQueue` for a Pub/Sub project, and `OpenTopicSink` for push or broker sinks. Each opener supplies its cleanup function; queue cleanup uses `Close`. HTTP sinks are provided natively. See `examples/parking/cmd/host/main.go` for the published adapters' wiring.
+The v0.13.0+ core keeps vendor adapters and optional runtime guards in the official satellites `mtc-approvals`, `mtc-auth`, `mtc-realtime`, `mtc-graphql`, `mtc-guard`, `mtc-blob`, `mtc-kafka`, and `mtc-pubsub`. Set `host.Settings.OpenFiles` for configured buckets, `OpenQueue` for a Pub/Sub project, and `OpenTopicSink` for push or broker sinks. Each opener supplies its cleanup function; queue cleanup uses `Close`. HTTP sinks are provided natively. See `examples/parking/cmd/host/main.go` for the published adapters' wiring.
 
 ### Opt-in Business Journeys in Anatomy & MCP (`v0.14.0`)
 
@@ -281,6 +281,10 @@ When a service declares opt-in business journeys under `journeys/<id>/<version>/
 ### FK-Preserving Bug Obfuscation & PostgreSQL 17 Rehydration (`v0.15.0`)
 
 `platform/repro` preserves canonical UUID syntax during per-bundle ephemeral HMAC-SHA256 pseudonymization and rewrites matching segments in `Bundle.Path`, keeping parent/child foreign keys, tenant IDs, request payloads, and URL paths referentially aligned across tables while redacting sensitive fields. `repro.WriteSQL`, `repro.Rehydrate`, and `go tool mtc -repro-sql` (`-repro-table-order`, `-repro-on-conflict-nothing`) refuse unsanitized bundles, validate SQL identifiers, and emit deterministic PostgreSQL 17 seed transactions for local backend replay alongside `-repro-serve` and `-repro-ts` for frontend replay. `specs/tla/OutboxRelay.tla` and `outbox/model_test.go` add bounded TLA+/TLC and pure-Go exhaustive model + trace checks for outbox delivery safety and weak-fairness liveness.
+
+### Single-RTT Tenant Begin, Zero-Map Request Logging & Pool Saturation Metrics (`v0.16.0`)
+
+`platform/postgres` fuses `BEGIN <isolation> <access_mode>` with `SELECT set_config('app.tenant', '<tenant>', true)` into one simple-protocol wire round-trip whenever no regional lock is active and the tenant identifier matches the strict safe ASCII set (`[a-zA-Z0-9._:*@/-]`, length 1–128); any other tenant string or locked connection falls back to the parameterized two-statement path while keeping identical `FORCE RLS` semantics and `is_local = true` clearing on commit/rollback. `platform.RequestLogger` provides an optional map-free request logging fast path implemented by `platform.SlogLogger`, while `platform.WriteJSON` and `factory.decodeJSONLimit` pool hot encoding/decoding buffers. `platform/host` registers zero-hot-path-allocation OpenTelemetry observable metrics backed by `pgxpool.Stat()` (`db_pool_acquired_connections`, `db_pool_idle_connections`, `db_pool_total_connections`, `db_pool_max_connections`, `db_pool_empty_acquires_total`, `db_pool_acquire_duration_seconds_total`) on `/metrics`.
 
 ## Part 2. HTTP features
 

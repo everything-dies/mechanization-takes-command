@@ -62,14 +62,21 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 	if connection, ok := ctx.Value(lockedConnection{store}).(*pgx.Conn); ok {
 		database = connection
 	}
+	lock, hasRegionalLock := ctx.Value(regionalLockContext{store}).(regionalLock)
+	fusedTenant := !hasRegionalLock && isSafeInlineTenant(options.Tenant)
+	if fusedTenant {
+		nativeOptions.BeginQuery = fusedBeginSQL(nativeOptions.IsoLevel, nativeOptions.AccessMode, options.Tenant)
+	}
 	return mapError(pgx.BeginTxFunc(ctx, database, nativeOptions, func(native pgx.Tx) error {
-		if lock, ok := ctx.Value(regionalLockContext{store}).(regionalLock); ok {
+		if hasRegionalLock {
 			if err := lock.check(ctx, native); err != nil {
 				return err
 			}
 		}
-		if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
-			return err
+		if !fusedTenant {
+			if _, err := native.Exec(ctx, "SELECT set_config('app.tenant', $1, true)", options.Tenant); err != nil {
+				return err
+			}
 		}
 		scan := options.Scan
 		if scan == 0 {
@@ -77,6 +84,38 @@ func (store *Store) Transaction(ctx context.Context, options platform.TxOptions,
 		}
 		return work(&transaction{ctx: ctx, native: native, tenant: options.Tenant, scan: scan})
 	}))
+}
+
+func isSafeInlineTenant(tenant string) bool {
+	if len(tenant) == 0 || len(tenant) > 128 {
+		return false
+	}
+	for i := 0; i < len(tenant); i++ {
+		c := tenant[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		switch c {
+		case '-', '_', '.', ':', '*', '@', '/':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func fusedBeginSQL(iso pgx.TxIsoLevel, mode pgx.TxAccessMode, tenant string) string {
+	var b strings.Builder
+	b.Grow(len(tenant) + 96)
+	b.WriteString("begin isolation level ")
+	b.WriteString(string(iso))
+	b.WriteByte(' ')
+	b.WriteString(string(mode))
+	b.WriteString("; select set_config('app.tenant', '")
+	b.WriteString(tenant)
+	b.WriteString("', true)")
+	return b.String()
 }
 
 type transaction struct {

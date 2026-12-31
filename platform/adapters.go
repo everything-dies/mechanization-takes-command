@@ -23,6 +23,17 @@ func (logger SlogLogger) Log(ctx context.Context, event string, fields map[strin
 	logger.Logger.LogAttrs(ctx, slog.LevelInfo, event, attributes...)
 }
 
+// LogRequest writes a structured HTTP request log without allocating a map.
+func (logger SlogLogger) LogRequest(ctx context.Context, event, tenant string, status int, route, caller string) {
+	logger.Logger.LogAttrs(ctx, slog.LevelInfo, event,
+		slog.String("traceId", TraceID(ctx)),
+		slog.String("tenant", tenant),
+		slog.Int("status", status),
+		slog.String("route", route),
+		slog.String("caller", caller),
+	)
+}
+
 // WallClock uses wall time and respects cancellation during waits.
 type WallClock struct{}
 

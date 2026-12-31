@@ -1604,7 +1604,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       MTC / BACKEND ARCHITECTURE &amp; MENTAL MODEL
-      <span class="brand-tag">v0.15.0 · Go 1.27.5 · PG 17</span>
+      <span class="brand-tag">v0.16.0 · Go 1.27.5 · PG 17</span>
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
@@ -1636,7 +1636,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </ol>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
-      Release: <code>mtc@v0.15.0</code><br>
+      Release: <code>mtc@v0.16.0</code><br>
       FK-preserving UUID obfuscation, URL path sync, and deterministic PostgreSQL 17 bug rehydration (<code>-repro-sql</code>, <code>repro.Rehydrate</code>) plus TLA+/TLC-verified outbox model &amp; trace checks (1,722 reachable states).<br>
       Opt-in Business Journeys integrate into Anatomy (<code>-anatomy-json</code> / <code>-anatomy-diff</code>) and MCP (<code>mtc_blast_radius</code> affected journeys, <code>mtc_journey_diff</code>) with zero diff for non-adopters.<br>
       Audit includes a trusted-base escape-hatch ledger and transitive effect checks for transactional and pure contracts.<br>
@@ -2811,27 +2811,27 @@ mtc architecture &amp; invariant audit
             </tr>
             <tr>
               <td><code>BenchmarkStepsDispatchNoDB</code></td>
-              <td class="num">3.02 – 3.06 µs/op</td>
-              <td class="num">9,087 B · 45 allocs/op</td>
-              <td>Full <code>mtc</code> endpoint (Bearer auth + tenant + validation + zero-reflection dispatch + JSON). <code>pprof</code> pass cut <strong>-17 allocs/op &amp; -15.5% B/op</strong> (only <strong>+16 allocs / +0.8 µs</strong> above raw <code>net/http</code>; zero overhead when OTel <code>Tracer</code>/<code>Meter</code> unset).</td>
+              <td class="num">3.36 – 3.67 µs/op</td>
+              <td class="num">8,448 B · 44 allocs/op</td>
+              <td>Full <code>mtc</code> endpoint (Bearer auth + tenant + validation + zero-reflection dispatch + pooled JSON + zero-map <code>RequestLogger</code> on <code>SlogLogger</code>; only <strong>+15 allocs</strong> above raw <code>net/http</code>).</td>
             </tr>
             <tr>
               <td><code>BenchmarkStepsCachedHit</code></td>
-              <td class="num">3.61 – 3.78 µs/op</td>
-              <td class="num">8,879 B · 48 allocs/op</td>
-              <td>Path-bound <code>otter/v2</code> in-memory cache hit (cut <strong>-12 allocs/op &amp; -12.7% B/op</strong>); bypasses PostgreSQL and handler entirely.</td>
+              <td class="num">3.64 – 4.05 µs/op</td>
+              <td class="num">8,146 B · 47 allocs/op</td>
+              <td>Path-bound <code>otter/v2</code> in-memory cache hit; bypasses PostgreSQL and handler entirely.</td>
             </tr>
             <tr>
               <td><code>BenchmarkPostgresTenantRead/parallel</code></td>
-              <td class="num">2,785 – 2,914 req/s</td>
-              <td class="num">p50 3.3 ms · p99 6.7 ms</td>
-              <td>Indexed read through full HTTP stack + forced RLS on local Docker PostgreSQL 17.5.</td>
+              <td class="num">3,226 – 3,747 req/s</td>
+              <td class="num">p50 2.8 ms · p99 6.0 ms</td>
+              <td>Single-RTT fused <code>BEGIN; set_config('app.tenant', ...)</code> + indexed read + forced RLS on Docker PostgreSQL 17.5 (<strong>+60% throughput</strong> over 2-RTT begin).</td>
             </tr>
             <tr>
               <td><code>BenchmarkPostgresTenantWrite/parallel</code></td>
-              <td class="num">1,164 – 1,268 req/s</td>
-              <td class="num">p50 7.7 ms · p99 15.3 ms</td>
-              <td>Transactional write + audit log + River outbox enqueue in one atomic commit.</td>
+              <td class="num">1,269 – 1,790 req/s</td>
+              <td class="num">p50 6.8 ms · p99 15.9 ms</td>
+              <td>Single-RTT fused tenant begin + transactional write + audit log + River outbox enqueue in one atomic commit (serial write throughput <strong>+60%</strong>).</td>
             </tr>
             <tr>
               <td>Bulk <code>Replace</code> (PG 17 <code>MERGE</code>)</td>
@@ -2893,7 +2893,7 @@ mtc architecture &amp; invariant audit
         <details>
           <summary>Is it production-ready / how do you deploy it?</summary>
           <div class="accordion-body">
-            <p><code>v0.15.0</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
+            <p><code>v0.16.0</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
           </div>
         </details>
         <details>
@@ -3035,7 +3035,7 @@ mtc architecture &amp; invariant audit
 <p class="band signoff">Built with love and class hatred, like everything else I do <span class="sym">☭</span></p>
 </div>
 <footer class="doc-foot">
-  <span>Mechanization Takes Command (<code>mtc@v0.15.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
+  <span>Mechanization Takes Command (<code>mtc@v0.16.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
   <span><a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mechanization-takes-command</a> · <a href="https://everything-dies.github.io/mechanization-takes-command/llms.txt" target="_blank" rel="noopener">llms.txt ↗</a> · <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a> · <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live WebGL2 X-Ray ↗</a> · <a href="https://fernandocamargo.github.io/hotel-twin/client.ts" target="_blank" rel="noopener">client.ts ↗</a></span>
 </footer>
 

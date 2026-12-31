@@ -387,7 +387,7 @@ func TestTSClientMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fragment := range []string{"export interface MTCResponse<T>", "export interface MTCProblem", "Promise<string>", "Promise<MTCResponse<string>>", "withMeta:", `res.headers.get("etag")`, `res.headers.get("location")`, `res.headers.get("retry-after")`, `res.headers.get("x-trace-id")`} {
+	for _, fragment := range []string{"export interface MTCResponse<T>", "export interface MTCProblem", "Promise<string>", "Promise<MTCResponse<string>>", "withMeta:", "credentials?: RequestCredentials", "onAuthChallenge?:", "if (options.credentials !== undefined)", "fetchInit.credentials = options.credentials", "!retried && options.onAuthChallenge", `errorBody.code === "step_up_required"`, "retried = true", "await options.getToken()", `res.headers.get("etag")`, `res.headers.get("location")`, `res.headers.get("retry-after")`, `res.headers.get("x-trace-id")`} {
 		if !strings.Contains(code, fragment) {
 			t.Fatalf("missing %q", fragment)
 		}
@@ -423,11 +423,29 @@ func TestTSClientMetadataRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, want := range []string{"credentials?: RequestCredentials", "onAuthChallenge?:"} {
+		if !strings.Contains(code, want) {
+			t.Fatalf("generated client missing %q", want)
+		}
+	}
 	script := code + `
 const client = createClient({baseUrl: "https://example.test", fetch: async () => new Response('"answer"', {status: 201, headers: {etag: 'tag', location: '/item', 'retry-after': '5', 'x-trace-id': 'trace'}})});
 const data = await client.items();
 const meta = await client.withMeta.items();
 if (data !== 'answer' || meta.data !== 'answer' || meta.status !== 201 || meta.etag !== 'tag' || meta.location !== '/item' || meta.retryAfter !== '5' || meta.traceId !== 'trace' || meta.headers.get('etag') !== 'tag') throw new Error('metadata mismatch');
+let calls = 0, challenges = 0;
+const cookieClient = createClient({baseUrl: "https://example.test", credentials: "include",
+  onAuthChallenge: async (problem, response) => { challenges++; if (problem.code !== "step_up_required" || response.status !== 403) throw new Error("bad challenge"); return true; },
+  fetch: async (_, init) => { calls++; if (init?.credentials !== "include" || new Headers(init.headers).has("Authorization")) throw new Error("bad cookie request"); return calls === 1 ? new Response('{"error":"step up","code":"step_up_required"}', {status: 403, headers: {"content-type":"application/json"}}) : new Response('"ok"'); }
+});
+if (await cookieClient.items() !== "ok" || calls !== 2 || challenges !== 1) throw new Error("retry failed");
+let tokenCalls = 0, attempts = 0, callbacks = 0;
+const tokenClient = createClient({baseUrl: "https://example.test", getToken: () => "token" + ++tokenCalls,
+  onAuthChallenge: () => { callbacks++; return true; },
+  fetch: async (_, init) => { attempts++; if (new Headers(init?.headers).get("Authorization") !== "Bearer token" + attempts || init?.credentials !== undefined) throw new Error("bad token request"); return new Response('{"error":"no"}', {status: 401, headers: {"content-type":"application/json"}}); }
+});
+try { await tokenClient.items(); throw new Error("expected error"); } catch (error) { if (!(error instanceof MTCError) || attempts !== 2 || callbacks !== 1 || tokenCalls !== 2) throw error; }
+
 `
 	cmd := exec.CommandContext(t.Context(), "node", "--input-type=module-typescript")
 	cmd.Stdin = strings.NewReader(script)

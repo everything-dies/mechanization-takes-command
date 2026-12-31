@@ -35,6 +35,8 @@ type anatomyManifest struct {
 	Retries    *int                `json:"retries"`
 	Idempotent bool                `json:"idempotent"`
 	Auth       *AuthSettings       `json:"auth"`
+	RequireMFA bool                `json:"requireMFA"`
+	MaxAuthAge string              `json:"maxAuthAge"`
 	Allowance  *Allowance          `json:"allowance"`
 	Fanout     string              `json:"fanout"`
 	Tracked    *Tracked            `json:"tracked"`
@@ -438,6 +440,8 @@ func buildAnatomy(root, featuresDir string) (AnatomyModel, error) {
 			Work:          feat.Work,
 			Scope:         scope,
 			Auth:          auth,
+			RequireMFA:    feat.RequireMFA,
+			MaxAuthAge:    feat.MaxAuthAge,
 			Roles:         feat.Roles,
 			Permission:    feat.Permission,
 			Isolation:     feat.Isolation,
@@ -1501,6 +1505,9 @@ func collectInvariants(f *anatomyManifest) []string {
 	}
 	if f.Response != nil && f.Response.Format == "file" {
 		inv = append(inv, "fileResp")
+	}
+	if f.RequireMFA && !slices.Contains(inv, "mfa") {
+		inv = append(inv, "mfa")
 	}
 	return inv
 }

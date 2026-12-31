@@ -258,7 +258,8 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		receiving = make(chan error, 1)
 		go func(result chan<- error) { result <- queue.Run(pull, service.Subscriptions) }(receiving)
 	}
-	routes.Store(&service.HTTP)
+	handler := wrapServiceHandler(service.HTTP, settings.WrapHandler)
+	routes.Store(&handler)
 	select {
 	case <-ctx.Done():
 		return nil
@@ -298,4 +299,11 @@ func openTopic(ctx context.Context, settings Settings, policy factory.SinkPolicy
 	default:
 		return nil, fmt.Errorf("unknown sink type %q", policy.Type)
 	}
+}
+
+func wrapServiceHandler(handler http.Handler, wrap func(http.Handler) http.Handler) http.Handler {
+	if wrap != nil {
+		return wrap(handler)
+	}
+	return handler
 }

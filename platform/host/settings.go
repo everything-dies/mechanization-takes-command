@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ type JWTSettings struct{ Endpoint, Issuer, Audience string }
 
 // Settings configures one host and its adapters.
 type Settings struct {
+	WrapHandler       func(http.Handler) http.Handler
 	Deployment        platform.Deployment
 	Features          platform.FeatureSwitches
 	Name              string

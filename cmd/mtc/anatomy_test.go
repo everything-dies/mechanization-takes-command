@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -148,5 +149,31 @@ func TestAnatomyTableSourcesStatements(t *testing.T) {
 	sources := anatomyTableSources(root)
 	if sources["first"].Line != 4 || sources["second"].Line != 7 || len(sources) != 2 {
 		t.Fatalf("unexpected sources: %+v", sources)
+	}
+}
+
+func TestAnatomyAuthFreshness(t *testing.T) {
+	root := t.TempDir()
+	writeFeature(t, root, "secured", `{"route":"GET /secured","requireMFA":true,"maxAuthAge":"5m"}`, "")
+	writeFeature(t, root, "plain", `{"route":"GET /plain"}`, "")
+	model, err := buildAnatomy(root, filepath.Join(root, "features"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, feature := range model.Features {
+		data, err := json.Marshal(feature)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if feature.Name == "secured" {
+			if !strings.Contains(string(data), `"requireMFA":true`) || !strings.Contains(string(data), `"maxAuthAge":"5m"`) || !slices.Contains(feature.Invariants, "mfa") {
+				t.Fatalf("secured feature = %s", data)
+			}
+		} else if strings.Contains(string(data), `"requireMFA"`) || strings.Contains(string(data), `"maxAuthAge"`) {
+			t.Fatalf("unset controls present: %s", data)
+		}
+	}
+	if len(model.Features) != 2 {
+		t.Fatalf("got %d features", len(model.Features))
 	}
 }

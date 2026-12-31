@@ -88,7 +88,9 @@ export interface ClientOptions {
   baseUrl: string;
   fetch?: typeof fetch;
   getToken?: () => string | undefined | Promise<string | undefined>;
+  credentials?: RequestCredentials;
   defaultHeaders?: Record<string, string>;
+  onAuthChallenge?: (problem: MTCProblem, response: Response) => boolean | Promise<boolean>;
 }
 
 export interface RequestOptions {
@@ -200,14 +202,13 @@ export interface RequestOptions {
       }
     }
 
-    const res = await fetchFn(url, {
-      method,
-      headers,
-      body: fetchBody,
-      signal: reqOpts?.signal,
-    });
-
-    if (!res.ok) {
+    const fetchInit: RequestInit = { method, headers, body: fetchBody, signal: reqOpts?.signal };
+    if (options.credentials !== undefined) {
+      fetchInit.credentials = options.credentials;
+    }
+    let res = await fetchFn(url, fetchInit);
+    let retried = false;
+    while (!res.ok) {
       const contentType = res.headers.get("content-type") ?? "";
       let errorBody: unknown;
       if (contentType.includes("json")) {
@@ -218,6 +219,25 @@ export interface RequestOptions {
         }
       } else {
         errorBody = await res.text().catch(() => "");
+      }
+      if (!retried && options.onAuthChallenge &&
+          (res.status === 401 || (res.status === 403 && typeof errorBody === "object" &&
+            errorBody !== null && "code" in errorBody && errorBody.code === "step_up_required"))) {
+        const problem = typeof errorBody === "object" && errorBody !== null
+          ? errorBody as MTCProblem : { error: res.statusText };
+        if (await options.onAuthChallenge(problem, res)) {
+          retried = true;
+          if (options.getToken) {
+            const token = await options.getToken();
+            if (token) {
+              headers.set("Authorization", ` + "`Bearer ${token}`" + `);
+            } else {
+              headers.delete("Authorization");
+            }
+          }
+          res = await fetchFn(url, fetchInit);
+          continue;
+        }
       }
       const message =
         typeof errorBody === "object" &&

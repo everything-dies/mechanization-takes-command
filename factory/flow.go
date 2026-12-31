@@ -34,6 +34,8 @@ type FlowEndpoint[I, S, R any] struct {
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
+	RequireMFA             bool
+	MaxAuthAge             time.Duration
 	DenyAgents             bool
 	DenyDelegated          bool
 	ReviewDistinctApprover bool
@@ -221,8 +223,8 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, limit, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.RequireMFA || endpoint.MaxAuthAge > 0 || endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge); err != nil {
 			return Fail(writer, err)
 		}
 	}
@@ -329,9 +331,9 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		return http.StatusAccepted, flowStatus(run), nil
 	}
 	var replay func(platform.Tx, json.RawMessage) error
-	if endpoint.CheckAccess != nil {
+	if endpoint.CheckAccess != nil || endpoint.RequireMFA || endpoint.MaxAuthAge > 0 {
 		replay = func(platform.Tx, json.RawMessage) error {
-			return runtime.enforceAccess(ctx, *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+			return runtime.enforceAccess(ctx, *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge)
 		}
 	}
 	status, body, err := runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(endpoint.Same(input)), work, replay)
@@ -353,8 +355,8 @@ func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.Respo
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, nil, endpoint.Tenant, "read", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.RequireMFA || endpoint.MaxAuthAge > 0 || endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge); err != nil {
 			return Fail(writer, err)
 		}
 	}
@@ -382,8 +384,8 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.RequireMFA || endpoint.MaxAuthAge > 0 || endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge); err != nil {
 			return Fail(writer, err)
 		}
 	}

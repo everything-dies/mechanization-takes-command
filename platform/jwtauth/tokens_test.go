@@ -81,6 +81,14 @@ func TestVerifyJWT(test *testing.T) {
 	test.Run("valid RS256", func(test *testing.T) {
 		checkIdentity(test, sign(test, jwt.SigningMethodRS256, rsaKey, "first", valid))
 	})
+	test.Run("authentication claims", func(test *testing.T) {
+		changed := maps.Clone(valid)
+		changed["sid"], changed["amr"], changed["auth_time"] = " session ", []string{"pwd", "otp"}, now.Unix()
+		identity, err := tokens.Verify(test.Context(), sign(test, jwt.SigningMethodRS256, rsaKey, "first", changed))
+		if err != nil || identity.SessionID != "session" || !reflect.DeepEqual(identity.AuthMethods, []string{"pwd", "otp"}) || !identity.AuthTime.Equal(time.Unix(now.Unix(), 0).UTC()) || identity.AuthTime.Location() != time.UTC {
+			test.Fatalf("Verify returned %+v, %v", identity, err)
+		}
+	})
 	test.Run("agent binding", func(test *testing.T) {
 		for _, scenario := range []struct {
 			name, agent, use string

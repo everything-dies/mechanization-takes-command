@@ -27,11 +27,14 @@ var _ platform.Tokens = (*Tokens)(nil)
 
 type claims struct {
 	jwt.RegisteredClaims
-	AgentID  string              `json:"agent_id"`
-	TokenUse string              `json:"token_use"`
-	Tenant   string              `json:"tenant"`
-	Roles    []string            `json:"roles"`
-	Grants   map[string][]string `json:"tenant_grants"`
+	SessionID   string              `json:"sid"`
+	AuthMethods []string            `json:"amr"`
+	AuthTime    *jwt.NumericDate    `json:"auth_time"`
+	AgentID     string              `json:"agent_id"`
+	TokenUse    string              `json:"token_use"`
+	Tenant      string              `json:"tenant"`
+	Roles       []string            `json:"roles"`
+	Grants      map[string][]string `json:"tenant_grants"`
 }
 
 type refreshFailureKey struct{}
@@ -114,7 +117,15 @@ func (tokens *Tokens) Verify(ctx context.Context, token string) (platform.Identi
 			}
 		}
 	}
-	return platform.Identity{
-		AgentID: agentID, UserID: verified.Subject, Tenant: verified.Tenant, Roles: verified.Roles, Grants: verified.Grants,
-	}, nil
+	identity := platform.Identity{
+		SessionID: strings.TrimSpace(verified.SessionID),
+		AgentID:   agentID, UserID: verified.Subject, Tenant: verified.Tenant, Roles: verified.Roles, Grants: verified.Grants,
+	}
+	if len(verified.AuthMethods) > 0 {
+		identity.AuthMethods = slices.Clone(verified.AuthMethods)
+	}
+	if verified.AuthTime != nil {
+		identity.AuthTime = verified.AuthTime.UTC()
+	}
+	return identity, nil
 }

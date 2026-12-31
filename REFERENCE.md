@@ -451,6 +451,8 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `accessAuditMandatory` | Fails the request if the access decision cannot be recorded. |
 | `denyAgents` | Rejects agent callers. |
 | `denyDelegated` | Rejects delegated callers. |
+| `requireMFA` | Requires an MFA authentication method for HTTP or flow features. |
+| `maxAuthAge` | Requires recent authentication for HTTP or flow features; a positive Go duration string such as `"15m"`. |
 | `allowedClasses` | Explicitly allowed field classifications. |
 | `maxClass` | Highest allowed classification in the compiler's ordered taxonomy. |
 
@@ -1592,6 +1594,14 @@ The continuation key lives in `schedule_state` for each job and city. The dispat
 | `schedule_state.failed_total` | Durable failed count for a schedule scope. |
 
 The outcome counters start at zero on migration. The service registers the observable counter at start and unregisters it at stop. Tenant tick counts are summed within their region. Each replica exposes the same durable counts, so scrape one replica or take the maximum across replicas for each outcome.
+
+### Step-up MFA, OIDC strength claims, and host middleware (v0.11.0)
+
+`jwtauth` parses OIDC `sid`, `amr`, and `auth_time` into `platform.Identity.SessionID`, `AuthMethods`, and `AuthTime`. `HasMFA()` checks the authentication methods; `AuthFresh(now, maxAge)` checks their age.
+
+HTTP and flow features can declare `requireMFA` and `maxAuthAge`. The runtime checks them before business transactions and on idempotency replays. A failed check returns a `403` `factory.ProblemError` with `code: "step_up_required"` and `nextAction: "step_up_mfa"`. The denial is sent to the access auditor for `access_audit`; recording failures fail the request when auditing is mandatory.
+
+`host.Settings.WrapHandler` optionally wraps the service HTTP handler for extensions. Generated `-ts-client` clients accept `credentials: "include"` for BFF cookies and an optional `getToken`. `onAuthChallenge` receives the problem and response for a `401` or a `403` with `step_up_required`; returning true retries once.
 
 ### Review, delegation and reproduction bundles (v0.10.0)
 

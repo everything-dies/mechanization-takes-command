@@ -2,6 +2,7 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -48,7 +49,7 @@ func TestAccessAuditMandatoryFailClosed(t *testing.T) {
 	audit := &fake.AccessAuditor{FailNext: errors.New("unavailable")}
 	runtime := New(platform.Dependencies{AccessAuditor: audit})
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
-	err := runtime.enforceAccess(t.Context(), platform.Identity{UserID: "alice"}, "clinical", request, false, false, nil, true, true)
+	err := runtime.enforceAccess(t.Context(), platform.Identity{UserID: "alice"}, "clinical", request, false, false, nil, true, true, false, 0)
 	if !errors.Is(err, platform.ErrUnavailable) {
 		t.Fatalf("error = %v", err)
 	}
@@ -178,7 +179,7 @@ func TestDelegatedAccess(t *testing.T) {
 			audit := &fake.AccessAuditor{}
 			runtime := New(platform.Dependencies{Clock: fake.NewClock(), AccessAuditor: audit})
 			request := httptest.NewRequestWithContext(t.Context(), tc.method, "/clinical", nil)
-			err := runtime.enforceAccess(t.Context(), caller, "clinical", request, tc.denyAgents, tc.denyDelegated, nil, false, false)
+			err := runtime.enforceAccess(t.Context(), caller, "clinical", request, tc.denyAgents, tc.denyDelegated, nil, false, false, false, 0)
 			events := audit.Recorded()
 			want := "allow"
 			if tc.denied {
@@ -208,5 +209,116 @@ func TestDelegatedAuthorizationDenialIsAudited(t *testing.T) {
 	events := audit.Recorded()
 	if err == nil || len(events) != 1 || events[0].Decision != "deny" || events[0].Actor != "delegate:bob as alice" {
 		t.Fatalf("error %v, events %+v", err, events)
+	}
+}
+
+func TestMFAStepUp(t *testing.T) {
+	clock := fake.NewClock()
+	audit := &fake.AccessAuditor{}
+	runtime := New(platform.Dependencies{Clock: clock, AccessAuditor: audit})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
+	for _, tc := range []struct {
+		name    string
+		caller  platform.Identity
+		require bool
+		age     time.Duration
+		denied  bool
+	}{
+		{"otp", platform.Identity{AuthMethods: []string{"pwd", "otp"}}, true, 0, false},
+		{"password", platform.Identity{AuthMethods: []string{"pwd"}}, true, 0, true},
+		{"fresh", platform.Identity{AuthTime: clock.Now().Add(-time.Minute)}, false, time.Hour, false},
+		{"stale", platform.Identity{AuthTime: clock.Now().Add(-2 * time.Hour)}, false, time.Hour, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(audit.Recorded())
+			err := runtime.enforceAccess(t.Context(), tc.caller, "clinical", request, false, false, nil, false, false, tc.require, tc.age)
+			if !tc.denied {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			response := httptest.NewRecorder()
+			Fail(response, err)
+			var problem struct {
+				Code       string `json:"code"`
+				NextAction string `json:"nextAction"`
+			}
+			if json.Unmarshal(response.Body.Bytes(), &problem) != nil || response.Code != http.StatusForbidden || problem.Code != "step_up_required" || problem.NextAction != "step_up_mfa" {
+				t.Fatalf("response %d %s", response.Code, response.Body)
+			}
+			events := audit.Recorded()
+			if len(events) != before+1 || events[before].Decision != "deny" || events[before].Policy != "mfa" || events[before].SafeMeta["reasonCode"] != "step_up_required" {
+				t.Fatalf("events %+v", events)
+			}
+		})
+	}
+}
+
+func TestMFAReplay(t *testing.T) {
+	store := newPostgresStore(t)
+	clock := fake.NewClock()
+	audit := &fake.AccessAuditor{}
+	runtime := New(platform.Dependencies{Store: store, Clock: clock, AccessAuditor: audit})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/clinical", nil)
+	for _, tc := range []struct {
+		name    string
+		require bool
+		age     time.Duration
+		caller  platform.Identity
+	}{
+		{"mfa", true, 0, platform.Identity{UserID: "alice", Tenant: "lisbon", AuthMethods: []string{"pwd"}}},
+		{"age", false, time.Hour, platform.Identity{UserID: "alice", Tenant: "lisbon", AuthTime: clock.Now().Add(-2 * time.Hour)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			work := func(platform.Tx) (int, any, error) { calls++; return http.StatusOK, "ok", nil }
+			good := platform.Identity{UserID: "alice", Tenant: "lisbon", AuthMethods: []string{"otp"}, AuthTime: clock.Now()}
+			_, _, err := runtime.onceWithAccess(t.Context(), good, tc.name, "key", "same", work, request, nil, false, false, false, false, tc.require, tc.age)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = runtime.onceWithAccess(t.Context(), tc.caller, tc.name, "key", "same", work, request, nil, false, false, false, false, tc.require, tc.age)
+			var problem ProblemError
+			if !errors.As(err, &problem) || problem.Code != "step_up_required" || calls != 1 {
+				t.Fatalf("error %v, work calls %d", err, calls)
+			}
+		})
+	}
+}
+
+func TestMFAEndpoint(t *testing.T) {
+	clock := fake.NewClock()
+	audit := &fake.AccessAuditor{}
+	deps := platform.Dependencies{Store: &benchNoDBStore{}, Clock: clock, Logger: &fake.Logger{}, AccessAuditor: audit,
+		Tokens: fake.Tokens{"strong": {UserID: "alice", Tenant: "lisbon", AuthMethods: []string{"pwd", "otp"}, AuthTime: clock.Now()}, "weak": {UserID: "alice", Tenant: "lisbon", AuthMethods: []string{"pwd"}, AuthTime: clock.Now()}, "stale": {UserID: "alice", Tenant: "lisbon", AuthMethods: []string{"otp"}, AuthTime: clock.Now().Add(-2 * time.Hour)}}}
+	service, err := Build(deps, func(runtime *Runtime, service *Service) error {
+		return Serve(runtime, service, Endpoint[struct{}, struct{}, string]{Name: "clinical", Route: "GET /clinical", ReadOnly: true, RequireMFA: true, MaxAuthAge: time.Hour,
+			Validate: func(struct{}) error { return nil }, Authorize: func(platform.Identity, struct{}, struct{}) error { return nil }, Steps: func(context.Context, Env, struct{}, struct{}) (string, error) { return "ok", nil }})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTestService(t, service)
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{{"strong", 200}, {"weak", 403}, {"stale", 403}} {
+		response := tenantRequest(t, service, http.MethodGet, "/clinical", tc.token)
+		if response.Code != tc.status {
+			t.Fatalf("%s: %d %s", tc.token, response.Code, response.Body)
+		}
+		if tc.status == 403 {
+			var problem struct {
+				Code       string `json:"code"`
+				NextAction string `json:"nextAction"`
+			}
+			if json.Unmarshal(response.Body.Bytes(), &problem) != nil || problem.Code != "step_up_required" || problem.NextAction != "step_up_mfa" {
+				t.Fatalf("%s: %s", tc.token, response.Body)
+			}
+		}
+	}
+	if events := audit.Recorded(); len(events) != 2 || events[0].Policy != "mfa" || events[1].Policy != "mfa" {
+		t.Fatalf("events %+v", events)
 	}
 }

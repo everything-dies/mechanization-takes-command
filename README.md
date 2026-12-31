@@ -1,6 +1,8 @@
 # Mechanization Takes Command
 
 
+**v0.11.0:** Declarative step-up MFA contracts (`requireMFA`, `maxAuthAge`) run before transactions and idempotency replays, returning structured `403` `step_up_required` problems. OIDC strength claims `sid`, `amr`, and `auth_time` populate `platform.Identity` (`SessionID`, `AuthMethods`, `AuthTime`, `HasMFA()`, `AuthFresh()`). The minimal `host.Settings.WrapHandler` hook extends HTTP handling for official satellites. Generated `-ts-client` clients support BFF cookies without `localStorage` through `credentials: "include"`, optional `getToken`, and an `onAuthChallenge` single-retry hook for step-up MFA.
+
 **v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.
 **mtc** is a contract-first Go backend framework. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 
@@ -12,6 +14,13 @@
 | `projection` | An ordered read model built from events |
 | `schedule` | Recurring work, sweeps and polling |
 | `flow` | Durable work that waits for callbacks, events or deadlines |
+
+## Official Satellite Ecosystem
+
+The Three-Circle boundary keeps core lean, places specialized capabilities in independent satellite modules, and lets consumers compose the modules they need.
+
+- [`github.com/everything-dies/mtc-approvals`](https://github.com/everything-dies/mtc-approvals) — dynamic per-tenant, multi-stage approval rules and a parallel-quorum engine, with a `DocumentStore` on `platform.Tx` and an optional PostgreSQL 17 `FORCE RLS` store.
+- [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
 
 ## Where the transaction starts
 

@@ -56,13 +56,18 @@ func (runtime *Runtime) recordAccessAudit(ctx context.Context, caller platform.I
 	return nil
 }
 
-func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents, denyDelegated bool, check CheckAccessFunc, audit, mandatory bool) error {
+func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents, denyDelegated bool, check CheckAccessFunc, audit, mandatory bool, requireMFA bool, maxAuthAge time.Duration) error {
 	req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
 	decision := AccessDecision{Allowed: true}
 	var err error
+	var mfaDenied bool
 	delegatedDenied := caller.IsDelegated() && (denyDelegated || denyAgents || request.Method != http.MethodGet && request.Method != http.MethodHead)
 	if delegatedDenied || denyAgents && caller.IsAgent() {
 		decision.Allowed = false
+	} else if mfaDenied = (requireMFA && !caller.HasMFA()) || (maxAuthAge > 0 && !caller.AuthFresh(req.At, maxAuthAge)); mfaDenied {
+		decision.Allowed = false
+		decision.Policy = "mfa"
+		decision.ReasonCode = "step_up_required"
 	} else if check != nil {
 		scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
 		scope.name, scope.readOnly, scope.isolation = feature, true, ""
@@ -97,14 +102,17 @@ func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Ident
 		if denyAgents && caller.IsAgent() {
 			return Forbidden("agent callers are not permitted on this route")
 		}
+		if mfaDenied {
+			return ProblemError{Status: http.StatusForbidden, Code: "step_up_required", Message: "fresh multi-factor authentication is required", NextAction: "step_up_mfa"}
+		}
 		return Forbidden("access denied")
 	}
 	return nil
 }
 
-func (runtime *Runtime) onceWithAccess(ctx context.Context, caller platform.Identity, feature, key, fingerprint string, work func(platform.Tx) (int, any, error), request *http.Request, check CheckAccessFunc, denyAgents, denyDelegated, audit, mandatory bool) (int, json.RawMessage, error) {
+func (runtime *Runtime) onceWithAccess(ctx context.Context, caller platform.Identity, feature, key, fingerprint string, work func(platform.Tx) (int, any, error), request *http.Request, check CheckAccessFunc, denyAgents, denyDelegated, audit, mandatory, requireMFA bool, maxAuthAge time.Duration) (int, json.RawMessage, error) {
 	return runtime.once(ctx, caller.Tenant, feature, key, fingerprint, work, func(platform.Tx, json.RawMessage) error {
-		return runtime.enforceAccess(ctx, caller, feature, request, denyAgents, denyDelegated, check, audit, mandatory)
+		return runtime.enforceAccess(ctx, caller, feature, request, denyAgents, denyDelegated, check, audit, mandatory, requireMFA, maxAuthAge)
 	})
 }
 

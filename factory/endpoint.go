@@ -103,6 +103,8 @@ type Endpoint[I, R, O any] struct {
 	AuditSettings AuditSettings
 	Audit         func(I, O) Change
 
+	RequireMFA           bool
+	MaxAuthAge           time.Duration
 	DenyAgents           bool
 	DenyDelegated        bool
 	CheckAccess          CheckAccessFunc
@@ -298,8 +300,8 @@ func (endpoint *Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope
 		return Fail(writer, err)
 	}
 	identity := caller
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || identity.IsDelegated() {
-		if accessErr := runtime.enforceAccess(ctx, *identity, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
+	if endpoint.RequireMFA || endpoint.MaxAuthAge > 0 || endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || identity.IsDelegated() {
+		if accessErr := runtime.enforceAccess(ctx, *identity, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge); accessErr != nil {
 			return Fail(writer, accessErr)
 		}
 	}
@@ -540,8 +542,8 @@ func (endpoint *Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope
 		if endpoint.Same != nil {
 			same = endpoint.Same(input)
 		}
-		if endpoint.CheckAccess != nil {
-			status, body, err = runtime.onceWithAccess(ctx, *identity, endpoint.Name, replayKey, Fingerprint(same), work, request, endpoint.CheckAccess, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+		if endpoint.CheckAccess != nil || endpoint.RequireMFA || endpoint.MaxAuthAge > 0 {
+			status, body, err = runtime.onceWithAccess(ctx, *identity, endpoint.Name, replayKey, Fingerprint(same), work, request, endpoint.CheckAccess, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.AccessAudit, endpoint.AccessAuditMandatory, endpoint.RequireMFA, endpoint.MaxAuthAge)
 		} else {
 			status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, replayKey, Fingerprint(same), work)
 		}
@@ -999,7 +1001,7 @@ func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtim
 	}
 	identity := *caller
 	if identity.IsDelegated() {
-		if err := runtime.enforceAccess(ctx, identity, endpoint.Name, request, false, false, nil, false, false); err != nil {
+		if err := runtime.enforceAccess(ctx, identity, endpoint.Name, request, false, false, nil, false, false, false, 0); err != nil {
 			return Fail(writer, err)
 		}
 	}

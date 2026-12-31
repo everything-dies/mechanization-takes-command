@@ -116,6 +116,8 @@ type AnatomyFeature struct {
 	Work          string            `json:"work"`
 	Scope         string            `json:"scope"`
 	Auth          string            `json:"auth"`
+	RequireMFA    bool              `json:"requireMFA,omitempty"`
+	MaxAuthAge    string            `json:"maxAuthAge,omitempty"`
 	Roles         []string          `json:"roles"`
 	Permission    string            `json:"permission"`
 	Isolation     string            `json:"isolation"`

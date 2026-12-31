@@ -3,19 +3,24 @@ package platform
 import (
 	"context"
 	"slices"
+	"strings"
+	"time"
 )
 
 // Identity is the authenticated caller.
 type Identity struct {
-	Delegation *Delegation         `json:"delegation,omitempty"`
-	AgentID    string              `json:"agentId,omitempty"`
-	OwnerID    string              `json:"ownerId,omitempty"`
-	UserID     string              `json:"userId"`
-	Tenant     string              `json:"tenant,omitempty"`
-	Roles      []string            `json:"roles"`
-	Grants     map[string][]string `json:"grants,omitempty"`
-	Partner    string              `json:"partner,omitempty"`
-	APIKey     string              `json:"apiKey,omitempty"`
+	SessionID   string              `json:"sessionId,omitempty"`
+	AuthMethods []string            `json:"amr,omitempty"`
+	AuthTime    time.Time           `json:"authTime,omitempty"`
+	Delegation  *Delegation         `json:"delegation,omitempty"`
+	AgentID     string              `json:"agentId,omitempty"`
+	OwnerID     string              `json:"ownerId,omitempty"`
+	UserID      string              `json:"userId"`
+	Tenant      string              `json:"tenant,omitempty"`
+	Roles       []string            `json:"roles"`
+	Grants      map[string][]string `json:"grants,omitempty"`
+	Partner     string              `json:"partner,omitempty"`
+	APIKey      string              `json:"apiKey,omitempty"`
 }
 
 // Delegation identifies the person acting on behalf of the user.
@@ -23,6 +28,28 @@ type Delegation struct {
 	ImpersonatorID string `json:"impersonatorId"`
 	Ticket         string `json:"ticket,omitempty"`
 	Reason         string `json:"reason,omitempty"`
+}
+
+// HasMFA reports whether the authentication methods include a strong factor.
+func (identity Identity) HasMFA() bool {
+	for _, method := range identity.AuthMethods {
+		switch strings.ToLower(strings.TrimSpace(method)) {
+		case "mfa", "otp", "totp", "hwk", "swk", "passkey", "webauthn", "fpt", "face", "eye", "iris", "sms", "tel":
+			return true
+		}
+	}
+	return false
+}
+
+// AuthFresh reports whether authentication is within the allowed age.
+func (identity Identity) AuthFresh(now time.Time, maxAge time.Duration) bool {
+	if maxAge <= 0 {
+		return true
+	}
+	if identity.AuthTime.IsZero() || identity.AuthTime.After(now.Add(time.Minute)) {
+		return false
+	}
+	return now.Sub(identity.AuthTime) <= maxAge
 }
 
 // IsAgent reports whether the caller is an agent.

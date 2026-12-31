@@ -66,7 +66,7 @@ func main() {
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
 	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.10.0", "mtc module version for -init")
+	mtcVersion := flag.String("mtc-version", "v0.11.0", "mtc module version for -init")
 	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
@@ -374,6 +374,8 @@ type Feature struct {
 	AccessAuditMandatory bool                `json:"accessAuditMandatory"`
 	DenyAgents           bool                `json:"denyAgents"`
 	DenyDelegated        bool                `json:"denyDelegated"`
+	RequireMFA           bool                `json:"requireMFA"`
+	MaxAuthAge           string              `json:"maxAuthAge"`
 	Isolation            string              `json:"isolation"`
 	Retries              *int                `json:"retries"`
 	Idempotent           bool                `json:"idempotent"`
@@ -654,7 +656,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	}
 	for _, field := range fields {
 		switch {
-		case !slices.Contains([]string{"maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated"}, field) && !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
+		case !slices.Contains([]string{"maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated", "requireMFA", "maxAuthAge"}, field) && !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
 			if (feature.Kind == "http" || feature.Kind == "saga") && slices.Contains([]string{"topic", "view", "attempts"}, field) {
 				add("field %q does not apply to kind %q: topic, view and attempts are for consumers and projections", field, feature.Kind)
 			} else {
@@ -708,8 +710,21 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add(`guard.from must be "contract"`)
 		case field == "guard.param" && slices.Contains(fields, "guard.from"):
 			add("guard.param and guard.from are mutually exclusive")
-		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit", "maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated"}, field):
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit", "maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated", "requireMFA", "maxAuthAge"}, field):
 			add("field %q is not supported by work %q", field, "ask")
+		}
+	}
+	if feature.Kind != "http" && feature.Kind != "flow" {
+		if feature.RequireMFA {
+			add("requireMFA requires an http or flow feature")
+		}
+		if feature.MaxAuthAge != "" {
+			add("maxAuthAge requires an http or flow feature")
+		}
+	}
+	if feature.MaxAuthAge != "" {
+		if age, err := time.ParseDuration(feature.MaxAuthAge); err != nil || age <= 0 {
+			add("maxAuthAge must be a positive duration")
 		}
 	}
 	if feature.Environments != nil && len(feature.Environments) == 0 {
@@ -1865,6 +1880,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.DenyDelegated {
 			settings += "DenyDelegated: true,\n"
 		}
+		if feature.RequireMFA {
+			settings += "RequireMFA: true,\n"
+		}
+		if feature.MaxAuthAge != "" {
+			settings += "MaxAuthAge: " + duration(feature.MaxAuthAge) + ",\n"
+		}
 		if feature.DenyAgents {
 			settings += "DenyAgents: true,\n"
 		}
@@ -2004,6 +2025,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		if feature.DenyDelegated {
 			text += "DenyDelegated: true,\n"
 		}
+		if feature.RequireMFA {
+			text += "RequireMFA: true,\n"
+		}
+		if feature.MaxAuthAge != "" {
+			text += "MaxAuthAge: " + duration(feature.MaxAuthAge) + ",\n"
+		}
 		if feature.DenyAgents {
 			text += "DenyAgents: true,\n"
 		}
@@ -2021,6 +2048,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			}
 			if feature.DenyDelegated {
 				settings += "DenyDelegated: true,\n"
+			}
+			if feature.RequireMFA {
+				settings += "RequireMFA: true,\n"
+			}
+			if feature.MaxAuthAge != "" {
+				settings += "MaxAuthAge: " + duration(feature.MaxAuthAge) + ",\n"
 			}
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: func(ctx context.Context, input Input) (Output, error) { return Ask(ctx, services, input) },\n})\n", common(feature)+settings+bind(bounds), optional("Restrict"))
 			return mount(body)

@@ -71,3 +71,31 @@ func TestMigrateValidation(test *testing.T) {
 		test.Fatal("expected error")
 	}
 }
+
+func TestWrapServiceHandler(test *testing.T) {
+	calls := 0
+	wrap := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; next.ServeHTTP(w, r) })
+	}
+	var routes atomic.Pointer[http.Handler]
+	service := wrapServiceHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), wrap)
+	routes.Store(&service)
+	mux := http.NewServeMux()
+	mux.Handle("GET /livez", healthHandler(test.Context(), &routes, func(context.Context) error { return nil }))
+	mux.Handle("GET /readyz", healthHandler(test.Context(), &routes, func(context.Context) error { return nil }))
+	mux.Handle("/", service)
+	for _, tc := range []struct {
+		path   string
+		status int
+		calls  int
+	}{{"/livez", 200, 0}, {"/readyz", 200, 0}, {"/service", 204, 1}} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(test.Context(), "GET", tc.path, nil))
+		if w.Code != tc.status || calls != tc.calls {
+			test.Fatalf("%s: status %d, calls %d", tc.path, w.Code, calls)
+		}
+	}
+	if wrapServiceHandler(service, nil) == nil {
+		test.Fatal("nil wrapper lost handler")
+	}
+}

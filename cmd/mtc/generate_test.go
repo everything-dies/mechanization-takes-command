@@ -663,3 +663,39 @@ func TestReservedDocumentsCannotBeDeclaredAsResourcesOrProjections(test *testing
 		expect(test, run(test, root), "feature.json", "reserved for the runtime")
 	}
 }
+
+func TestAuthFreshnessGeneration(test *testing.T) {
+	for _, fixture := range []struct{ name, declaration string }{
+		{"http", spec},
+		{"flow", flowDeclaration},
+		{"ask", `{"route":"GET /ask","work":"ask","permission":"read"}`},
+	} {
+		test.Run(fixture.name, func(test *testing.T) {
+			root := test.TempDir()
+			declaration := strings.Replace(fixture.declaration, "{", `{"requireMFA":true,"maxAuthAge":"5m",`, 1)
+			feature(test, root, "sample-size", declaration, "")
+			if err := run(test, root); err != nil {
+				test.Fatal(err)
+			}
+			code := strings.Join(strings.Fields(string(readFixture(test, filepath.Join(root, "features", "sample-size", "zz_generated.go")))), " ")
+			for _, want := range []string{"RequireMFA: true", "MaxAuthAge: 300 * time.Second"} {
+				if !strings.Contains(code, want) {
+					test.Errorf("generated code missing %q", want)
+				}
+			}
+		})
+	}
+	for _, age := range []string{"bad", "0s", "-1s"} {
+		f := Feature{Kind: "http", MaxAuthAge: age, name: "example"}
+		if !strings.Contains(strings.Join(f.check(nil, nil), "\n"), "maxAuthAge must be a positive duration") {
+			test.Errorf("duration %q was accepted", age)
+		}
+	}
+	f := Feature{Kind: "consumer", RequireMFA: true, MaxAuthAge: "1m", name: "example"}
+	problems := strings.Join(f.check(nil, nil), "\n")
+	for _, want := range []string{"requireMFA requires an http or flow feature", "maxAuthAge requires an http or flow feature"} {
+		if !strings.Contains(problems, want) {
+			test.Errorf("missing validation %q", want)
+		}
+	}
+}

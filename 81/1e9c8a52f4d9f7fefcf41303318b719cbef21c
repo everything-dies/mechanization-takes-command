@@ -1,0 +1,67 @@
+platform/postgres/repro_rehydrate_test.go
+  s_fb73ff62ca1543::t_b56da912a45eb7 29,34-60,66
+  s_fb73ff62ca1543::t_39f315d3e85688 1-28,30-33,61-65,67-74
+cmd/mtc/repro.go
+  s_fb73ff62ca1543::t_8a24d11c1d8df4 10,39-53
+  s_fb73ff62ca1543::t_322274713eb7e5 54-55
+platform/repro/repro_test.go
+  s_fb73ff62ca1543::t_3ba9b9728fb150 14,207-284
+platform/repro/sanitize.go
+  s_fb73ff62ca1543::t_489918fdfde386 12-13,44-45,60-77,94,195,202-208
+cmd/mtc/main.go
+  s_fb73ff62ca1543::t_b56da912a45eb7 93-94,96,98
+  s_fb73ff62ca1543::t_8a24d11c1d8df4 62-64,72,78,91,95
+cmd/mtc/repro_test.go
+  s_fb73ff62ca1543::t_3ba9b9728fb150 52-70
+specs/tla/OutboxRelay.tla
+  s_6b8f2139fe68ae::t_14ad1bb3a90034 1-95
+specs/tla/OutboxRelay.cfg
+  s_6b8f2139fe68ae::t_14ad1bb3a90034 1-10
+  s_6b8f2139fe68ae::t_d012fc0f159f6c 11-12
+outbox/model_test.go
+  s_6b8f2139fe68ae::t_dabe8a54bed1a4 163-211,217-222,224-244,246-314,317-320
+  s_6b8f2139fe68ae::t_76179377330501 1-162
+  s_6b8f2139fe68ae::t_48f65648fb82af 212-216,223,315-316
+  s_6b8f2139fe68ae::t_07081b804c675d 245
+platform/repro/rehydrate.go
+  s_fb73ff62ca1543::t_b56da912a45eb7 7,37
+  s_fb73ff62ca1543::t_8a24d11c1d8df4 1-6,8-36,38-157
+cmd/mtc/mcp.go
+  s_fb73ff62ca1543::t_8a24d11c1d8df4 97
+README.md
+  s_25bc3e561bfa7e::t_8c394aaa10c958 4-5
+REFERENCE.md
+  s_25bc3e561bfa7e::t_646300e1df5f04 281-284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "811e9c8a52f4d9f7fefcf41303318b719cbef21c",
+  "prompts": {},
+  "sessions": {
+    "s_25bc3e561bfa7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cbbb-2902-7880-b8e9-296291a0934e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_6b8f2139fe68ae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cb65-4181-76d2-a3f1-caea9f995518",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_fb73ff62ca1543": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cbbb-2459-78a0-a18d-c4afff3d4df7",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

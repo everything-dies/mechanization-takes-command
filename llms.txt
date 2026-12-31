@@ -1,12 +1,11 @@
 # Mechanization Takes Command (mtc)
 
-
-**v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.
 > Mechanization Takes Command (mtc) is a contract-first Go and PostgreSQL 17 backend framework that eliminates runtime reflection in favor of deterministic compile-time code generation. It pairs compile-time AST guardrails with forced PostgreSQL row-level security and transactional River outbox workers to deliver resilient multi-tenant microservices.
 
 ## Start Here
 
-- [README.md](README.md): Framework overview, architectural philosophy, quick start, and verification commands.
+- [README.md](README.md): Framework overview, architectural philosophy, satellite ecosystem, quick start, and verification commands.
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.17.1`).
 - [COMPATIBILITY.md](COMPATIBILITY.md): Versioning policy (`v0.x`), `v1.0` graduation criteria, and rolling-upgrade contract.
 - [REFERENCE.md](REFERENCE.md): Complete contract reference for all feature kinds, environment handles, and table operations.
 - [skills/mtc/SKILL.md](skills/mtc/SKILL.md): Practical agent skill for authoring, auditing, and verifying mtc features.
@@ -28,7 +27,7 @@ Every feature lives in `features/<name>/` and consists of three files: `feature.
 2. **Run** `go generate ./...` — if `contracts.go` is missing, mtc writes a stub with exact signatures and decision comments.
 3. **Author** pure business decisions in `contracts.go`. Declare `Input`, `Output`, `State`, etc.
 4. **Build & Test**: `go generate ./... && go build ./... && go test -race ./features/<name>/`
-5. **Audit & Lint**: `go tool mtc -audit` and `go tool mtc -lint-migrations -fail-on ERROR`
+5. **Check, Audit & Lint**: `go tool mtc check --fail-on ERROR` (runs import boundaries, architecture & Trusted-Base audit, zero-downtime PG 17 migration lint, and opt-in journeys in one command)
 
 ### Reference Routing Table
 
@@ -43,32 +42,24 @@ Every feature lives in `features/<name>/` and consists of three files: `feature.
 
 ## CLI & MCP Oracle
 
-The `mtc` tool provides deterministic build-time inspection, generation, and static analysis without booting the server:
+The `mtc` tool provides deterministic build-time inspection, generation, and static analysis without booting the server (all legacy flat flags remain supported alongside the subcommand CLI):
 
-- `go tool mtc -schema store`: Emits the matching core PostgreSQL schema for sqlc into `store/core-schema/`.
-- `go tool mtc -tables store`: Generates typed table handles from the SQL catalog and models into `store/tables/`.
-- `go tool mtc`: Default generator; inspects contracts, enforces AST guardrails, writes feature `zz_generated.go` and `service/zz_generated.go`.
-- `go tool mtc -audit`: Static security, tenancy, isolation, and guardrail inventory (`-audit-json` for CI).
-- `go tool mtc -graph`: Deterministic Mermaid topology graph of features, guards, services, and outbox sinks.
-- `go tool mtc -openapi`: Deterministic OpenAPI 3.1 JSON specification derived from Go contract types and `feature.json`.
-- `go tool mtc -ts-client`: Zero-dependency strict TypeScript fetch client derived from Go contract types.
-- `go tool mtc -lint-migrations`: Zero-downtime PostgreSQL 17 migration safety linter (`-lint-migrations-json`, `-fail-on`).
-- `go tool mtc -anatomy`: Emits a self-contained interactive single-file HTML system anatomy explorer (WebGL2 with Canvas2D fallback).
-- `go tool mtc -anatomy-json`: Machine-readable graph, schema, contention, and forensic model.
-- `go tool mtc -anatomy-diff`: Compares two anatomy snapshots and enforces severity thresholds (`-fail-on HIGH base.html head.html`).
-- `go tool mtc -anatomy-repo <url>`: Adds clickable repository source links to anatomy X-ray.
-- `go tool mtc -anatomy-trace <path>`: Pre-loads OTLP/Jaeger execution trace JSON into the anatomy waterfall view.
-- `go tool mtc -journeys-json`: Emit opt-in journeys and their audit as JSON.
-- `go tool mtc -journey-audit -fail-on ERROR`: Audit journey graphs.
-- `go tool mtc -journey-diff -diff-format md -fail-on ERROR base.json head.json`: Compare snapshots (`md` or `json`).
-- `go tool mtc -journey-manual -journey-role <role>`: Render manuals, optionally filtered by owner.
-- `go tool mtc -mcp`: Built-in Model Context Protocol JSON-RPC server over stdio exposing read/inspect tools (`mtc_blast_radius`, `mtc_forensics`, `mtc_audit`, `mtc_lint_migrations`, `mtc_slots`, `mtc_anatomy_diff`, `mtc_journeys`, `mtc_journey_audit`; resource `mtc://journeys`).
-- `go tool mtc -init <module> -init-dir <dir>`: Scaffolds a complete, runnable consumer service (`go.mod`, `generate.go`, FORCE RLS starter migration, starter HTTP feature, `cmd/host`, `cmd/migrate`, distroless `Dockerfile`, least-privilege `docker-compose.yml`, `AGENTS.md`, `.mcp.json`, and PR architecture gate).
-- `go tool mtc -init-agent`: Scaffolds consumer agent harness files (`AGENTS.md` and `.mcp.json`).
+- `go tool mtc gen` (or bare `go tool mtc`): Default generator; inspects contracts, enforces AST guardrails, writes feature `zz_generated.go` and `service/zz_generated.go`. (`-schema store` and `-tables store` emit core SQL and typed table handles.)
+- `go tool mtc check [--json] [--fail-on ERROR]`: Runs all four static gates (imports, audit, migrations, journeys) in one shot.
+- `go tool mtc init <module> --dir <dir>`: Scaffolds a complete, runnable consumer service (`go.mod`, `generate.go`, FORCE RLS starter migration, starter HTTP feature, `cmd/host`, `cmd/migrate`, distroless `Dockerfile`, least-privilege `docker-compose.yml`, `AGENTS.md`, `.mcp.json`, and PR architecture gate).
+- `go tool mtc init agent [--force]`: Scaffolds consumer agent harness files (`AGENTS.md` and `.mcp.json`).
+- `go tool mtc add [satellite] [--dry-run]`: Lists or installs official Circle 2 satellites (`guard`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints host wiring.
+- `go tool mtc audit [--json] [--fail-on ERROR]`: Static security, tenancy, isolation, transitive effect, and Trusted-Base escape-hatch ledger.
+- `go tool mtc lint [--json] [--fail-on ERROR]`: Zero-downtime PostgreSQL 17 migration safety linter.
+- `go tool mtc export <openapi|ts-client|graph|slots>`: Deterministic OpenAPI 3.1 JSON, strict TypeScript client (with BFF cookie mode), Mermaid topology graph, and slot inventory.
+- `go tool mtc anatomy [--repo <url>] [--trace <spec>]`: Emits the single-file interactive HTML system anatomy explorer (WebGL2 with Canvas2D fallback); `anatomy json` emits the machine-readable model; `anatomy diff --fail-on HIGH base head` enforces PR regression gates.
+- `go tool mtc journey <json|audit|diff|manual>`: Opt-in Business Journeys inspection, audit (`J001`–`J006`), diffing, and role manuals.
+- `go tool mtc repro <sql|ts|serve> <bundle.json>`: Zero-PII FK-preserving PostgreSQL 17 seed SQL rehydration, frontend fetch fixture generation, and local mock server.
+- `go tool mtc mcp`: Built-in Model Context Protocol JSON-RPC server over stdio exposing read/inspect tools (`mtc_blast_radius`, `mtc_forensics`, `mtc_audit`, `mtc_lint_migrations`, `mtc_slots`, `mtc_anatomy_diff`, `mtc_journeys`, `mtc_journey_audit`, `mtc_journey_diff`; resources `mtc://audit`, `mtc://forensics`, `mtc://journeys`).
 
 ## Production Host & Scoped Agent Credentials
 
-- `platform/host`: Ships `host.Main` and `host.MigrateMain`, separate `/livez` and DB-pinging `/readyz`, zero-drop `SC_DRAIN_DELAY`, dedicated internal `SC_OPS_ADDR` (`/livez`, `/readyz`, Prometheus `/metrics` from OTel `sdkmetric.ManualReader`), and `pgxpool` tuning knobs (`SC_DB_MAX_CONNS`, `SC_DB_MIN_CONNS`, `SC_DB_MAX_CONN_LIFETIME`).
+- `platform/host`: Ships `host.Main` and `host.MigrateMain`, separate `/livez` and DB-pinging `/readyz`, zero-drop `SC_DRAIN_DELAY`, dedicated internal `SC_OPS_ADDR` (`/livez`, `/readyz`, Prometheus `/metrics` from OTel `sdkmetric.ManualReader`), zero-alloc `pgxpool` saturation metrics (`db_pool_*`), `pgxpool` tuning knobs (`SC_DB_MAX_CONNS`, `SC_DB_MIN_CONNS`, `SC_DB_MAX_CONN_LIFETIME`), and zero-dep satellite hooks (`WrapHandler`, `RegisterMetrics`, `OnPool`, `OpenFiles`, `OpenQueue`, `OpenTopicSink`).
 - `platform.Agents` & `postgres.NewAgents`: Automated callers with `Identity.AgentID` resolve live `AgentCredentials` (`OwnerID`, `Tenant`, `Roles`, `Grants`, `Features`, `Active`) from `public.agent_credentials` on every request; setting `Active: false` revokes that agent across all replicas immediately (`403` + `mtc_agent_revoked_rejections_total`), with `actor: "agent:<id>"` + `ownerId` audit attribution.
 
 ## Authorization and durable flows

@@ -1,22 +1,8 @@
 # Mechanization Takes Command
 
+**[Architecture Guide](https://everything-dies.github.io/mechanization-takes-command/) · [Live 229-Endpoint X-Ray](https://fernandocamargo.github.io/hotel-twin/) · [Changelog (`v0.17.1`)](CHANGELOG.md) · [Reference](REFERENCE.md) · [Compatibility](COMPATIBILITY.md)**
 
-**v0.17.0:** Turns `cmd/mtc` into a discoverable, zero-dependency subcommand CLI (`mtc gen`, `mtc check`, `mtc init`, `mtc add`, `mtc audit`, `mtc lint`, `mtc anatomy`, `mtc export`, `mtc journey`, `mtc repro`, `mtc mcp`, `mtc version`) while preserving 100% backward compatibility with every legacy flat flag (`-audit`, `-anatomy-json`, `-repro-sql`, etc.) and `//go:generate go tool mtc`. `mtc check` runs all static gates (generated-only imports, architecture/Trusted-Base audit, zero-downtime PG 17 migration lint, and opt-in journeys) in one command, and `mtc add <satellite>` installs any official Circle 2 satellite (`guard`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints its wiring snippet.
-
-**v0.16.0:** Fuses PostgreSQL `BEGIN` and `SELECT set_config('app.tenant', ..., true)` into a single wire round-trip for safe tenant IDs (cutting 1 full network RTT per transaction — raising parallel PG 17 read throughput from ~2,085 to ~3,226–3,747 req/s and serial write throughput by ~60%), adds a zero-map `platform.RequestLogger` fast path on `SlogLogger` plus pooled `WriteJSON`/`decodeJSONLimit` buffers (`BenchmarkStepsDispatchNoDB` drops to `44 allocs/op`), and exposes zero-hot-path-allocation `pgxpool` saturation metrics (`db_pool_*`) on `/metrics` for HPA/KEDA and Grafana. Paired with the new Circle 2 [`mtc-guard`](https://github.com/everything-dies/mtc-guard) satellite for adaptive concurrency load-shedding and work-conserving per-tenant bulkheads.
-
-**v0.15.0:** Sanitized Repro Bundles (`platform/repro`) add format-preserving UUID pseudonymization, URL path-segment synchronization, and deterministic PostgreSQL 17 seed rehydration (`repro.WriteSQL`, `repro.Rehydrate`, `go tool mtc -repro-sql`) so backend and frontend engineers reproduce failing database and HTTP states from the same zero-PII bundle without production impersonation. Also adds a TLC-checked TLA+ specification and pure-Go exhaustive state-space / trace test for the transactional outbox (`specs/tla/OutboxRelay.tla`, `outbox/model_test.go` — 1,722 reachable states, 5,968 transitions).
-
-**v0.14.0:** Opt-in Business Journeys (`journeys/<id>/<version>/journey.json`) integrate directly into Anatomy (`-anatomy-json` / `-anatomy-diff`) and MCP (`mtc_blast_radius` affected journeys, `mtc_journey_diff`), surfacing broken delivery claims (`J004`), inescapable loops (`J003`), and removed recovery paths (`J006`) in PR diffs while keeping non-adopters byte-for-byte unchanged.
-
-**v0.13.0:** Core vendor adapters move to standalone modules. Configure `host.Settings.OpenFiles`, `OpenQueue`, and `OpenTopicSink` to install the adapters needed by a deployment; HTTP outbox sinks remain built in. See the [parking host](examples/parking/cmd/host/main.go) for wiring.
-
-**v0.12.0:** Audit reports include a Trusted-Base / Escape-Hatch Ledger and transitive call-graph effect checks for transactional and pure contracts. Anatomy diffs surface new effects as high-severity findings.
-
-**v0.11.0:** Declarative step-up MFA contracts (`requireMFA`, `maxAuthAge`) run before transactions and idempotency replays, returning structured `403` `step_up_required` problems. OIDC strength claims `sid`, `amr`, and `auth_time` populate `platform.Identity` (`SessionID`, `AuthMethods`, `AuthTime`, `HasMFA()`, `AuthFresh()`). The minimal `host.Settings.WrapHandler` hook extends HTTP handling for official satellites. Generated `-ts-client` clients support BFF cookies without `localStorage` through `credentials: "include"`, optional `getToken`, and an `onAuthChallenge` single-retry hook for step-up MFA.
-
-**v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.
-**mtc** is a contract-first Go backend framework. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
+**mtc** is a contract-first Go backend framework for PostgreSQL 17. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures, enforce compile-time AST boundaries (no network clients inside transactions, forced tenant isolation), and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 
 | Kind | Use it for |
 | --- | --- |
@@ -27,18 +13,20 @@
 | `schedule` | Recurring work, sweeps and polling |
 | `flow` | Durable work that waits for callbacks, events or deadlines |
 
+> **Latest: [`v0.17.1`](CHANGELOG.md#v0171)** — adds zero-dep `host.Settings.RegisterMetrics` and `OnPool` hooks for satellite OTel metrics and live pool saturation, building on the `v0.17.0` subcommand CLI, `v0.16.0` single-RTT tenant begin (+60% PG 17 throughput), and `v0.15.0` FK-preserving PG 17 repro rehydration & TLA+-verified outbox. See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://everything-dies.github.io/mechanization-takes-command/changelog/)) for full release history.
+
 ## Official Satellite Ecosystem
 
-The Three-Circle boundary keeps core lean, places specialized capabilities in independent satellite modules, and lets consumers compose the modules they need.
+The Three-Circle boundary keeps core lean (zero cloud/broker SDKs), places specialized capabilities in independent satellite modules (`go tool mtc add <name>`), and lets consumers compose only the modules they need.
 
-- [`github.com/everything-dies/mtc-approvals`](https://github.com/everything-dies/mtc-approvals) — dynamic per-tenant, multi-stage approval rules and a parallel-quorum engine, with a `DocumentStore` on `platform.Tx` and an optional PostgreSQL 17 `FORCE RLS` store.
-- [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
-- [`github.com/everything-dies/mtc-realtime`](https://github.com/everything-dies/mtc-realtime) — tenant-isolated WebSockets and SSE via `host.Settings.WrapHandler`, `platform.Tokens`, `Hub.SinkAdapter`, `Last-Event-ID` replay, backpressure eviction, and graceful drain.
-- [`github.com/everything-dies/mtc-graphql`](https://github.com/everything-dies/mtc-graphql) — zero-drift GraphQL SDL generator (`-openapi` + `-anatomy-json` Compiler IR, `-check` CI gate) and in-process runtime gateway preserving `mtc` auth, step-up MFA, idempotency, and PostgreSQL 17 RLS.
-
-- [`github.com/everything-dies/mtc-blob`](https://github.com/everything-dies/mtc-blob) — scoped blob storage.
-- [`github.com/everything-dies/mtc-kafka`](https://github.com/everything-dies/mtc-kafka) — Kafka outbox sink.
-- [`github.com/everything-dies/mtc-pubsub`](https://github.com/everything-dies/mtc-pubsub) — Pub/Sub outbox sink and pull queue.
+- [`github.com/everything-dies/mtc-guard`](https://github.com/everything-dies/mtc-guard) — adaptive AIMD concurrency load-shedding (EWMA latency + live `pgxpool.Stat()` saturation) and work-conserving per-tenant fair bulkheads via `host.Settings.WrapHandler` and `RegisterMetrics`.
+- [`github.com/everything-dies/mtc-approvals`](https://github.com/everything-dies/mtc-approvals) — dynamic per-tenant, multi-stage approval rules and a TLA+-checked parallel-quorum engine, with a `DocumentStore` on `platform.Tx` and an optional PostgreSQL 17 `FORCE RLS` store.
+- [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, TLA+-checked single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
+- [`github.com/everything-dies/mtc-realtime`](https://github.com/everything-dies/mtc-realtime) — tenant-isolated WebSockets and SSE via `host.Settings.WrapHandler`, `platform.Tokens`, `Hub.SinkAdapter`, `Last-Event-ID` replay, backpressure eviction, cross-replica stream cancellation, and graceful drain.
+- [`github.com/everything-dies/mtc-graphql`](https://github.com/everything-dies/mtc-graphql) — zero-drift GraphQL SDL generator (`mtc export openapi` + `mtc anatomy json` Compiler IR, `-check` CI gate) and in-process runtime gateway preserving `mtc` auth, step-up MFA, idempotency, and PostgreSQL 17 RLS.
+- [`github.com/everything-dies/mtc-blob`](https://github.com/everything-dies/mtc-blob) — scoped blob storage (`host.Settings.OpenFiles`).
+- [`github.com/everything-dies/mtc-kafka`](https://github.com/everything-dies/mtc-kafka) — Kafka outbox sink (`host.Settings.OpenTopicSink`).
+- [`github.com/everything-dies/mtc-pubsub`](https://github.com/everything-dies/mtc-pubsub) — Pub/Sub outbox sink and pull queue (`host.Settings.OpenTopicSink`, `OpenQueue`).
 
 ## Where the transaction starts
 
@@ -74,10 +62,10 @@ Automated callers that authenticate with an `AgentID` on `platform.Identity` are
 Declare graphs in `journeys/<id>/<version>/journey.json`. The audit checks bindings against features, delivery sinks and restricted classes (diagnostics `J001`–`J006`). Human steps require an accountable owner; automated steps need no placeholder owners, deadlines or evidence. Confidence ranges from declared to externally confirmed.
 
 ```sh
-go tool mtc -journeys-json
-go tool mtc -journey-audit -fail-on ERROR
-go tool mtc -journey-diff -diff-format md -fail-on ERROR base.json head.json
-go tool mtc -journey-manual -journey-role operator
+go tool mtc journey json
+go tool mtc journey audit --fail-on ERROR
+go tool mtc journey diff --format md --fail-on ERROR base.json head.json
+go tool mtc journey manual --role operator
 ```
 
 The read-only MCP tools `mtc_journeys` and `mtc_journey_audit`, and resource `mtc://journeys`, expose journey inspection. Consumers without a `journeys/` directory do not opt in.
@@ -182,9 +170,9 @@ Everything that made `Way B+` effective is packaged directly into the repository
 
 - **One-URL onboarding (`llms.txt`):** Point any coding agent at `https://everything-dies.github.io/mechanization-takes-command/llms.txt` (or [llms.txt](llms.txt)) for a concise map into [REFERENCE.md](REFERENCE.md), CLI flags, and the 5-step contract loop.
 - **Installable agent skill:** [skills/mtc/SKILL.md](skills/mtc/SKILL.md) can be installed via `npx skills add everything-dies/mechanization-takes-command` for progressive-disclosure guidance across all six contract kinds.
-- **Consumer harness bootstrapper:** Run `go tool mtc -init-agent` inside any consumer module to scaffold `AGENTS.md` (routing table + repair loop) and `.mcp.json`.
-- **Built-in stdio MCP oracle:** `go tool mtc -mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing read/inspect/verify tools (`mtc_audit`, `mtc_lint_migrations`, `mtc_blast_radius`, `mtc_forensics`, `mtc_slots`, `mtc_anatomy_diff`) and live resources (`mtc://audit`, `mtc://forensics`).
-- **PR Architecture Gate workflow:** Copy [examples/ci/mtc-pr-gate.yml](examples/ci/mtc-pr-gate.yml) into `.github/workflows/` to automatically post a sticky PR comment with `go tool mtc -anatomy-diff`, `-lint-migrations`, and `-audit`, and fail merges introducing `HIGH`/`CRITICAL` forensic regressions or `ERROR`-level migration hazards.
+- **Consumer harness bootstrapper:** Run `go tool mtc init agent` inside any consumer module to scaffold `AGENTS.md` (routing table + repair loop) and `.mcp.json`.
+- **Built-in stdio MCP oracle:** `go tool mtc mcp` runs a zero-dependency JSON-RPC 2.0 server over stdio exposing read/inspect/verify tools (`mtc_audit`, `mtc_lint_migrations`, `mtc_blast_radius`, `mtc_forensics`, `mtc_slots`, `mtc_anatomy_diff`, `mtc_journeys`, `mtc_journey_audit`, `mtc_journey_diff`) and live resources (`mtc://audit`, `mtc://forensics`, `mtc://journeys`).
+- **PR Architecture Gate workflow:** Copy [examples/ci/mtc-pr-gate.yml](examples/ci/mtc-pr-gate.yml) into `.github/workflows/` to automatically post a sticky PR comment with `go tool mtc anatomy diff`, `mtc lint`, and `mtc audit`, and fail merges introducing `HIGH`/`CRITICAL` forensic regressions or `ERROR`-level migration hazards.
 
 For a larger external reference consumer built on the published module with zero `replace` directives, see [`fernandocamargo/hotel-twin`](https://github.com/fernandocamargo/hotel-twin) (229 endpoints, 80 PostgreSQL 17 tables) and its [live compiler-emitted WebGL2 System Anatomy X-Ray](https://fernandocamargo.github.io/hotel-twin/) (also serving live [`openapi.json`](https://fernandocamargo.github.io/hotel-twin/openapi.json) and [`client.ts`](https://fernandocamargo.github.io/hotel-twin/client.ts)).
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/everything-dies/mechanization-takes-command/internal/journey"
 	"github.com/everything-dies/mechanization-takes-command/internal/migrations"
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 )
@@ -20,20 +21,22 @@ var anatomyUIHTML []byte
 
 // AnatomyModel is the architecture inventory consumed by the anatomy UI.
 type AnatomyModel struct {
-	Version      int                      `json:"v"`
-	Service      string                   `json:"service"`
-	RepoURL      string                   `json:"repoUrl,omitempty"`
-	Fingerprint  string                   `json:"fingerprint"`
-	Audit        AuditReport              `json:"audit"`
-	Tables       []AnatomyTable           `json:"tables"`
-	Features     []AnatomyFeature         `json:"features"`
-	Edges        []AnatomyEdge            `json:"edges"`
-	Sinks        []AnatomySink            `json:"sinks,omitempty"`
-	Services     []AnatomyExternalService `json:"services,omitempty"`
-	Topics       []AnatomyTopic           `json:"topics,omitempty"`
-	Findings     []AnatomyFinding         `json:"findings,omitempty"`
-	SampleTraces []AnatomySampleTrace     `json:"sampleTraces,omitempty"`
-	Schemas      map[string]any           `json:"schemas,omitempty"`
+	Journeys      []journey.Journey        `json:"journeys,omitempty"`
+	JourneyReport *journey.Report          `json:"journeyReport,omitempty"`
+	Version       int                      `json:"v"`
+	Service       string                   `json:"service"`
+	RepoURL       string                   `json:"repoUrl,omitempty"`
+	Fingerprint   string                   `json:"fingerprint"`
+	Audit         AuditReport              `json:"audit"`
+	Tables        []AnatomyTable           `json:"tables"`
+	Features      []AnatomyFeature         `json:"features"`
+	Edges         []AnatomyEdge            `json:"edges"`
+	Sinks         []AnatomySink            `json:"sinks,omitempty"`
+	Services      []AnatomyExternalService `json:"services,omitempty"`
+	Topics        []AnatomyTopic           `json:"topics,omitempty"`
+	Findings      []AnatomyFinding         `json:"findings,omitempty"`
+	SampleTraces  []AnatomySampleTrace     `json:"sampleTraces,omitempty"`
+	Schemas       map[string]any           `json:"schemas,omitempty"`
 }
 
 type AnatomySampleTrace struct {
@@ -109,6 +112,7 @@ type AnatomyIndex struct {
 }
 
 type AnatomyFeature struct {
+	Journeys      []string          `json:"journeys,omitempty"`
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
 	Domain        string            `json:"domain"`

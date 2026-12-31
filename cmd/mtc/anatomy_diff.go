@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/everything-dies/mechanization-takes-command/internal/journey"
 )
 
 type AnatomyTableChange struct {
@@ -41,10 +43,11 @@ type AnatomyDiffEdge struct {
 	CrossDomain bool `json:"crossDomain"`
 }
 type AnatomyDiff struct {
-	BaseService     string `json:"baseService"`
-	HeadService     string `json:"headService"`
-	BaseFingerprint string `json:"baseFingerprint"`
-	HeadFingerprint string `json:"headFingerprint"`
+	Journeys        *journey.DiffReport `json:"journeys,omitempty"`
+	BaseService     string              `json:"baseService"`
+	HeadService     string              `json:"headService"`
+	BaseFingerprint string              `json:"baseFingerprint"`
+	HeadFingerprint string              `json:"headFingerprint"`
 	Tables          struct {
 		Added   []AnatomyTable       `json:"added"`
 		Removed []AnatomyTable       `json:"removed"`
@@ -258,6 +261,15 @@ func diffAnatomy(base, head AnatomyModel) AnatomyDiff {
 			d.Findings.Resolved = append(d.Findings.Resolved, bfind[k])
 		}
 	}
+	if len(base.Journeys) > 0 || len(head.Journeys) > 0 {
+		jd := journey.Diff(base.Journeys, head.Journeys)
+		d.Journeys = &jd
+		for _, diagnostic := range jd.Diagnostics {
+			if diagnostic.Severity == "ERROR" {
+				d.Summary.NewBySeverity["HIGH"]++
+			}
+		}
+	}
 	d.Summary.TablesDelta = len(head.Tables) - len(base.Tables)
 	d.Summary.FeaturesDelta = len(head.Features) - len(base.Features)
 	d.Summary.EndpointsDelta = len(he) - len(be)
@@ -279,6 +291,13 @@ func exceedsFailThreshold(diff AnatomyDiff, threshold string) ([]AnatomyFinding,
 	for _, f := range diff.Findings.Added {
 		if ranks[f.Severity] >= rank {
 			out = append(out, f)
+		}
+	}
+	if diff.Journeys != nil && rank <= ranks["HIGH"] {
+		for _, diagnostic := range diff.Journeys.Diagnostics {
+			if diagnostic.Severity == "ERROR" {
+				out = append(out, AnatomyFinding{Category: "journey", Severity: "HIGH", Code: diagnostic.Code, Title: diagnostic.JourneyID + "@" + diagnostic.Version + ": " + diagnostic.Code, Detail: diagnostic.Message, Targets: []string{}})
+			}
 		}
 	}
 	return out, nil
@@ -316,6 +335,20 @@ func writeAnatomyDiffMarkdown(w io.Writer, d AnatomyDiff) error {
 			for _, entry := range section.entries {
 				fmt.Fprintf(&b, "- %s: [%s] %s (`%s:%d`): %s\n", section.name, entry.Severity, entry.Category, entry.File, entry.Line, entry.Detail)
 			}
+		}
+	}
+	if j := d.Journeys; j != nil && len(j.Added)+len(j.Removed)+len(j.MetadataChanges)+len(j.Diagnostics) > 0 {
+		b.WriteString("\n## Journeys\n\n")
+		for _, group := range []struct {
+			label string
+			refs  []journey.JourneyRef
+		}{{"Added", j.Added}, {"Removed", j.Removed}, {"Metadata changed", j.MetadataChanges}} {
+			for _, ref := range group.refs {
+				fmt.Fprintf(&b, "- %s: `%s@%s`\n", group.label, ref.ID, ref.Version)
+			}
+		}
+		for _, diagnostic := range j.Diagnostics {
+			fmt.Fprintf(&b, "- **[%s] %s** (`%s@%s`): %s\n", diagnostic.Severity, diagnostic.Code, diagnostic.JourneyID, diagnostic.Version, diagnostic.Message)
 		}
 	}
 	b.WriteString("\n## Table heat changes\n\n")

@@ -66,7 +66,7 @@ func TestMCP(t *testing.T) {
 		t.Fatal(responses[15])
 	}
 	tools := responses[3]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 8 {
+	if len(tools) != 9 {
 		t.Fatal(tools)
 	}
 	names := map[string]bool{}
@@ -77,7 +77,7 @@ func TestMCP(t *testing.T) {
 			t.Fatal(tool)
 		}
 	}
-	for _, name := range []string{"mtc_journeys", "mtc_journey_audit", "mtc_audit", "mtc_lint_migrations", "mtc_blast_radius", "mtc_forensics", "mtc_slots", "mtc_anatomy_diff"} {
+	for _, name := range []string{"mtc_journeys", "mtc_journey_audit", "mtc_journey_diff", "mtc_audit", "mtc_lint_migrations", "mtc_blast_radius", "mtc_forensics", "mtc_slots", "mtc_anatomy_diff"} {
 		if !names[name] {
 			t.Fatal(name)
 		}
@@ -159,5 +159,61 @@ func TestMCPJourneys(t *testing.T) {
 	result, rpcErr := mcpDispatch(root, "features", "resources/read", json.RawMessage(`{"uri":"mtc://journeys"}`))
 	if rpcErr != nil || result == nil {
 		t.Fatalf("resource: %v", rpcErr)
+	}
+}
+
+func TestMCPJourneyBlastAndDiff(t *testing.T) {
+	root := t.TempDir()
+	source := `{"id":"example","version":"1","initial":"start","bindings":{"route":{"kind":"http"}},"steps":[{"id":"start","exits":[{"via":"route","outcome":"recover","to":"end"}]}],"terminals":{"end":"done"}}`
+	files := map[string]string{"go.mod": "module example.test/journey\n\ngo 1.26\n", "features/route/feature.json": `{"route":"GET /items","permission":"read"}`, "journeys/example/1/journey.json": source}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	features := filepath.Join(root, "features")
+	result, err := mcpCall(root, features, "mtc_blast_radius", json.RawMessage(`{"target":"route"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(result.(map[string]any)["journeys"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := `[{"bindings":["route"],"id":"example","sourcePath":"journeys/example/1/journey.json","steps":["start"],"version":"1"}]`
+	if string(data) != expected {
+		t.Fatalf("journeys: %s", data)
+	}
+	report, js, err := buildJourneyReport(root, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot bytes.Buffer
+	if err = writeJourneysJSON(&snapshot, js, report); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(root, "base.json")
+	if err = os.WriteFile(base, snapshot.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source = strings.Replace(source, `{"via":"route","outcome":"recover","to":"end"}`, "", 1)
+	if err = os.WriteFile(filepath.Join(root, "journeys/example/1/journey.json"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args, err := json.Marshal(map[string]string{"base": base, "head": root, "failOn": "ERROR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = mcpCall(root, features, "mtc_journey_diff", args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = json.Marshal(result)
+	if err != nil || !bytes.Contains(data, []byte(`"code":"J006"`)) || !bytes.Contains(data, []byte(`"exceeded":true`)) {
+		t.Fatalf("diff: %s %v", data, err)
 	}
 }

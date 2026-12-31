@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,5 +95,121 @@ func TestJourneyDeliveryUsesConfiguredSink(t *testing.T) {
 	report, _, err = buildJourneyReport(root, "features")
 	if err != nil || len(report.Diagnostics) != 1 || report.Diagnostics[0].Code != "J004" {
 		t.Fatalf("null: %+v %v", report.Diagnostics, err)
+	}
+}
+
+func TestAnatomyJourneysAndDiff(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod":                      "module example.test/journey\n\ngo 1.26\n",
+		"features/route/feature.json": `{"route":"GET /items","permission":"read"}`,
+	}
+	for name, content := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	features := filepath.Join(root, "features")
+	absent, err := buildAnatomy(root, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before bytes.Buffer
+	if err = writeAnatomyJSON(&before, absent); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := os.ReadFile("testdata/anatomy-no-journeys.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before.Bytes(), legacy) {
+		t.Fatalf("anatomy differs from pre-journey output:\n%s", before.String())
+	}
+	if err = os.MkdirAll(filepath.Join(root, "journeys"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := buildAnatomy(root, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after bytes.Buffer
+	if err = writeAnatomyJSON(&after, empty); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before.Bytes(), after.Bytes()) || absent.Journeys != nil || absent.JourneyReport != nil || absent.Features[0].Journeys != nil || bytes.Contains(before.Bytes(), []byte(`"journeys"`)) {
+		t.Fatalf("non-adopter output changed:\n%s\n%s", before.String(), after.String())
+	}
+	source := `{"id":"example","version":"1","initial":"start","bindings":{"route":{"kind":"saga"}},"steps":[{"id":"start","exits":[{"via":"route","outcome":"recover","to":"end"},{"via":"missing","outcome":"done","to":"end"}]}],"terminals":{"end":"done"}}`
+	path := filepath.Join(root, "journeys/example/1/journey.json")
+	if err = os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base, err := buildAnatomy(root, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relativeRoot, err := filepath.Rel(wd, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = buildAnatomy(relativeRoot, filepath.Join(relativeRoot, "features")); err != nil {
+		t.Fatalf("relative root: %v", err)
+	}
+	if len(base.Journeys) != 1 || base.JourneyReport == nil || len(base.Features[0].Journeys) != 1 || base.Features[0].Journeys[0] != "example@1" {
+		t.Fatalf("model: %+v", base)
+	}
+	found, targeted := false, false
+	for _, f := range base.Findings {
+		if f.Category == "journey" && f.Code == "J001" && f.Severity == "HIGH" && len(f.Targets) == 0 {
+			found = true
+		}
+		if f.Category == "journey" && f.Feature == "route" && len(f.Targets) == 1 && f.Targets[0] == "f:route" {
+			targeted = true
+		}
+	}
+	if !found || !targeted {
+		t.Fatalf("journey finding missing: %+v", base.Findings)
+	}
+	source = strings.Replace(source, `{"via":"route","outcome":"recover","to":"end"},`, "", 1)
+	if err = os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	head, err := buildAnatomy(root, features)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the serialized snapshots used by the CLI.
+	var snapshots [2]AnatomyModel
+	for i, model := range []AnatomyModel{base, head} {
+		var b bytes.Buffer
+		if err = writeAnatomyJSON(&b, model); err != nil {
+			t.Fatal(err)
+		}
+		if err = json.Unmarshal(b.Bytes(), &snapshots[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	diff := diffAnatomy(snapshots[0], snapshots[1])
+	if diff.Journeys == nil || diff.Summary.NewBySeverity["HIGH"] == 0 {
+		t.Fatalf("diff: %+v", diff)
+	}
+	failures, err := exceedsFailThreshold(diff, "HIGH")
+	if err != nil || len(failures) == 0 || failures[0].Code != "J006" {
+		t.Fatalf("threshold: %+v %v", failures, err)
+	}
+	var markdown bytes.Buffer
+	if err = writeAnatomyDiffMarkdown(&markdown, diff); err != nil || !strings.Contains(markdown.String(), "## Journeys") || !strings.Contains(markdown.String(), "J006") {
+		t.Fatalf("markdown: %s %v", markdown.String(), err)
 	}
 }

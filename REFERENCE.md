@@ -272,7 +272,11 @@ The host uses an already migrated PostgreSQL database and an application login t
 
 ### Vendor adapter hooks
 
-The v0.13.0 core keeps vendor adapters in the official satellites `mtc-approvals`, `mtc-auth`, `mtc-realtime`, `mtc-graphql`, `mtc-blob`, `mtc-kafka`, and `mtc-pubsub`. Set `host.Settings.OpenFiles` for configured buckets, `OpenQueue` for a Pub/Sub project, and `OpenTopicSink` for push or broker sinks. Each opener supplies its cleanup function; queue cleanup uses `Close`. HTTP sinks are provided natively. See `examples/parking/cmd/host/main.go` for the published adapters' wiring.
+The v0.13.0+ core keeps vendor adapters in the official satellites `mtc-approvals`, `mtc-auth`, `mtc-realtime`, `mtc-graphql`, `mtc-blob`, `mtc-kafka`, and `mtc-pubsub`. Set `host.Settings.OpenFiles` for configured buckets, `OpenQueue` for a Pub/Sub project, and `OpenTopicSink` for push or broker sinks. Each opener supplies its cleanup function; queue cleanup uses `Close`. HTTP sinks are provided natively. See `examples/parking/cmd/host/main.go` for the published adapters' wiring.
+
+### Opt-in Business Journeys in Anatomy & MCP (`v0.14.0`)
+
+When a service declares opt-in business journeys under `journeys/<id>/<version>/journey.json`, `go tool mtc -anatomy-json` includes `journeys`, `journeyReport`, per-feature `journeys` bindings, and high-severity journey findings. `-anatomy-diff` compares journeys across snapshots and flags removed recovery paths or handoff erasures (`J006`) as `HIGH` findings for `-fail-on`. Over stdio MCP (`go tool mtc -mcp`), `mtc_blast_radius` includes affected journeys (ID, version, source path, matched bindings, and steps) and `mtc_journey_diff` diffs journey snapshots directly. Services without `journeys/` emit byte-for-byte identical output.
 
 ## Part 2. HTTP features
 

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/everything-dies/mechanization-takes-command/internal/journey"
 	"github.com/everything-dies/mechanization-takes-command/internal/migrations"
 	pgquery "github.com/pganalyze/pg_query_go/v6"
 	"golang.org/x/tools/go/packages"
@@ -558,6 +559,48 @@ func buildAnatomy(root, featuresDir string) (AnatomyModel, error) {
 		Topics:   topics,
 		Findings: findings,
 		Schemas:  openapiDoc.Components.Schemas,
+	}
+	journeyRoot, err := filepath.Abs(root)
+	if err != nil {
+		return AnatomyModel{}, err
+	}
+	journeyFeaturesDir, err := filepath.Abs(featuresDir)
+	if err != nil {
+		return AnatomyModel{}, err
+	}
+	report, js, err := buildJourneyReport(journeyRoot, journeyFeaturesDir)
+	if err != nil {
+		return AnatomyModel{}, err
+	}
+	if len(js) > 0 {
+		slices.SortStableFunc(js, func(a, b journey.Journey) int {
+			if n := strings.Compare(a.ID, b.ID); n != 0 {
+				return n
+			}
+			return strings.Compare(a.Version, b.Version)
+		})
+		model.Journeys, model.JourneyReport = js, &report
+		for i := range model.Features {
+			f := &model.Features[i]
+			for _, j := range js {
+				if binding, ok := j.Bindings[f.Name]; ok && binding.Kind != "external" {
+					f.Journeys = append(f.Journeys, j.ID+"@"+j.Version)
+				}
+			}
+			slices.Sort(f.Journeys)
+			f.Journeys = slices.Compact(f.Journeys)
+		}
+		for _, d := range report.Diagnostics {
+			if d.Severity != "ERROR" {
+				continue
+			}
+			f := AnatomyFinding{Category: "journey", Severity: "HIGH", Code: d.Code, Title: d.JourneyID + "@" + d.Version + ": " + d.Code, Detail: d.Message, Targets: []string{}}
+			if _, ok := featByID["f:"+d.Binding]; ok {
+				f.Feature, f.Targets = d.Binding, []string{"f:" + d.Binding}
+			}
+			model.Findings = append(model.Findings, f)
+		}
+		sortAnatomyFindings(model.Findings)
 	}
 	model.Fingerprint = shortFingerprint(model)
 	return model, nil
@@ -1310,8 +1353,13 @@ func computeContentionAndFindings(
 		}
 	}
 
+	sortAnatomyFindings(findings)
+	return findings
+}
+
+func sortAnatomyFindings(findings []AnatomyFinding) {
 	sevRank := map[string]int{"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "INFO": 3}
-	slices.SortFunc(findings, func(a, b AnatomyFinding) int {
+	slices.SortStableFunc(findings, func(a, b AnatomyFinding) int {
 		if sevRank[a.Severity] != sevRank[b.Severity] {
 			return sevRank[a.Severity] - sevRank[b.Severity]
 		}
@@ -1320,7 +1368,6 @@ func computeContentionAndFindings(
 		}
 		return strings.Compare(a.Title, b.Title)
 	})
-	return findings
 }
 
 func findCascadeGuardedChild(start string, adj map[string][]string, tableMap map[string]*AnatomyTable) string {

@@ -1,0 +1,171 @@
+{
+  "v": 1,
+  "service": "example.test/journey",
+  "fingerprint": "fc5e9a587be2",
+  "audit": {
+    "features": 1,
+    "byKind": {
+      "http": 1
+    },
+    "httpByWork": {
+      "steps": 1
+    },
+    "tenantScoped": 1,
+    "regional": 0,
+    "fanoutTenants": 0,
+    "serializable": 0,
+    "idempotent": 0,
+    "cached": 0,
+    "audited": 0,
+    "partnerHmac": 0,
+    "tracked": 0,
+    "replay": 0,
+    "multipartOrRaw": 0,
+    "guardedTables": null,
+    "externalServices": null,
+    "outboxSinks": null,
+    "publishedTopics": null,
+    "astGuardrails": "PASS"
+  },
+  "tables": [],
+  "features": [
+    {
+      "id": "f:route",
+      "name": "route",
+      "domain": "items",
+      "kind": "http",
+      "work": "steps",
+      "scope": "tenant",
+      "auth": "bearer",
+      "roles": null,
+      "permission": "read",
+      "isolation": "",
+      "retries": 0,
+      "invariants": null,
+      "calls": null,
+      "publish": null,
+      "topic": "",
+      "guard": null,
+      "sagaSteps": [],
+      "auditAction": "",
+      "authorizeNoop": false,
+      "file": "features/route/contracts.go",
+      "fingerprint": "fcce78a3ef8c",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/items",
+          "role": "",
+          "status": 200,
+          "params": null,
+          "reqMedia": "",
+          "req": null,
+          "respMedia": "",
+          "res": null,
+          "errors": [
+            400,
+            401,
+            403,
+            404,
+            409,
+            422,
+            500,
+            503
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "schemas": {
+    "ErrorResponse": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "currentVersion": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "nextAction": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "Problem": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "currentVersion": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "error": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "nextAction": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "TrackedStatus": {
+      "properties": {
+        "acceptedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "error": {
+          "properties": {
+            "code": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "expiresAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "finishedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "result": {},
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "acceptedAt"
+      ],
+      "type": "object"
+    }
+  }
+}

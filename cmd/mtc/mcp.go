@@ -10,6 +10,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/everything-dies/mechanization-takes-command/internal/journey"
 )
 
 type mcpRequest struct {
@@ -49,6 +51,7 @@ func mcpTools() []mcpTool {
 	}
 	return []mcpTool{
 		{"mtc_journeys", "Compiled journeys and audit", schema(map[string]any{"features": str})},
+		{"mtc_journey_diff", "Compare journey snapshots", schema(map[string]any{"base": str, "head": str, "failOn": map[string]any{"type": "string", "enum": []string{"INFO", "WARN", "ERROR"}}}, "base", "head")},
 		{"mtc_journey_audit", "Static journey audit", schema(map[string]any{"features": str})},
 		{"mtc_audit", "Static security, tenancy, isolation, and guardrail report", schema(map[string]any{"features": str})},
 		{"mtc_lint_migrations", "Zero-downtime PostgreSQL 17 migration linter", schema(map[string]any{})},
@@ -91,7 +94,7 @@ func serveMCP(root, featuresDir string, in io.Reader, out io.Writer) error {
 func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any, *mcpError) {
 	switch method {
 	case "initialize":
-		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.10.0"}}, nil
+		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.14.0"}}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
@@ -227,6 +230,24 @@ func mcpCall(root, featuresDir, name string, raw json.RawMessage) (any, error) {
 			args.Paths = []string{featuresDir}
 		}
 		return slotsManifest(args.Paths)
+	case "mtc_journey_diff":
+		if args.Base == "" || args.Head == "" {
+			return nil, errors.New("base and head are required")
+		}
+		base, err := loadJourneySnapshot(args.Base)
+		if err != nil {
+			return nil, err
+		}
+		head, err := loadJourneySnapshot(args.Head)
+		if err != nil {
+			return nil, err
+		}
+		diff := journey.Diff(base, head)
+		failed, err := journeyAuditFails(journey.Report{Diagnostics: diff.Diagnostics}, args.FailOn)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"diff": diff, "exceeded": failed}, nil
 	case "mtc_anatomy_diff":
 		if args.Base == "" || args.Head == "" {
 			return nil, errors.New("base and head are required")
@@ -375,5 +396,34 @@ func mcpBlast(model AnatomyModel, target string, hops int) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"node": nodes[id], "inbound": inbound, "outbound": outbound, "edges": edges, "neighbors": neighbors, "findings": findings}, nil
+	result := map[string]any{"node": nodes[id], "inbound": inbound, "outbound": outbound, "edges": edges, "neighbors": neighbors, "findings": findings}
+	var affected []map[string]any
+	for _, j := range model.Journeys {
+		bindings := []string{}
+		for name := range j.Bindings {
+			if seen["f:"+name] {
+				bindings = append(bindings, name)
+			}
+		}
+		if len(bindings) == 0 {
+			continue
+		}
+		slices.Sort(bindings)
+		steps := []string{}
+		for _, step := range j.Steps {
+			for _, exit := range step.Exits {
+				if slices.Contains(bindings, exit.Via) {
+					steps = append(steps, step.ID)
+					break
+				}
+			}
+		}
+		slices.Sort(steps)
+		steps = slices.Compact(steps)
+		affected = append(affected, map[string]any{"id": j.ID, "version": j.Version, "sourcePath": j.SourcePath, "bindings": bindings, "steps": steps})
+	}
+	if len(affected) > 0 {
+		result["journeys"] = affected
+	}
+	return result, nil
 }

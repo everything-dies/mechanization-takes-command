@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const cliVersion = "v0.17.0"
+const cliVersion = "v0.17.1"
 
 type satelliteSpec struct {
 	Name    string

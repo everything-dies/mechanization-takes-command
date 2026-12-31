@@ -150,6 +150,15 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		Meter: meterProvider.Meter(settings.Name), Tracer: otel.GetTracerProvider().Tracer(settings.Name),
 		Partners: settings.Partners, Clock: platform.WallClock{}, Logger: platform.SlogLogger{Logger: slog.Default()},
 	}
+	if settings.RegisterMetrics != nil {
+		cleanup, regErr := settings.RegisterMetrics(deps.Meter)
+		if regErr != nil {
+			return regErr
+		}
+		if cleanup != nil {
+			closeResources = append(closeResources, cleanup)
+		}
+	}
 	services, err := configure(deps)
 	if err != nil {
 		return err
@@ -172,6 +181,9 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		return err
 	}
 	poolRef.Store(pool)
+	if settings.OnPool != nil {
+		settings.OnPool(pool)
+	}
 	if poolReg, regErr := registerPoolMetrics(deps.Meter, pgxPoolSnapshot(pool)); regErr != nil {
 		pool.Close()
 		return regErr

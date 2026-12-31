@@ -15,6 +15,8 @@ import (
 
 	"github.com/everything-dies/mechanization-takes-command/factory"
 	"github.com/everything-dies/mechanization-takes-command/platform"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // JWTSettings identifies a remote signing key set and the tokens it issues.
@@ -36,6 +38,8 @@ type QueueRunner interface {
 // Settings configures one host and its adapters.
 type Settings struct {
 	WrapHandler       func(http.Handler) http.Handler
+	RegisterMetrics   func(metric.Meter) (func(context.Context) error, error)
+	OnPool            func(*pgxpool.Pool)
 	Deployment        platform.Deployment
 	Features          platform.FeatureSwitches
 	Name              string

@@ -69,6 +69,44 @@ func TestPoolMetricsRendering(test *testing.T) {
 		}
 	}
 }
+
+func TestSettingsRegisterMetricsHook(test *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	defer func() { _ = provider.Shutdown(context.Background()) }()
+	unregistered := false
+	settings := Settings{
+		RegisterMetrics: func(meter metric.Meter) (func(context.Context) error, error) {
+			g, err := meter.Int64ObservableGauge("mtc_guard_concurrency_limit")
+			if err != nil {
+				return nil, err
+			}
+			reg, err := meter.RegisterCallback(func(_ context.Context, obs metric.Observer) error {
+				obs.ObserveInt64(g, 64)
+				return nil
+			}, g)
+			if err != nil {
+				return nil, err
+			}
+			return func(context.Context) error {
+				unregistered = true
+				return reg.Unregister()
+			}, nil
+		},
+	}
+	cleanup, err := settings.RegisterMetrics(provider.Meter("test"))
+	if err != nil {
+		test.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	metricsHandler(reader).ServeHTTP(w, httptest.NewRequestWithContext(test.Context(), http.MethodGet, "/metrics", nil))
+	if !strings.Contains(w.Body.String(), "mtc_guard_concurrency_limit 64") {
+		test.Fatalf("missing custom metric in %s", w.Body.String())
+	}
+	if err := cleanup(test.Context()); err != nil || !unregistered {
+		test.Fatalf("cleanup failed: err=%v unregistered=%v", err, unregistered)
+	}
+}
 func TestReadyzAndLivez(test *testing.T) {
 	ctx, cancel := context.WithCancel(test.Context())
 	defer cancel()

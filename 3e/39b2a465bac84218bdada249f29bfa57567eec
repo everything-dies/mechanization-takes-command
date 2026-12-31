@@ -1,0 +1,48 @@
+cmd/mtc/anatomy_diff.go
+  s_98fa6ac30bf994::t_0c1ae56a67877b 66-69,236-246,310-320
+cmd/mtc/anatomy.go
+  s_98fa6ac30bf994::t_a9905e02b0f3ec 188-189
+cmd/mtc/trusted_base_test.go
+  s_98fa6ac30bf994::t_c6be7722ac2c54 125-149
+  s_98fa6ac30bf994::t_8448f23288c474 99-124
+  s_98fa6ac30bf994::t_234724badf0881 1-18,20-24,26-31,34-72,74-77,79-98
+  s_98fa6ac30bf994::t_1dd386394d2ecb 19,25
+  s_98fa6ac30bf994::t_856b30c51f0d40 32-33,73,78
+cmd/mtc/audit_report.go
+  s_98fa6ac30bf994::t_bcd5a75f35ce6a 16-35,106-109,115,191,205-212
+cmd/mtc/anatomy_build.go
+  s_98fa6ac30bf994::t_a9905e02b0f3ec 516-520
+cmd/mtc/trusted_base.go
+  s_98fa6ac30bf994::t_fe1664bcd25c03 112,114,169,191,193-194,262-263,266-275,277-290,292-302,304-308,310-315,333-335,342-346,349,351-354,356-360,365-366,369-372,378-383
+  s_98fa6ac30bf994::t_1dd386394d2ecb 61,73-75,82-84
+  s_98fa6ac30bf994::t_16bc46d202d1b0 1-54,58-60,62-68,72,76-81,85-88,92-107,116-168,171-188,195-261,316,336-337,385
+  s_98fa6ac30bf994::t_221601133c6d74 115
+  s_98fa6ac30bf994::t_e95f2128a5d761 55-57,192,264-265,291,303,309
+  s_98fa6ac30bf994::t_db83bc3b501590 276
+  s_98fa6ac30bf994::t_d9388b1ea8e84d 69-71,89-91,108-111,113,170,189-190,317-332,338-341,347-348,350,355,361-364,367-368,373-377,384
+README.md
+  s_98fa6ac30bf994::t_3db1bd73261fc7 4-5
+cmd/mtc/prompt_cache_test.go
+  s_98fa6ac30bf994::t_43839a3be6386a 179-213
+REFERENCE.md
+  s_98fa6ac30bf994::t_3db1bd73261fc7 1618-1620
+  s_98fa6ac30bf994::t_e693ecefd06050 1621
+cmd/mtc/main.go
+  s_98fa6ac30bf994::t_ba6cc1594d0971 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3e39b2a465bac84218bdada249f29bfa57567eec",
+  "prompts": {},
+  "sessions": {
+    "s_98fa6ac30bf994": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ca39-4324-7ce3-b811-27d0c10a2476",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

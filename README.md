@@ -1,6 +1,8 @@
 # Mechanization Takes Command
 
 
+**v0.17.0:** Turns `cmd/mtc` into a discoverable, zero-dependency subcommand CLI (`mtc gen`, `mtc check`, `mtc init`, `mtc add`, `mtc audit`, `mtc lint`, `mtc anatomy`, `mtc export`, `mtc journey`, `mtc repro`, `mtc mcp`, `mtc version`) while preserving 100% backward compatibility with every legacy flat flag (`-audit`, `-anatomy-json`, `-repro-sql`, etc.) and `//go:generate go tool mtc`. `mtc check` runs all static gates (generated-only imports, architecture/Trusted-Base audit, zero-downtime PG 17 migration lint, and opt-in journeys) in one command, and `mtc add <satellite>` installs any official Circle 2 satellite (`guard`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints its wiring snippet.
+
 **v0.16.0:** Fuses PostgreSQL `BEGIN` and `SELECT set_config('app.tenant', ..., true)` into a single wire round-trip for safe tenant IDs (cutting 1 full network RTT per transaction — raising parallel PG 17 read throughput from ~2,085 to ~3,226–3,747 req/s and serial write throughput by ~60%), adds a zero-map `platform.RequestLogger` fast path on `SlogLogger` plus pooled `WriteJSON`/`decodeJSONLimit` buffers (`BenchmarkStepsDispatchNoDB` drops to `44 allocs/op`), and exposes zero-hot-path-allocation `pgxpool` saturation metrics (`db_pool_*`) on `/metrics` for HPA/KEDA and Grafana. Paired with the new Circle 2 [`mtc-guard`](https://github.com/everything-dies/mtc-guard) satellite for adaptive concurrency load-shedding and work-conserving per-tenant bulkheads.
 
 **v0.15.0:** Sanitized Repro Bundles (`platform/repro`) add format-preserving UUID pseudonymization, URL path-segment synchronization, and deterministic PostgreSQL 17 seed rehydration (`repro.WriteSQL`, `repro.Rehydrate`, `go tool mtc -repro-sql`) so backend and frontend engineers reproduce failing database and HTTP states from the same zero-PII bundle without production impersonation. Also adds a TLC-checked TLA+ specification and pure-Go exhaustive state-space / trace test for the transactional outbox (`specs/tla/OutboxRelay.tla`, `outbox/model_test.go` — 1,722 reachable states, 5,968 transitions).
@@ -121,25 +123,26 @@ The first stage writes the matching core schema to `store/core-schema/`. Ignore 
 
 The test applies migrations, starts the generated service and sends `POST /notes` over loopback. The handler inserts and reads a note. After HTTP 201 the test opens fresh transactions to check that the writer's tenant can read the committed row and a second tenant gets `ErrNotFound`.
 
-## Inspection & Anatomy
+## CLI, Inspection & Anatomy
 
-Because every route, schema, table handle, flow guard, saga step, and outbox topic is declared in contracts and SQL migrations, `cmd/mtc` can emit deterministic build-time artifacts without booting the service:
+Install globally (`go install github.com/everything-dies/mechanization-takes-command/cmd/mtc@latest`) or run pinned via `go tool mtc <command>`. Run `mtc help` for grouped commands and `mtc <command> -h` for command-specific flags; all legacy flat flags (`-audit`, `-anatomy-json`, `-repro-sql`, etc.) and bare `go tool mtc` remain supported:
 
 ```sh
-go tool mtc -audit          # static security, isolation, and guardrail inventory (-audit-json for CI)
-go tool mtc -graph          # deterministic Mermaid topology of features, tables, flows, and topics
-go tool mtc -openapi        # deterministic OpenAPI 3.1.0 JSON derived from Go types and feature.json
-go tool mtc -ts-client      # strict TypeScript fetch client; withMeta exposes response metadata
-go tool mtc -lint-migrations # zero-downtime PostgreSQL 17 migration safety linter (-lint-migrations-json, -fail-on)
-go tool mtc -anatomy > anatomy.html       # self-contained interactive system X-ray (zero external assets)
-go tool mtc -anatomy-json > anatomy.json  # machine-readable graph, schema, contention, and forensic model
-go tool mtc -anatomy-diff -fail-on HIGH base.html head.html  # PR blast-radius diff & severity gate
-go tool mtc -mcp            # built-in read/inspect/verify stdio MCP oracle (JSON-RPC 2.0, zero extra deps)
-go tool mtc -init example.com/my-service -init-dir ./my-service  # scaffold a runnable service, Dockerfile, Compose, and CI gate
-go tool mtc -init-agent     # scaffold consumer AGENTS.md and .mcp.json harness files (-force to overwrite)
+go tool mtc check                         # all static gates in one shot (imports, audit, migrations, journeys)
+go tool mtc gen                           # generate typed feature wiring (default when run with no args)
+go tool mtc init example.com/my-service --dir ./my-service  # scaffold runnable service, Dockerfile, Compose, CI
+go tool mtc init agent                    # scaffold consumer AGENTS.md and .mcp.json harness files (--force)
+go tool mtc add                           # list official Circle 2 satellites (`mtc add guard` installs + prints wiring)
+go tool mtc audit                         # static security, isolation, and Trusted-Base ledger (--json for CI)
+go tool mtc lint                          # zero-downtime PostgreSQL 17 migration linter (--json, --fail-on)
+go tool mtc export openapi                # OpenAPI 3.1.0 JSON (`ts-client`, `graph`, `slots` also available)
+go tool mtc anatomy > anatomy.html        # interactive HTML X-Ray (`anatomy json`, `anatomy diff --fail-on HIGH base.json head.json`)
+go tool mtc journey audit --fail-on ERROR # opt-in Business Journeys (`json`, `diff`, `manual --role operator`)
+go tool mtc repro sql bundle.json         # PG 17 seed SQL (`repro ts`, `repro serve --addr 127.0.0.1:8089`)
+go tool mtc mcp                           # built-in read/inspect/verify stdio MCP oracle (JSON-RPC 2.0)
 ```
 
-Add `-anatomy-repo https://github.com/org/repo/blob/main` to `-anatomy` or `-anatomy-json` to include source links.
+Add `--repo https://github.com/org/repo/blob/main` (or legacy `-anatomy-repo`) to `mtc anatomy` / `mtc anatomy json` to include clickable source links.
 
 The single-file `-anatomy` output embeds a WebGL2 instanced constellation (with Canvas2D fallback), 5-column blast-radius explorer, Schema & FORCE RLS atlas, static contention & forensic heatmap (lock-order deadlock cycles, Tarjan SCC cyclic FKs, SSI contention, unindexed FKs, flow-guard collisions), embedded OpenAPI 3.1 workbench, interactive 4-phase request & OpenTelemetry span waterfall (with OTLP/Jaeger JSON import and optional `-anatomy-trace` presets), and client-side snapshot diffing via deterministic SHA-256 node/edge fingerprints.
 

@@ -18,6 +18,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"maps"
 	"math"
 	"os"
@@ -39,82 +40,107 @@ import (
 )
 
 func main() {
-	slots := flag.Bool("slots", false, "print the vocabulary manifest without generating files")
-	audit := flag.Bool("audit", false, "print an architecture and invariant audit without generating files")
-	auditJSON := flag.Bool("audit-json", false, "print the architecture and invariant audit as JSON without generating files")
-	graph := flag.Bool("graph", false, "print a Mermaid topology graph of features, guards, services, and outbox sinks")
-	openapi := flag.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
-	anatomy := flag.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
-	anatomyJSON := flag.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
-	anatomyRepo := flag.String("anatomy-repo", "", "base URL for clickable source links (e.g. https://github.com/org/repo/blob/main)")
-	journeysJSON := flag.Bool("journeys-json", false, "emit journeys and audit as JSON")
-	journeyAudit := flag.Bool("journey-audit", false, "audit journeys")
-	journeyDiff := flag.Bool("journey-diff", false, "compare journey snapshots")
-	journeyManual := flag.Bool("journey-manual", false, "render journey manuals")
-	journeyRole := flag.String("journey-role", "", "filter manuals by role")
-	anatomyDiff := flag.Bool("anatomy-diff", false, "compare two anatomy snapshots")
-	diffFormat := flag.String("diff-format", "md", "anatomy diff format: md or json")
-	failOn := flag.String("fail-on", "", "minimum new finding severity to fail")
-	anatomyTrace := flag.String("anatomy-trace", "", "trace JSON path or comma-separated label=path pairs")
-	lintMigrationsFlag := flag.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
-	lintMigrationsJSON := flag.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
-	reproTS := flag.Bool("repro-ts", false, "emit a strict TypeScript createReproFetch mock fixture from sanitized bundles")
-	reproSQL := flag.Bool("repro-sql", false, "emit deterministic PostgreSQL seed SQL from a sanitized repro bundle")
-	reproTableOrder := flag.String("repro-table-order", "", "comma-separated table insertion order for -repro-sql")
-	reproConflict := flag.Bool("repro-on-conflict-nothing", true, "append ON CONFLICT DO NOTHING to -repro-sql inserts")
-	reproServe := flag.Bool("repro-serve", false, "serve sanitized repro bundles for frontend debugging")
-	reproAddr := flag.String("repro-addr", "127.0.0.1:8089", "listen address for -repro-serve")
-	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
-	mcpFlag := flag.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
-	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
-	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
-	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.15.0", "mtc module version for -init")
-	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
-	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
-	schema := flag.String("tables", "", "generate table handles from the store directory")
-	check := flag.Bool("check-imports", false, "check generated-only imports")
-	flag.Parse()
+	flag.CommandLine.Usage = func() { writeRootHelp(os.Stdout) }
+	os.Exit(runMainFlagSet(flag.CommandLine, os.Stdin, os.Stdout, os.Stderr))
+}
+
+func runLegacyFlags(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("mtc", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return runLegacyWithFlagSet(fs, args, stdin, stdout, stderr)
+}
+
+func runMainFlagSet(fs *flag.FlagSet, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runLegacyWithFlagSet(fs, nil, stdin, stdout, stderr)
+}
+
+func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	slots := fs.Bool("slots", false, "print the vocabulary manifest without generating files")
+	audit := fs.Bool("audit", false, "print an architecture and invariant audit without generating files")
+	auditJSON := fs.Bool("audit-json", false, "print the architecture and invariant audit as JSON without generating files")
+	graph := fs.Bool("graph", false, "print a Mermaid topology graph of features, guards, services, and outbox sinks")
+	openapi := fs.Bool("openapi", false, "emit an OpenAPI 3.1 JSON specification from feature.json and Go contract types")
+	anatomy := fs.Bool("anatomy", false, "emit a self-contained interactive HTML system anatomy explorer")
+	anatomyJSON := fs.Bool("anatomy-json", false, "emit the deterministic system anatomy model as JSON")
+	anatomyRepo := fs.String("anatomy-repo", "", "base URL for clickable source links (e.g. https://github.com/org/repo/blob/main)")
+	journeysJSON := fs.Bool("journeys-json", false, "emit journeys and audit as JSON")
+	journeyAudit := fs.Bool("journey-audit", false, "audit journeys")
+	journeyDiff := fs.Bool("journey-diff", false, "compare journey snapshots")
+	journeyManual := fs.Bool("journey-manual", false, "render journey manuals")
+	journeyRole := fs.String("journey-role", "", "filter manuals by role")
+	anatomyDiff := fs.Bool("anatomy-diff", false, "compare two anatomy snapshots")
+	diffFormat := fs.String("diff-format", "md", "anatomy diff format: md or json")
+	failOn := fs.String("fail-on", "", "minimum new finding severity to fail")
+	anatomyTrace := fs.String("anatomy-trace", "", "trace JSON path or comma-separated label=path pairs")
+	lintMigrationsFlag := fs.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
+	lintMigrationsJSON := fs.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
+	reproTS := fs.Bool("repro-ts", false, "emit a strict TypeScript createReproFetch mock fixture from sanitized bundles")
+	reproSQL := fs.Bool("repro-sql", false, "emit deterministic PostgreSQL seed SQL from a sanitized repro bundle")
+	reproTableOrder := fs.String("repro-table-order", "", "comma-separated table insertion order for -repro-sql")
+	reproConflict := fs.Bool("repro-on-conflict-nothing", true, "append ON CONFLICT DO NOTHING to -repro-sql inserts")
+	reproServe := fs.Bool("repro-serve", false, "serve sanitized repro bundles for frontend debugging")
+	reproAddr := fs.String("repro-addr", "127.0.0.1:8089", "listen address for -repro-serve")
+	tsClient := fs.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
+	mcpFlag := fs.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
+	initAgent := fs.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
+	initProjectFlag := fs.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
+	initDir := fs.String("init-dir", ".", "target directory for -init")
+	mtcVersion := fs.String("mtc-version", cliVersion, "mtc module version for -init")
+	force := fs.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
+	emit := fs.String("schema", "", "emit the core schema for sqlc in the store directory")
+	schema := fs.String("tables", "", "generate table handles from the store directory")
+	check := fs.Bool("check-imports", false, "check generated-only imports")
+	if fs == flag.CommandLine {
+		flag.Parse()
+		if fs.NFlag() == 0 && fs.NArg() > 0 {
+			return runCLI(fs.Args(), stdin, stdout, stderr)
+		}
+	} else if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 1
+	}
 	if !*reproSQL && !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
 		if *check {
-			return
+			return 0
 		}
 	}
 	if *reproSQL || *reproTS || *reproServe {
 		var err error
 		switch {
 		case *reproSQL:
-			err = runReproSQL(flag.Args(), *reproTableOrder, *reproConflict, os.Stdout)
+			err = runReproSQL(fs.Args(), *reproTableOrder, *reproConflict, stdout)
 		case *reproTS:
-			err = runReproTS(flag.Args(), os.Stdout)
+			err = runReproTS(fs.Args(), stdout)
 		default:
-			err = runReproServe(flag.Args(), *reproAddr, os.Stdout)
+			err = runReproServe(fs.Args(), *reproAddr, stdout)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *initProjectFlag != "" {
 		opts := InitProjectOptions{Module: *initProjectFlag, MTCVersion: *mtcVersion, Dir: *initDir, Force: *force}
 		res, err := initProject(opts)
 		if err == nil {
-			err = writeInitProjectText(os.Stdout, res)
+			err = writeInitProjectText(stdout, res)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *initAgent {
 		root, err := os.Getwd()
@@ -123,28 +149,28 @@ func main() {
 			res, err = initAgentHarness(root, *force)
 		}
 		if err == nil {
-			err = writeInitAgentText(os.Stdout, res)
+			err = writeInitAgentText(stdout, res)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *mcpFlag {
 		root, err := os.Getwd()
 		features := "features"
-		if flag.NArg() > 0 {
-			features = flag.Arg(0)
+		if fs.NArg() > 0 {
+			features = fs.Arg(0)
 		}
 		if err == nil {
-			err = serveMCP(root, features, os.Stdin, os.Stdout)
+			err = serveMCP(root, features, stdin, stdout)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *lintMigrationsFlag || *lintMigrationsJSON {
 		root, err := os.Getwd()
@@ -154,9 +180,9 @@ func main() {
 		}
 		if err == nil {
 			if *lintMigrationsJSON {
-				err = writeMigrationLintJSON(os.Stdout, report)
+				err = writeMigrationLintJSON(stdout, report)
 			} else {
-				err = writeMigrationLintText(os.Stdout, report)
+				err = writeMigrationLintText(stdout, report)
 			}
 		}
 		var failed bool
@@ -164,42 +190,39 @@ func main() {
 			failed, err = migrationLintFails(report, *failOn)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
 		if failed {
-			os.Exit(2)
+			return 2
 		}
-		return
+		return 0
 	}
 	if *journeyDiff {
-		code, err := runJourneyDiff(flag.Args(), *diffFormat, *failOn, os.Stdout)
+		code, err := runJourneyDiff(fs.Args(), *diffFormat, *failOn, stdout)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		if code != 0 {
-			os.Exit(code)
-		}
-		return
+		return code
 	}
 	if *journeysJSON || *journeyAudit || *journeyManual {
 		root, err := os.Getwd()
 		features := "features"
-		if flag.NArg() > 0 {
-			features = flag.Arg(0)
+		if fs.NArg() > 0 {
+			features = fs.Arg(0)
 		}
 		var failed bool
 		if err == nil && *journeyManual {
-			err = runJourneyManual(root, *journeyRole, os.Stdout)
+			err = runJourneyManual(root, *journeyRole, stdout)
 		} else if err == nil {
 			report, js, buildErr := buildJourneyReport(root, features)
 			err = buildErr
 			if err == nil {
 				if *journeysJSON {
-					err = writeJourneysJSON(os.Stdout, js, report)
+					err = writeJourneysJSON(stdout, js, report)
 				} else {
-					err = writeJourneyAuditText(os.Stdout, report)
+					err = writeJourneyAuditText(stdout, report)
 					if err == nil {
 						failed, err = journeyAuditFails(report, *failOn)
 					}
@@ -207,31 +230,28 @@ func main() {
 			}
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
 		if failed {
-			os.Exit(2)
+			return 2
 		}
-		return
+		return 0
 	}
 	if *anatomyDiff {
-		code, err := runAnatomyDiff(flag.Args(), *diffFormat, *failOn, os.Stdout)
+		code, err := runAnatomyDiff(fs.Args(), *diffFormat, *failOn, stdout)
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		if code != 0 {
-			os.Exit(code)
-		}
-		return
+		return code
 	}
 	if *emit != "" {
 		if err := emitCoreSchema(*emit); err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *schema != "" {
 		modulePath, _, err := consumer(*schema)
@@ -239,14 +259,14 @@ func main() {
 			err = generateTables(*schema, modulePath)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	features, service := "features", "service"
-	if flag.NArg() > 0 {
-		features = flag.Arg(0)
+	if fs.NArg() > 0 {
+		features = fs.Arg(0)
 	}
 	if *anatomy || *anatomyJSON {
 		root, err := os.Getwd()
@@ -265,16 +285,16 @@ func main() {
 		}
 		if err == nil {
 			if *anatomyJSON {
-				err = writeAnatomyJSON(os.Stdout, model)
+				err = writeAnatomyJSON(stdout, model)
 			} else {
-				err = writeAnatomyHTML(os.Stdout, model)
+				err = writeAnatomyHTML(stdout, model)
 			}
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *tsClient {
 		root, err := os.Getwd()
@@ -283,13 +303,13 @@ func main() {
 			out, err = generateTSClient(root, features)
 		}
 		if err == nil {
-			_, err = os.Stdout.WriteString(out)
+			_, err = io.WriteString(stdout, out)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *openapi {
 		root, err := os.Getwd()
@@ -298,13 +318,13 @@ func main() {
 			doc, err = generateOpenAPI(root, features)
 		}
 		if err == nil {
-			err = writeOpenAPI(os.Stdout, doc)
+			err = writeOpenAPI(stdout, doc)
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *audit || *auditJSON || *graph {
 		root, err := os.Getwd()
@@ -316,45 +336,46 @@ func main() {
 		if err == nil {
 			switch {
 			case *auditJSON:
-				enc := json.NewEncoder(os.Stdout)
+				enc := json.NewEncoder(stdout)
 				enc.SetIndent("", "  ")
 				err = enc.Encode(report)
 			case *graph:
-				err = writeTopologyMermaid(os.Stdout, items)
+				err = writeTopologyMermaid(stdout, items)
 			default:
-				err = writeAuditText(os.Stdout, report)
+				err = writeAuditText(stdout, report)
 			}
 		}
 		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if *slots {
-		paths := flag.Args()
+		paths := fs.Args()
 		if len(paths) == 0 {
 			paths = []string{features}
 		}
 		manifest, err := slotsManifest(paths)
 		if err == nil {
-			err = json.NewEncoder(os.Stdout).Encode(manifest)
+			err = json.NewEncoder(stdout).Encode(manifest)
 		}
 		if err != nil {
 			// A diagnostic write failure cannot change the exit status.
-			_, _ = fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
-	if flag.NArg() > 1 {
-		service = flag.Arg(1)
+	if fs.NArg() > 1 {
+		service = fs.Arg(1)
 	}
 	if err := generate(features, service); err != nil {
 		// A diagnostic write failure cannot change the exit status.
-		_, _ = fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
 	}
+	return 0
 }
 
 // ---- feature.json ---------------------------------------------------------------------------------------------

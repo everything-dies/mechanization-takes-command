@@ -286,6 +286,10 @@ When a service declares opt-in business journeys under `journeys/<id>/<version>/
 
 `platform/postgres` fuses `BEGIN <isolation> <access_mode>` with `SELECT set_config('app.tenant', '<tenant>', true)` into one simple-protocol wire round-trip whenever no regional lock is active and the tenant identifier matches the strict safe ASCII set (`[a-zA-Z0-9._:*@/-]`, length 1–128); any other tenant string or locked connection falls back to the parameterized two-statement path while keeping identical `FORCE RLS` semantics and `is_local = true` clearing on commit/rollback. `platform.RequestLogger` provides an optional map-free request logging fast path implemented by `platform.SlogLogger`, while `platform.WriteJSON` and `factory.decodeJSONLimit` pool hot encoding/decoding buffers. `platform/host` registers zero-hot-path-allocation OpenTelemetry observable metrics backed by `pgxpool.Stat()` (`db_pool_acquired_connections`, `db_pool_idle_connections`, `db_pool_total_connections`, `db_pool_max_connections`, `db_pool_empty_acquires_total`, `db_pool_acquire_duration_seconds_total`) on `/metrics`.
 
+### Subcommand CLI, All-in-One `check` Gate & Satellite Installer (`v0.17.0`)
+
+`cmd/mtc` organizes its compiler, audit, anatomy, journey, repro, scaffold, and MCP workflows under grouped subcommands using only Go stdlib `flag.FlagSet` (`gen`, `init`, `add`, `check`, `audit`, `lint`, `anatomy`, `export`, `journey`, `repro`, `mcp`, `version`, `help`) while preserving 100% backward compatibility with bare `go tool mtc` and every legacy flat flag (`-audit`, `-anatomy-json`, `-repro-sql`, etc.). `mtc check` runs generated-only import verification, Trusted-Base audit, zero-downtime migration linting (when `store/migrations` exists), and Journey auditing (when `journeys/` exists) in a single command (`--json`, `--fail-on ERROR|HIGH|WARNING|INFO`). `mtc add [satellite] [--dry-run]` lists or installs official Circle 2 satellites (`guard`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints their host wiring snippet.
+
 ## Part 2. HTTP features
 
 ### 2.1 `feature.json`

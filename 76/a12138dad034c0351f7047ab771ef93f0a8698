@@ -1,0 +1,21 @@
+README.md
+  s_e4ac1cecede236::t_3a3280de716fcc 3,16
+llms.txt
+  s_e4ac1cecede236::t_2059b24b7a48a6 17,19-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "76a12138dad034c0351f7047ab771ef93f0a8698",
+  "prompts": {},
+  "sessions": {
+    "s_e4ac1cecede236": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "070006df-29e4-4828-b1a8-566234e43f21",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

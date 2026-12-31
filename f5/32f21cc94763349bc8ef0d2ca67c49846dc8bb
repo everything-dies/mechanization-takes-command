@@ -1,0 +1,37 @@
+cmd/mtc/mcp_test.go
+  s_00a6b90cda4434::t_98dd5e4dfc3390 164-219
+  s_00a6b90cda4434::t_60ef0701d438c8 69,80
+cmd/mtc/journeys_test.go
+  s_00a6b90cda4434::t_98dd5e4dfc3390 5,100-124,126-128,131-145,147-157,169-171,173-175,179-180,182-214
+  s_00a6b90cda4434::t_8f1558c2b9b257 158-168
+  s_00a6b90cda4434::t_d251a22eb9dc0d 125,129-130,146,172,176-178,181,215
+cmd/mtc/anatomy_build.go
+  s_00a6b90cda4434::t_4166ea4665898a 563-574,604
+  s_00a6b90cda4434::t_8c143b5166b31c 19,575-603,1356-1360,1362
+cmd/mtc/anatomy.go
+  s_00a6b90cda4434::t_fd44e2b72984e9 14,24-39,115
+cmd/mtc/anatomy_diff.go
+  s_00a6b90cda4434::t_71663a7dccc761 15-16,46-50,264-272,296-302,340-353
+cmd/mtc/main.go
+  s_00a6b90cda4434::t_b6fda1dc36cb3e 69
+cmd/mtc/mcp.go
+  s_00a6b90cda4434::t_96b4b2b8f103fc 13-14,54,97,233-250,399-428
+cmd/mtc/testdata/anatomy-no-journeys.json
+  s_00a6b90cda4434::t_2ce4bdc548830b 1-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f532f21cc94763349bc8ef0d2ca67c49846dc8bb",
+  "prompts": {},
+  "sessions": {
+    "s_00a6b90cda4434": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cb3b-c5e9-7b01-8251-4976dc52f78c",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

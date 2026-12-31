@@ -1,0 +1,35 @@
+cmd/mtc/main.go
+  s_9ed8aba5875998::t_232fce7470cebe 639,1071-1072
+cmd/mtc/prompt_cache_test.go
+  s_9ed8aba5875998::t_b30ce484993d85 98
+  s_9ed8aba5875998::t_fd298ea65d1956 19
+  s_9ed8aba5875998::t_3ef2a23b5308ea 35-36,65-69,117-174
+  s_9ed8aba5875998::t_38b11bba51b621 40,49-59,62,64,70,73-74,76-82
+  s_9ed8aba5875998::t_3319a8d554f3a4 23
+  s_9ed8aba5875998::t_2cb1ed35dc82d5 29,32,45-48,114,176
+  s_9ed8aba5875998::t_1abfbe1a4233fb 1-18,20-22,24-28,30-31,33-34,37-39,41-44,60-61,63,71-72,75,83-97,99-113,115-116,175,177-178
+cmd/mtc/anatomy_build.go
+  s_9ed8aba5875998::t_232fce7470cebe 1124-1126,1130-1131
+cmd/mtc/lint_migrations_test.go
+  s_9ed8aba5875998::t_22b955b829e26e 76
+cmd/mtc/lint_migrations.go
+  s_9ed8aba5875998::t_26f77c25dcb18f 43,71-73
+cmd/mtc/mcp.go
+  s_9ed8aba5875998::t_232fce7470cebe 10,192-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "981c61aa664d6f06c823e6ef585ef8c134783a72",
+  "prompts": {},
+  "sessions": {
+    "s_9ed8aba5875998": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ca0f-8338-72d0-b5bd-6767c4e587f3",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

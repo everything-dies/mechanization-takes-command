@@ -29,7 +29,7 @@ func initProject(opts InitProjectOptions) (InitProjectResult, error) {
 		return res, fmt.Errorf("invalid module path: %w", err)
 	}
 	if opts.MTCVersion == "" {
-		opts.MTCVersion = "v0.9.0"
+		opts.MTCVersion = "v0.10.0"
 	}
 	if err := modmodule.Check("github.com/everything-dies/mechanization-takes-command", opts.MTCVersion); err != nil {
 		return res, fmt.Errorf("invalid mtc version: %w", err)

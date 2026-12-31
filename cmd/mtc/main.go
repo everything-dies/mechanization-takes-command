@@ -58,18 +58,21 @@ func main() {
 	anatomyTrace := flag.String("anatomy-trace", "", "trace JSON path or comma-separated label=path pairs")
 	lintMigrationsFlag := flag.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
 	lintMigrationsJSON := flag.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
+	reproTS := flag.Bool("repro-ts", false, "emit a strict TypeScript createReproFetch mock fixture from sanitized bundles")
+	reproServe := flag.Bool("repro-serve", false, "serve sanitized repro bundles for frontend debugging")
+	reproAddr := flag.String("repro-addr", "127.0.0.1:8089", "listen address for -repro-serve")
 	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
 	mcpFlag := flag.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
 	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.9.0", "mtc module version for -init")
+	mtcVersion := flag.String("mtc-version", "v0.10.0", "mtc module version for -init")
 	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
+	if !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -81,6 +84,19 @@ func main() {
 		if *check {
 			return
 		}
+	}
+	if *reproTS || *reproServe {
+		var err error
+		if *reproTS {
+			err = runReproTS(flag.Args(), os.Stdout)
+		} else {
+			err = runReproServe(flag.Args(), *reproAddr, os.Stdout)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if *initProjectFlag != "" {
 		opts := InitProjectOptions{Module: *initProjectFlag, MTCVersion: *mtcVersion, Dir: *initDir, Force: *force}
@@ -357,6 +373,7 @@ type Feature struct {
 	AccessAudit          bool                `json:"accessAudit"`
 	AccessAuditMandatory bool                `json:"accessAuditMandatory"`
 	DenyAgents           bool                `json:"denyAgents"`
+	DenyDelegated        bool                `json:"denyDelegated"`
 	Isolation            string              `json:"isolation"`
 	Retries              *int                `json:"retries"`
 	Idempotent           bool                `json:"idempotent"`
@@ -572,6 +589,12 @@ func read(path string, sharedTables []string) (*Feature, error) {
 		problems = append(problems, policyErr.Error())
 	} else if policyErr = policy.check(feature); policyErr != nil {
 		problems = append(problems, policyErr.Error())
+	} else if allowed, err := policy.allowed(feature); err == nil {
+		for _, class := range allowed {
+			if slices.Contains(policy.Restricted, class) {
+				feature.DenyDelegated = true
+			}
+		}
 	}
 	if file := feature.CallbackFile; feature.Kind == "flow" && feature.Completion.Mode == "callback" && file != nil && strings.TrimSpace(file.Bucket) != "" {
 		catalogPath := filepath.Join(root, "buckets.json")
@@ -631,7 +654,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 	}
 	for _, field := range fields {
 		switch {
-		case !slices.Contains([]string{"maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents"}, field) && !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
+		case !slices.Contains([]string{"maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated"}, field) && !slices.Contains(fieldsByKind[feature.Kind], field) && fieldsByKind[feature.Kind] != nil:
 			if (feature.Kind == "http" || feature.Kind == "saga") && slices.Contains([]string{"topic", "view", "attempts"}, field) {
 				add("field %q does not apply to kind %q: topic, view and attempts are for consumers and projections", field, feature.Kind)
 			} else {
@@ -685,7 +708,7 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add(`guard.from must be "contract"`)
 		case field == "guard.param" && slices.Contains(fields, "guard.from"):
 			add("guard.param and guard.from are mutually exclusive")
-		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit", "maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents"}, field):
+		case feature.Work == "ask" && !slices.Contains([]string{"kind", "route", "roles", "status", "flags", "restrict", "work", "allowance", "calls", "auth", "tenant", "permission", "environments", "regionSwitch", "audit", "maxClass", "allowedClasses", "access", "accessAudit", "accessAuditMandatory", "denyAgents", "denyDelegated"}, field):
 			add("field %q is not supported by work %q", field, "ask")
 		}
 	}
@@ -1839,6 +1862,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 	switch feature.Kind {
 	case "flow":
 		settings += optional("OnTerminal") + optional("GuardKey") + optional("CallbackRunID") + optional("CheckAccess") + optional("Revalidate") + optional("OnPollDone")
+		if feature.DenyDelegated {
+			settings += "DenyDelegated: true,\n"
+		}
 		if feature.DenyAgents {
 			settings += "DenyAgents: true,\n"
 		}
@@ -1852,6 +1878,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			settings += fmt.Sprintf("GuardRow: %q, GuardParam: %q,\n", feature.Guard.name(), feature.Guard.Param)
 		}
 		if feature.Review != nil {
+			if feature.Review.DistinctApprover {
+				settings += "ReviewDistinctApprover: true,\n"
+			}
+			if feature.Review.DenyAgents {
+				settings += "ReviewDenyAgents: true,\n"
+			}
 			settings += fmt.Sprintf("ReviewMaxAge: %s, ApplyRoute: %q, DiscardRoute: %q,\nApply: Apply,\n%s",
 				duration(feature.Review.MaxAge), feature.Routes.Apply, feature.Routes.Discard, optional("Discard"))
 		}
@@ -1969,6 +2001,9 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 			}
 			text += fmt.Sprintf("Isolation: platform.Serializable,\nRetries: %d,\n", retries)
 		}
+		if feature.DenyDelegated {
+			text += "DenyDelegated: true,\n"
+		}
 		if feature.DenyAgents {
 			text += "DenyAgents: true,\n"
 		}
@@ -1981,6 +2016,12 @@ func wiring(pkg string, feature *Feature, present map[string]bool, bounds []boun
 		text += optional("CheckAccess")
 		text += policyField + bind(bounds) + "Validate: Validate,\n" + optional("Restrict") + optional("Parse") + optional("Format")
 		if feature.Work == "ask" {
+			if feature.DenyAgents {
+				settings += "DenyAgents: true,\n"
+			}
+			if feature.DenyDelegated {
+				settings += "DenyDelegated: true,\n"
+			}
 			body = fmt.Sprintf("return factory.Ask(runtime, service, factory.AskEndpoint[Input, Output]{\n%sValidate: Validate,\n%sAuthorize: func(caller platform.Identity, input Input) error { return Authorize(caller, input) },\nAsk: func(ctx context.Context, input Input) (Output, error) { return Ask(ctx, services, input) },\n})\n", common(feature)+settings+bind(bounds), optional("Restrict"))
 			return mount(body)
 		}

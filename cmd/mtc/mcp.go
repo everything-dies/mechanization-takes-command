@@ -90,7 +90,7 @@ func serveMCP(root, featuresDir string, in io.Reader, out io.Writer) error {
 func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any, *mcpError) {
 	switch method {
 	case "initialize":
-		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.9.0"}}, nil
+		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.10.0"}}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":

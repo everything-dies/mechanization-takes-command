@@ -293,7 +293,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		now := trackedNow(runtime)
 		run := platform.FlowRun{
 			ID: id, Tenant: caller.Tenant, Feature: endpoint.Name, Region: runtime.Deps.Region,
-			RequestKey: key, Principal: caller.Principal(), Partner: endpoint.CallbackAuth.Partner, TraceID: platform.TraceID(ctx),
+			RequestKey: key, Principal: trackedPrincipal(*caller), Partner: endpoint.CallbackAuth.Partner, TraceID: platform.TraceID(ctx),
 			State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}
@@ -405,7 +405,7 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 		func(run platform.FlowRun) (bool, error) {
 			initiator = run.Principal
 			principal := strings.TrimPrefix(run.Principal, "user:")
-			selfApproval = endpoint.ReviewDistinctApprover && (caller.Principal() == run.Principal || !caller.IsAgent() && caller.UserID == principal || caller.IsAgent() && caller.OwnerID != "" && caller.OwnerID == principal || caller.IsDelegated() && (caller.Delegation.ImpersonatorID == principal || caller.UserID == principal))
+			selfApproval = endpoint.ReviewDistinctApprover && (trackedPrincipal(*caller) == run.Principal || caller.Principal() == run.Principal || !caller.IsAgent() && caller.UserID == principal || caller.IsAgent() && caller.OwnerID != "" && caller.OwnerID == principal || caller.IsDelegated() && (caller.Delegation.ImpersonatorID == principal || caller.UserID == principal))
 			if selfApproval {
 				return false, Forbidden("four-eyes review requires a distinct approver")
 			}

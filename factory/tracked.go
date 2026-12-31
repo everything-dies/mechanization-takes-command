@@ -29,6 +29,12 @@ type trackedInput struct {
 }
 
 func trackedPrincipal(identity platform.Identity) string {
+	if identity.IsDelegated() {
+		return "delegate:" + identity.Delegation.ImpersonatorID + " as " + identity.UserID
+	}
+	if identity.AgentID != "" {
+		return "agent:" + identity.AgentID
+	}
 	if identity.Partner != "" {
 		return "partner:" + identity.Partner
 	}

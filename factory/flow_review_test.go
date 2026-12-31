@@ -84,3 +84,20 @@ func TestFourEyesAuditFailurePreventsTransition(t *testing.T) {
 		t.Fatalf("status %d, state %s", status, flows.run.State)
 	}
 }
+
+func TestTrackedPrincipalFormats(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		id   platform.Identity
+		want string
+	}{
+		{"human", platform.Identity{UserID: "ana"}, "user:ana"},
+		{"partner", platform.Identity{Partner: "acme"}, "partner:acme"},
+		{"agent", platform.Identity{AgentID: "bot", OwnerID: "ana"}, "agent:bot"},
+		{"delegated", platform.Identity{UserID: "ana", Delegation: &platform.Delegation{ImpersonatorID: "ops"}}, "delegate:ops as ana"},
+	} {
+		if got := trackedPrincipal(tc.id); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

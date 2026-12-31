@@ -44,7 +44,11 @@ func (runtime *Runtime) recordAccessAudit(ctx context.Context, caller platform.I
 		if decision.Allowed {
 			outcome = "allow"
 		}
-		err = runtime.Deps.AccessAuditor.Record(ctx, platform.AccessAuditEvent{ID: NewID(), OccurredAt: req.At, Tenant: caller.Tenant, Actor: caller.Principal(), AgentID: caller.AgentID, OwnerID: caller.OwnerID, Feature: feature, Action: req.Action, Target: req.Target, Purpose: req.Purpose, Policy: decision.Policy, GrantRef: decision.GrantRef, Decision: outcome, TraceID: platform.TraceID(ctx)})
+		event := platform.AccessAuditEvent{ID: NewID(), OccurredAt: req.At, Tenant: caller.Tenant, Actor: caller.Principal(), AgentID: caller.AgentID, OwnerID: caller.OwnerID, Feature: feature, Action: req.Action, Target: req.Target, Purpose: req.Purpose, Policy: decision.Policy, GrantRef: decision.GrantRef, Decision: outcome, TraceID: platform.TraceID(ctx)}
+		if decision.ReasonCode != "" {
+			event.SafeMeta = map[string]string{"reasonCode": decision.ReasonCode}
+		}
+		err = runtime.Deps.AccessAuditor.Record(ctx, event)
 	}
 	if err != nil && mandatory {
 		return platform.ErrUnavailable
@@ -52,11 +56,12 @@ func (runtime *Runtime) recordAccessAudit(ctx context.Context, caller platform.I
 	return nil
 }
 
-func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents bool, check CheckAccessFunc, audit, mandatory bool) error {
+func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents, denyDelegated bool, check CheckAccessFunc, audit, mandatory bool) error {
 	req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
 	decision := AccessDecision{Allowed: true}
 	var err error
-	if denyAgents && caller.IsAgent() {
+	delegatedDenied := caller.IsDelegated() && (denyDelegated || denyAgents || request.Method != http.MethodGet && request.Method != http.MethodHead)
+	if delegatedDenied || denyAgents && caller.IsAgent() {
 		decision.Allowed = false
 	} else if check != nil {
 		scope, _ := ctx.Value(featureScopeKey{}).(featureScope)
@@ -71,15 +76,24 @@ func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Ident
 			return checkErr
 		})
 		if err != nil {
+			if caller.IsDelegated() {
+				decision.Allowed = false
+				if auditErr := runtime.recordAccessAudit(ctx, caller, feature, req, decision, true); auditErr != nil {
+					return auditErr
+				}
+			}
 			return err
 		}
 	}
-	if audit || mandatory || check != nil || !decision.Allowed {
-		if err = runtime.recordAccessAudit(ctx, caller, feature, req, decision, mandatory); err != nil {
+	if audit || mandatory || check != nil || !decision.Allowed || caller.IsDelegated() {
+		if err = runtime.recordAccessAudit(ctx, caller, feature, req, decision, mandatory || caller.IsDelegated()); err != nil {
 			return err
 		}
 	}
 	if !decision.Allowed {
+		if delegatedDenied {
+			return Forbidden("delegated callers are not permitted on this route")
+		}
 		if denyAgents && caller.IsAgent() {
 			return Forbidden("agent callers are not permitted on this route")
 		}
@@ -88,9 +102,9 @@ func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Ident
 	return nil
 }
 
-func (runtime *Runtime) onceWithAccess(ctx context.Context, caller platform.Identity, feature, key, fingerprint string, work func(platform.Tx) (int, any, error), request *http.Request, check CheckAccessFunc, denyAgents, audit, mandatory bool) (int, json.RawMessage, error) {
+func (runtime *Runtime) onceWithAccess(ctx context.Context, caller platform.Identity, feature, key, fingerprint string, work func(platform.Tx) (int, any, error), request *http.Request, check CheckAccessFunc, denyAgents, denyDelegated, audit, mandatory bool) (int, json.RawMessage, error) {
 	return runtime.once(ctx, caller.Tenant, feature, key, fingerprint, work, func(platform.Tx, json.RawMessage) error {
-		return runtime.enforceAccess(ctx, caller, feature, request, denyAgents, check, audit, mandatory)
+		return runtime.enforceAccess(ctx, caller, feature, request, denyAgents, denyDelegated, check, audit, mandatory)
 	})
 }
 

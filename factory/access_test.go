@@ -48,7 +48,7 @@ func TestAccessAuditMandatoryFailClosed(t *testing.T) {
 	audit := &fake.AccessAuditor{FailNext: errors.New("unavailable")}
 	runtime := New(platform.Dependencies{AccessAuditor: audit})
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
-	err := runtime.enforceAccess(t.Context(), platform.Identity{UserID: "alice"}, "clinical", request, false, nil, true, true)
+	err := runtime.enforceAccess(t.Context(), platform.Identity{UserID: "alice"}, "clinical", request, false, false, nil, true, true)
 	if !errors.Is(err, platform.ErrUnavailable) {
 		t.Fatalf("error = %v", err)
 	}
@@ -156,5 +156,57 @@ func TestFlowPreDispatchRevalidateStopsFiling(t *testing.T) {
 	events := auditor.Recorded()
 	if calls != 0 || len(events) != 1 || events[0].Decision != "deny" {
 		t.Fatalf("calls %d events %+v", calls, events)
+	}
+}
+
+func TestDelegatedAccess(t *testing.T) {
+	caller := platform.Identity{UserID: "alice", Delegation: &platform.Delegation{ImpersonatorID: "bob"}}
+	if !caller.IsDelegated() || caller.Principal() != "delegate:bob as alice" || (platform.Identity{UserID: "alice"}).IsDelegated() || (platform.Identity{UserID: "alice"}).Principal() != "alice" {
+		t.Fatal("incorrect delegation attribution")
+	}
+	for _, tc := range []struct {
+		name, method              string
+		denyDelegated, denyAgents bool
+		denied                    bool
+	}{
+		{"read", http.MethodGet, false, false, false},
+		{"write", http.MethodPost, false, false, true},
+		{"restricted", http.MethodGet, true, false, true},
+		{"agents", http.MethodGet, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			audit := &fake.AccessAuditor{}
+			runtime := New(platform.Dependencies{Clock: fake.NewClock(), AccessAuditor: audit})
+			request := httptest.NewRequestWithContext(t.Context(), tc.method, "/clinical", nil)
+			err := runtime.enforceAccess(t.Context(), caller, "clinical", request, tc.denyAgents, tc.denyDelegated, nil, false, false)
+			events := audit.Recorded()
+			want := "allow"
+			if tc.denied {
+				want = "deny"
+				response := httptest.NewRecorder()
+				Fail(response, err)
+				if response.Code != http.StatusForbidden {
+					t.Fatalf("status %d: %v", response.Code, err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 1 || events[0].Decision != want || events[0].Actor != caller.Principal() {
+				t.Fatalf("events = %+v", events)
+			}
+		})
+	}
+}
+
+func TestDelegatedAuthorizationDenialIsAudited(t *testing.T) {
+	audit := &fake.AccessAuditor{}
+	runtime := New(platform.Dependencies{Clock: fake.NewClock(), AccessAuditor: audit, Tokens: fake.Tokens{"delegate": {UserID: "alice", Delegation: &platform.Delegation{ImpersonatorID: "bob"}}}})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/clinical", nil)
+	request.Header.Set("Authorization", "Bearer delegate")
+	var caller platform.Identity
+	err := runtime.routeCallerWithAuth(httptest.NewRecorder(), request, 0, 0, []string{"doctor"}, TenantSource{}, "", &caller, "clinical")
+	events := audit.Recorded()
+	if err == nil || len(events) != 1 || events[0].Decision != "deny" || events[0].Actor != "delegate:bob as alice" {
+		t.Fatalf("error %v, events %+v", err, events)
 	}
 }

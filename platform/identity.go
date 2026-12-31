@@ -7,21 +7,37 @@ import (
 
 // Identity is the authenticated caller.
 type Identity struct {
-	AgentID string              `json:"agentId,omitempty"`
-	OwnerID string              `json:"ownerId,omitempty"`
-	UserID  string              `json:"userId"`
-	Tenant  string              `json:"tenant,omitempty"`
-	Roles   []string            `json:"roles"`
-	Grants  map[string][]string `json:"grants,omitempty"`
-	Partner string              `json:"partner,omitempty"`
-	APIKey  string              `json:"apiKey,omitempty"`
+	Delegation *Delegation         `json:"delegation,omitempty"`
+	AgentID    string              `json:"agentId,omitempty"`
+	OwnerID    string              `json:"ownerId,omitempty"`
+	UserID     string              `json:"userId"`
+	Tenant     string              `json:"tenant,omitempty"`
+	Roles      []string            `json:"roles"`
+	Grants     map[string][]string `json:"grants,omitempty"`
+	Partner    string              `json:"partner,omitempty"`
+	APIKey     string              `json:"apiKey,omitempty"`
+}
+
+// Delegation identifies the person acting on behalf of the user.
+type Delegation struct {
+	ImpersonatorID string `json:"impersonatorId"`
+	Ticket         string `json:"ticket,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 // IsAgent reports whether the caller is an agent.
 func (identity Identity) IsAgent() bool { return identity.AgentID != "" }
 
+// IsDelegated reports whether the caller acts on behalf of another user.
+func (identity Identity) IsDelegated() bool {
+	return identity.Delegation != nil && identity.Delegation.ImpersonatorID != ""
+}
+
 // Principal returns the caller's principal identifier.
 func (identity Identity) Principal() string {
+	if identity.IsDelegated() {
+		return "delegate:" + identity.Delegation.ImpersonatorID + " as " + identity.UserID
+	}
 	if identity.AgentID != "" {
 		return "agent:" + identity.AgentID
 	}

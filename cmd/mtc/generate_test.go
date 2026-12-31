@@ -314,11 +314,18 @@ func TestFlowReviewDeclaration(test *testing.T) {
 		expect(test, run(test, root), "already answers")
 	}
 	complete := test.TempDir()
-	writeFeature(test, complete, name, withReview, stub+withDiscard)
+	withControls := strings.Replace(withReview, `"maxAge":"72h"`, `"maxAge":"72h","distinctApprover":true,"denyAgents":true`, 1)
+	withControls = strings.Replace(withControls, `"review":`, `"denyDelegated":true,"review":`, 1)
+	writeFeature(test, complete, name, withControls, stub+withDiscard)
 	if err := run(test, complete); err != nil {
 		test.Fatalf("review with Discard returned %v, want successful generation", err)
 	}
 	code := string(readFixture(test, filepath.Join(complete, "features", name, "zz_generated.go")))
+	for _, flag := range []string{"ReviewDistinctApprover: true", "ReviewDenyAgents: true", "DenyDelegated: true"} {
+		if !strings.Contains(strings.Join(strings.Fields(code), " "), flag) {
+			test.Errorf("generated flow missing %s", flag)
+		}
+	}
 	if wiring := strings.Join(strings.Fields(code), " "); !strings.Contains(wiring, "Apply: Apply, Discard: Discard,") {
 		test.Errorf("generated flow = %s, want Apply and Discard", code)
 	}

@@ -104,6 +104,7 @@ type Endpoint[I, R, O any] struct {
 	Audit         func(I, O) Change
 
 	DenyAgents           bool
+	DenyDelegated        bool
 	CheckAccess          CheckAccessFunc
 	AccessAudit          bool
 	AccessAuditMandatory bool
@@ -291,27 +292,27 @@ func (endpoint Endpoint[I, R, O]) check() error {
 	return endpoint.Tenant.check(endpoint.Roles, endpoint.Permission)
 }
 
-func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
+func (endpoint *Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope, runtime *Runtime, limiter *Limiter, workers *Workers[job[I]],
 	caller *platform.Identity, writer http.ResponseWriter, request *http.Request) int {
 	if err := runtime.routeCallerWithContext(ctx, writer, request, endpoint.PartnerMaxSkew, endpoint.Request.MaxBytes, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	identity := *caller
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
-		if accessErr := runtime.enforceAccess(ctx, identity, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
+	identity := caller
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || identity.IsDelegated() {
+		if accessErr := runtime.enforceAccess(ctx, *identity, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); accessErr != nil {
 			return Fail(writer, accessErr)
 		}
 	}
 	var err error
 	if limiter != nil {
-		if allowanceError := limiter.Allow(identity); allowanceError != nil {
+		if allowanceError := limiter.Allow(*identity); allowanceError != nil {
 			return Fail(writer, allowanceError)
 		}
 	}
 	var replayKey string
 	if endpoint.Idempotent {
 		replayKey = strings.TrimSpace(request.Header.Get("Idempotency-Key"))
-		ctx, err = runtime.prepareReplay(ctx, identity, scope, idempotencyTable, endpoint.Name, replayKey)
+		ctx, err = runtime.prepareReplay(ctx, *identity, scope, idempotencyTable, endpoint.Name, replayKey)
 		if err != nil {
 			return Fail(writer, err)
 		}
@@ -373,19 +374,19 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 	}
 	if endpoint.Resource == nil {
 		var none R
-		if authorizationError := endpoint.Authorize(identity, none, input); authorizationError != nil {
+		if authorizationError := endpoint.Authorize(*identity, none, input); authorizationError != nil {
 			return Fail(writer, authorizationError)
 		}
 	}
 	if workers != nil {
-		if submissionError := workers.Submit(job[I]{traceID: platform.TraceID(ctx), caller: identity, input: input, flags: flagValues}); submissionError != nil {
+		if submissionError := workers.Submit(job[I]{traceID: platform.TraceID(ctx), caller: *identity, input: input, flags: flagValues}); submissionError != nil {
 			return Fail(writer, submissionError)
 		}
 		Reply(writer, http.StatusAccepted, map[string]bool{"accepted": true})
 		return http.StatusAccepted
 	}
 	if endpoint.Tracked != nil {
-		status, body, location, acceptError := runtime.acceptTracked(ctx, endpoint, identity, replayKey, input, request, submission)
+		status, body, location, acceptError := runtime.acceptTracked(ctx, *endpoint, *identity, replayKey, input, request, submission)
 		if acceptError != nil {
 			return Fail(writer, endpoint.stale(acceptError))
 		}
@@ -409,11 +410,10 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 	postprocess := endpoint.ReadFiles != nil || endpoint.Optional != nil || endpoint.Response.Format == "file"
 	if !endpoint.Idempotent && endpoint.Resource == nil && endpoint.list == nil && endpoint.Steps != nil && !postprocess {
 		var none R
-		stepsCaller := endpoint.stepsCaller(identity)
 		if endpoint.cache == nil {
 			var output O
 			txError := runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
-				env := Env{Tx: tx, Caller: stepsCaller, Clock: runtime.Deps.Clock, Flags: flagValues}
+				env := Env{Tx: tx, Caller: endpoint.stepsCaller(*identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 				result, stepsError := endpoint.Steps(ctx, env, none, input)
 				if stepsError != nil {
 					return stepsError
@@ -437,7 +437,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 		body, cacheErr := runtime.loadAnswer(ctx, endpoint.cache, identity.Tenant, cacheInput, request, uploaded, func() (json.RawMessage, error) {
 			var encoded json.RawMessage
 			txError := runtime.transaction(ctx, identity.Tenant, func(tx *traced) error {
-				env := Env{Tx: tx, Caller: stepsCaller, Clock: runtime.Deps.Clock, Flags: flagValues}
+				env := Env{Tx: tx, Caller: endpoint.stepsCaller(*identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 				result, stepsError := endpoint.Steps(ctx, env, none, input)
 				if stepsError != nil {
 					return stepsError
@@ -468,7 +468,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 	var loaded R
 	var version int64
 	work := func(raw platform.Tx) (int, any, error) {
-		env := Env{Tx: raw, Caller: endpoint.stepsCaller(identity), Clock: runtime.Deps.Clock, Flags: flagValues}
+		env := Env{Tx: raw, Caller: endpoint.stepsCaller(*identity), Clock: runtime.Deps.Clock, Flags: flagValues}
 		if source := endpoint.Resource; source != nil {
 			key := request.PathValue(source.Param)
 			resource, current, loadError := endpoint.loadResource(ctx, raw, key)
@@ -477,7 +477,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 			} else if loadError != nil {
 				return 0, nil, loadError
 			}
-			if authorizationError := endpoint.Authorize(identity, resource, input); authorizationError != nil {
+			if authorizationError := endpoint.Authorize(*identity, resource, input); authorizationError != nil {
 				return 0, nil, authorizationError
 			}
 			version, loaded = current, resource
@@ -491,7 +491,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 			}
 		}
 		if list != nil {
-			page, listError := list(ctx, raw, identity, input)
+			page, listError := list(ctx, raw, *identity, input)
 			return endpoint.Status, page, listError
 		}
 		if endpoint.Resource != nil && endpoint.cache != nil {
@@ -541,7 +541,7 @@ func (endpoint Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope,
 			same = endpoint.Same(input)
 		}
 		if endpoint.CheckAccess != nil {
-			status, body, err = runtime.onceWithAccess(ctx, identity, endpoint.Name, replayKey, Fingerprint(same), work, request, endpoint.CheckAccess, endpoint.DenyAgents, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+			status, body, err = runtime.onceWithAccess(ctx, *identity, endpoint.Name, replayKey, Fingerprint(same), work, request, endpoint.CheckAccess, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
 		} else {
 			status, body, err = runtime.Once(ctx, identity.Tenant, endpoint.Name, replayKey, Fingerprint(same), work)
 		}
@@ -998,6 +998,11 @@ func (endpoint SagaEndpoint[I, S, O]) serve(ctx context.Context, runtime *Runtim
 		return Fail(writer, err)
 	}
 	identity := *caller
+	if identity.IsDelegated() {
+		if err := runtime.enforceAccess(ctx, identity, endpoint.Name, request, false, false, nil, false, false); err != nil {
+			return Fail(writer, err)
+		}
+	}
 	if limiter != nil {
 		if allowanceError := limiter.Allow(identity); allowanceError != nil {
 			return Fail(writer, allowanceError)

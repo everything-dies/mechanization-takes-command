@@ -30,7 +30,9 @@ type FlowCallbackFile struct {
 }
 
 type FlowReview struct {
-	MaxAge string `json:"maxAge"`
+	MaxAge           string `json:"maxAge"`
+	DistinctApprover bool   `json:"distinctApprover,omitempty"`
+	DenyAgents       bool   `json:"denyAgents,omitempty"`
 }
 
 type FlowCompletion struct {

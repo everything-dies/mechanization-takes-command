@@ -175,3 +175,27 @@ func TestInvalidClassPolicies(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyRestrictedDeniesDelegation(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "features", "example", "feature.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		classes string
+		deny    bool
+	}{{`["public"]`, false}, {`["public","restricted"]`, true}} {
+		declaration := `{"route":"GET /example","permission":"read","readonly":true,"allowedClasses":` + tc.classes + `}`
+		if err := os.WriteFile(path, []byte(declaration), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		feature, err := read(path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if feature.DenyDelegated != tc.deny {
+			t.Fatalf("classes %s: deny delegated = %t", tc.classes, feature.DenyDelegated)
+		}
+	}
+}

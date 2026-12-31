@@ -82,7 +82,14 @@ func (runtime *Runtime) routeCallerWithContext(ctx context.Context, writer http.
 		if err != nil {
 			return err
 		}
-		return runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false, featureName)
+		err = runtime.scopeCallerWithContext(ctx, request, roles, source, permission, caller, identity, false, featureName)
+		if err != nil && caller.IsDelegated() {
+			req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
+			if auditErr := runtime.recordAccessAudit(ctx, *caller, featureName, req, AccessDecision{}, true); auditErr != nil {
+				return auditErr
+			}
+		}
+		return err
 	}
 	identity, err := runtime.identifyPartnerWithContext(ctx, writer, request, partnerMaxSkew, maxBytes)
 	if err != nil {

@@ -27,6 +27,8 @@ type AskEndpoint[I, O any] struct {
 	Authorize    func(platform.Identity, I) error
 	Ask          func(context.Context, I) (O, error)
 
+	DenyDelegated  bool
+	DenyAgents     bool
 	PartnerMaxSkew time.Duration
 }
 
@@ -62,6 +64,11 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 					tracedRequest := request.WithContext(ctx)
 					if err := runtime.routeCallerWithAuth(writer, tracedRequest, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, endpoint.Permission, &caller, endpoint.Name); err != nil {
 						return Fail(writer, err)
+					}
+					if caller.IsDelegated() || endpoint.DenyDelegated || endpoint.DenyAgents {
+						if err := runtime.enforceAccess(ctx, caller, endpoint.Name, tracedRequest, endpoint.DenyAgents, endpoint.DenyDelegated, nil, false, false); err != nil {
+							return Fail(writer, err)
+						}
 					}
 					if limiter != nil {
 						if err := limiter.Allow(caller); err != nil {

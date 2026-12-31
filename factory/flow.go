@@ -34,12 +34,15 @@ type FlowEndpoint[I, S, R any] struct {
 	StateVersion, Attempts, Workers int
 	GuardRow, GuardParam            string
 
-	DenyAgents           bool
-	CheckAccess          CheckAccessFunc
-	AccessAudit          bool
-	AccessAuditMandatory bool
-	Revalidate           func(context.Context, ReadEnv, S) (AccessDecision, error)
-	OnPollDone           func(context.Context, Env, S, R) error
+	DenyAgents             bool
+	DenyDelegated          bool
+	ReviewDistinctApprover bool
+	ReviewDenyAgents       bool
+	CheckAccess            CheckAccessFunc
+	AccessAudit            bool
+	AccessAuditMandatory   bool
+	Revalidate             func(context.Context, ReadEnv, S) (AccessDecision, error)
+	OnPollDone             func(context.Context, Env, S, R) error
 
 	Bind          func(*I, *http.Request) error
 	Validate      func(I) error
@@ -218,8 +221,8 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, limit, endpoint.Roles, endpoint.Tenant, endpoint.Permission, caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
 			return Fail(writer, err)
 		}
 	}
@@ -290,7 +293,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 		now := trackedNow(runtime)
 		run := platform.FlowRun{
 			ID: id, Tenant: caller.Tenant, Feature: endpoint.Name, Region: runtime.Deps.Region,
-			RequestKey: key, Principal: trackedPrincipal(*caller), Partner: endpoint.CallbackAuth.Partner, TraceID: platform.TraceID(ctx),
+			RequestKey: key, Principal: caller.Principal(), Partner: endpoint.CallbackAuth.Partner, TraceID: platform.TraceID(ctx),
 			State: flowPending, StateVersion: endpoint.StateVersion, StateData: data,
 			AcceptedAt: now, ExpiresAt: now.Add(endpoint.MaxAge), UpdatedAt: now,
 		}
@@ -328,7 +331,7 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	var replay func(platform.Tx, json.RawMessage) error
 	if endpoint.CheckAccess != nil {
 		replay = func(platform.Tx, json.RawMessage) error {
-			return runtime.enforceAccess(ctx, *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
+			return runtime.enforceAccess(ctx, *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory)
 		}
 	}
 	status, body, err := runtime.once(ctx, caller.Tenant, endpoint.Name, key, Fingerprint(endpoint.Same(input)), work, replay)
@@ -350,8 +353,8 @@ func (endpoint FlowEndpoint[I, S, R]) status(runtime *Runtime, writer http.Respo
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, nil, endpoint.Tenant, "read", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
 			return Fail(writer, err)
 		}
 	}
@@ -379,19 +382,44 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 	if err := runtime.routeCallerWithAuth(writer, request, endpoint.PartnerMaxSkew, 0, endpoint.Roles, endpoint.Tenant, "write", caller, endpoint.Name); err != nil {
 		return Fail(writer, err)
 	}
-	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents {
-		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
+	if endpoint.CheckAccess != nil || endpoint.AccessAudit || endpoint.AccessAuditMandatory || endpoint.DenyAgents || endpoint.DenyDelegated || caller.IsDelegated() {
+		if err := runtime.enforceAccess((featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context()), *caller, endpoint.Name, request, endpoint.DenyAgents, endpoint.DenyDelegated, endpoint.CheckAccess, endpoint.AccessAudit, endpoint.AccessAuditMandatory); err != nil {
 			return Fail(writer, err)
 		}
 	}
+	if endpoint.ReviewDenyAgents && caller.IsAgent() {
+		req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
+		if err := runtime.recordAccessAudit(request.Context(), *caller, endpoint.Name, req, AccessDecision{Policy: "four-eyes", ReasonCode: "agent_review_forbidden"}, endpoint.AccessAuditMandatory); err != nil {
+			return Fail(writer, err)
+		}
+		return Fail(writer, Forbidden("agent callers are not permitted to decide this review"))
+	}
+	if endpoint.ReviewDistinctApprover && runtime.Deps.AccessAuditor == nil {
+		return Fail(writer, platform.ErrUnavailable)
+	}
 	ctx := (featureScope{name: endpoint.Name, shared: endpoint.Shared}).context(request.Context())
 	flags := runtime.flags(ctx, caller.Tenant, endpoint.Flags)
+	var initiator string
+	var selfApproval bool
 	run, err := endpoint.transitionFlow(ctx, runtime, *caller, request.PathValue("runId"), trigger,
 		func(run platform.FlowRun) (bool, error) {
+			initiator = run.Principal
+			principal := strings.TrimPrefix(run.Principal, "user:")
+			selfApproval = endpoint.ReviewDistinctApprover && (caller.Principal() == run.Principal || !caller.IsAgent() && caller.UserID == principal || caller.IsAgent() && caller.OwnerID != "" && caller.OwnerID == principal || caller.IsDelegated() && (caller.Delegation.ImpersonatorID == principal || caller.UserID == principal))
+			if selfApproval {
+				return false, Forbidden("four-eyes review requires a distinct approver")
+			}
 			repeated := trigger == flowApply && run.State == flowApplied || trigger == flowDiscard && run.State == flowDiscarded
 			return !repeated, nil
 		},
 		func(tx *traced, run *platform.FlowRun, state S) error {
+			if endpoint.ReviewDistinctApprover || endpoint.AccessAudit || endpoint.AccessAuditMandatory {
+				req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
+				decision := AccessDecision{Allowed: true, Policy: "four-eyes", GrantRef: "initiator:" + initiator}
+				if err := runtime.recordAccessAudit(ctx, *caller, endpoint.Name, req, decision, endpoint.AccessAuditMandatory || endpoint.ReviewDistinctApprover); err != nil {
+					return err
+				}
+			}
 			if work == nil {
 				return nil
 			}
@@ -402,6 +430,16 @@ func (endpoint FlowEndpoint[I, S, R]) decide(runtime *Runtime, writer http.Respo
 			env := Env{Tx: tx, Caller: *caller, Clock: runtime.Deps.Clock, Flags: flags}
 			return work(ctx, env, state, result)
 		})
+	if selfApproval {
+		req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
+		decision := AccessDecision{Allowed: !selfApproval, Policy: "four-eyes", GrantRef: "initiator:" + initiator}
+		if selfApproval {
+			decision.ReasonCode = "self_approval_forbidden"
+		}
+		if auditErr := runtime.recordAccessAudit(ctx, *caller, endpoint.Name, req, decision, endpoint.AccessAuditMandatory || endpoint.ReviewDistinctApprover || selfApproval); auditErr != nil {
+			return Fail(writer, auditErr)
+		}
+	}
 	if err != nil {
 		return Fail(writer, err)
 	}

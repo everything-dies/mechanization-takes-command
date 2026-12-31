@@ -1,5 +1,7 @@
 # Mechanization Takes Command (mtc)
 
+
+**v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.
 > Mechanization Takes Command (mtc) is a contract-first Go and PostgreSQL 17 backend framework that eliminates runtime reflection in favor of deterministic compile-time code generation. It pairs compile-time AST guardrails with forced PostgreSQL row-level security and transactional River outbox workers to deliver resilient multi-tenant microservices.
 
 ## Start Here

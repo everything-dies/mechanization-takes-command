@@ -1,5 +1,7 @@
 ---
 name: mtc
+
+**v0.10.0:** Flow reviews support Four-Eyes `distinctApprover` and `review.denyAgents`. Read-only delegation records both identities in mandatory access audits and can be blocked with `denyDelegated`. Sanitized Repro Bundles in `platform/repro` bridge backend captures and frontend debugging: use `go tool mtc -repro-serve bundle.json` for a local mock server or `go tool mtc -repro-ts bundle.json` for a TypeScript fetch fixture. Review the sanitization policy and output before sharing.
 description: Build, modify, audit, and verify contract-bound Go + PostgreSQL 17 backend features using Mechanization Takes Command (mtc). Use when authoring feature.json/contracts.go, adding migrations, debugging AST guardrails, or inspecting blast radius and forensics.
 ---
 

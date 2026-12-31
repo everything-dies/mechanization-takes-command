@@ -450,6 +450,7 @@ A facility import declares a per-caller rate and a bounded worker queue.
 | `accessAudit` | Records access decisions using `Dependencies.AccessAuditor`. |
 | `accessAuditMandatory` | Fails the request if the access decision cannot be recorded. |
 | `denyAgents` | Rejects agent callers. |
+| `denyDelegated` | Rejects delegated callers. |
 | `allowedClasses` | Explicitly allowed field classifications. |
 | `maxClass` | Highest allowed classification in the compiler's ordered taxonomy. |
 
@@ -1591,3 +1592,16 @@ The continuation key lives in `schedule_state` for each job and city. The dispat
 | `schedule_state.failed_total` | Durable failed count for a schedule scope. |
 
 The outcome counters start at zero on migration. The service registers the observable counter at start and unregisters it at stop. Tenant tick counts are summed within their region. Each replica exposes the same durable counts, so scrape one replica or take the maximum across replicas for each outcome.
+
+### Review, delegation and reproduction bundles (v0.10.0)
+
+A flow may declare `"review": {"distinctApprover": true, "denyAgents": true}`.  `"distinctApprover"` requires a reviewer distinct from the initiator and the initiator’s agent; `"denyAgents"` rejects agents on review decisions. The required allow audit is recorded before the transition commits; because the auditor writes outside the transaction, an audit may remain if the transaction later fails.
+
+| Field | Behavior |
+|---|---|
+| `review.distinctApprover` | Requires a distinct reviewer. |
+| `review.denyAgents` | Rejects agent review decisions. |
+
+`Identity.IsDelegated()` identifies a caller with an impersonator in `Identity.Delegation`, a `*platform.Delegation` containing `ImpersonatorID`, optional `Ticket`, and optional `Reason`. `Identity.Principal()` includes both the impersonator and represented user. Delegated access is read-only and requires an access audit; `"denyDelegated"` blocks it entirely.
+
+`platform/repro` captures bundles, sanitizes them with a caller-provided policy, and provides `LoadBundle`, `SaveBundle`, `NewMockHandler`, and `WriteTSFixture`. Review the policy and sanitized output before sharing. `go tool mtc -repro-serve [-repro-addr 127.0.0.1:8089] bundle.json` serves sanitized bundles with an inventory at `/__mtc_repro`; `go tool mtc -repro-ts bundle.json` emits a TypeScript `createReproFetch()` fixture. Both accept multiple bundle files.

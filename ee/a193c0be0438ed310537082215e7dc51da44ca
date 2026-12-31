@@ -1,0 +1,43 @@
+cmd/mtc/init_project.go
+  s_ccd1e0897f665d::t_78693291868fe0 32
+cmd/mtc/main.go
+  s_07c63ae181ee65::t_168876fe15d19d 376,592-597,657,711,1865-1867,1881-1886,2004-2006,2022-2024
+  s_07c63ae181ee65::t_f09bcfcfef92c7 2019-2021
+  s_ccd1e0897f665d::t_78693291868fe0 61-63,69,75,88-99
+  s_ccd1e0897f665d::t_5a27398e00dd87 100
+cmd/mtc/repro.go
+  s_ccd1e0897f665d::t_2c842424b2f7e3 4,47,53
+  s_ccd1e0897f665d::t_78693291868fe0 1-3,5-46,48-52,54-57
+cmd/mtc/init_project_test.go
+  s_ccd1e0897f665d::t_78693291868fe0 111
+cmd/mtc/mcp.go
+  s_ccd1e0897f665d::t_78693291868fe0 93
+cmd/mtc/repro_test.go
+  s_ccd1e0897f665d::t_2c842424b2f7e3 44
+  s_ccd1e0897f665d::t_ed60161ae93e9a 1-43,46-51
+  s_ccd1e0897f665d::t_8a00efb17cf350 45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "eea193c0be0438ed310537082215e7dc51da44ca",
+  "prompts": {},
+  "sessions": {
+    "s_07c63ae181ee65": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c98f-eed4-74b2-b173-8fdea60b3b84",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_ccd1e0897f665d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c99a-7751-7513-a31a-b7332d3b5fb6",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

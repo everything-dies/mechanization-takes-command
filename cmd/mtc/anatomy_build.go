@@ -1121,10 +1121,14 @@ func computeContentionAndFindings(
 			}
 		}
 	}
+	for _, children := range cascadeChildren {
+		slices.Sort(children)
+	}
 
 	// Lock-order deadlock cycle detection (A->B vs B->A across features)
 	lockEdgeOwners := map[string][]string{} // "A->B" -> features
-	for featID, order := range featureLocks {
+	for _, featID := range slices.Sorted(maps.Keys(featureLocks)) {
+		order := featureLocks[featID]
 		for i := range order {
 			for j := i + 1; j < len(order); j++ {
 				if order[i] == order[j] {

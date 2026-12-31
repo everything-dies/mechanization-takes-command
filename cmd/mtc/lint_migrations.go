@@ -40,7 +40,7 @@ var migrationComments = regexp.MustCompile(`(?m)--[^\n]*|(?s:/\*.*?\*/)`)
 
 func lintMigrations(root string) (MigrationLintReport, error) {
 	dir := filepath.Join(root, "store", "migrations")
-	report := MigrationLintReport{Dir: dir, Findings: []MigrationFinding{}}
+	report := MigrationLintReport{Dir: filepath.ToSlash(filepath.Join("store", "migrations")), Findings: []MigrationFinding{}}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return report, nil
@@ -68,9 +68,9 @@ func lintMigrations(root string) (MigrationLintReport, error) {
 	if err != nil {
 		return report, err
 	}
-	report, err = lintMigrationFiles(files, shared)
-	report.Dir = dir
-	return report, err
+	result, err := lintMigrationFiles(files, shared)
+	result.Dir = report.Dir
+	return result, err
 }
 
 func migrationSections(sql string) (string, bool, bool) {

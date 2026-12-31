@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -188,7 +189,8 @@ func mcpCall(root, featuresDir, name string, raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("unknown tool %q", name)
 	}
 	properties := tool.InputSchema["properties"].(map[string]any)
-	for key, value := range fields {
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		value := fields[key]
 		if _, ok := properties[key]; !ok {
 			return nil, fmt.Errorf("unknown argument %q", key)
 		}

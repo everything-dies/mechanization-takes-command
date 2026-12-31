@@ -73,7 +73,7 @@ func TestLintMigrationsGenesisAndSuppression(t *testing.T) {
 
 func TestLintMigrationsDirectory(t *testing.T) {
 	report, err := lintMigrations(t.TempDir())
-	if err != nil || report.FilesChecked != 0 {
+	if err != nil || report.FilesChecked != 0 || report.Dir != "store/migrations" {
 		t.Fatalf("missing directory: %+v %v", report, err)
 	}
 	report, err = lintMigrations(filepath.Join("..", "..", "examples", "parking"))

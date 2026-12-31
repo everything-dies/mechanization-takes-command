@@ -636,7 +636,7 @@ func read(path string, sharedTables []string) (*Feature, error) {
 			checkBucket("files", bucket)
 		}
 	}
-	for dependency := range feature.Calls {
+	for _, dependency := range slices.Sorted(maps.Keys(feature.Calls)) {
 		if !slices.Contains(serviceNames(root), dependency) {
 			problems = append(problems, fmt.Sprintf("calls names %q, which is not a dependency", dependency))
 		}
@@ -1068,7 +1068,8 @@ func (feature *Feature) check(fields []string, sharedTables []string) []string {
 			add("a saga needs steps")
 		}
 	}
-	for dependency, policy := range feature.Calls {
+	for _, dependency := range slices.Sorted(maps.Keys(feature.Calls)) {
+		policy := feature.Calls[dependency]
 		if policy.Attempts < 0 || policy.Failures < 0 {
 			add("calls.%s: attempts and failures must be nonnegative", dependency)
 		}

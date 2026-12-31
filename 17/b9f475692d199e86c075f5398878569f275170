@@ -1,0 +1,68 @@
+README.md
+  s_cb31e3cee5d3bd::t_dd3ba8f211da74 4-5,31-33
+  s_cb31e3cee5d3bd::t_d8bdc75ee29ee4 34
+factory/blob_import_test.go
+  s_cb31e3cee5d3bd::t_11b5f45f3dddcd 5,18-19,24-27,30-39,43-44,47-56,58-63,65,67-71,73
+REFERENCE.md
+  s_cb31e3cee5d3bd::t_87e1e68e3d6afd 1098
+  s_cb31e3cee5d3bd::t_dd3ba8f211da74 273-276,283,943
+examples/parking/cmd/host/main.go
+  s_cb31e3cee5d3bd::t_fabcc03f758730 5,42,47,56
+  s_cb31e3cee5d3bd::t_e5e6fb81f92e45 4,6-11,15-16,19-21,25-41,43-46,48-55,57-60
+platform/host/sinks_test.go
+  s_cb31e3cee5d3bd::t_171d6baf869631 5-7,13,16-28,31-33,36-59,61-73,75-76
+  s_cb31e3cee5d3bd::t_1fb296bd60dda2 79-82,84
+platform/fake/files_test.go
+  s_cb31e3cee5d3bd::t_9b15734cacedcf 1-16,18-30,32-46,49-68
+  s_cb31e3cee5d3bd::t_5281352affa579 17,31,47-48
+cmd/mtc/main.go
+  s_cb31e3cee5d3bd::t_dd3ba8f211da74 69
+examples/parking/integration/flow_callback_crash_test.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 21
+platform/fake/files.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 73-75
+  s_cb31e3cee5d3bd::t_32bf741861f516 23-24,34,45,52,54,58,61,66,70,195-196,198
+  s_cb31e3cee5d3bd::t_f3d756da21ce33 4-14,16-20,25-33,35-37,39-44,47-51,53,55-57,59-60,62-65,67-69,71-72,76-155,157-191,193-194,197,200-202
+  s_cb31e3cee5d3bd::t_8c62ce2dcad93e 15,156,199
+examples/parking/integration/occupancy_import_test.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 15
+cmd/mtc/vocabulary.go
+  s_cb31e3cee5d3bd::t_87e1e68e3d6afd 148
+examples/parking/integration/flow_callback_file_test.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 25
+examples/parking/cmd/loadtest/main.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 32
+factory/tracked_process_test.go
+  s_cb31e3cee5d3bd::t_05348c91ecfb23 170
+  s_cb31e3cee5d3bd::t_3f0b114df6c958 150
+go.mod
+  s_cb31e3cee5d3bd::t_e5e6fb81f92e45 49,53,136,155
+examples/parking/go.mod
+  s_cb31e3cee5d3bd::t_2cbc292429a557 8-11
+examples/parking/go.sum
+  s_cb31e3cee5d3bd::t_88e455b346334c 159-164
+factory/lifecycle_test.go
+  s_cb31e3cee5d3bd::t_2b928434688d9b 402
+platform/flagsgoff/client_test.go
+  s_cb31e3cee5d3bd::t_003f69ff04580a 13,20,25,76
+platform/host/host.go
+  s_cb31e3cee5d3bd::t_5b503dbd0147d5 210-213,218-220,222,224-227,244,249-251,290,295-296,298
+platform/host/settings.go
+  s_cb31e3cee5d3bd::t_d567ed7d900d13 5,16,23-35,55-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "17b9f475692d199e86c075f5398878569f275170",
+  "prompts": {},
+  "sessions": {
+    "s_cb31e3cee5d3bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cad8-aeaf-7592-a482-2bf790511d03",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

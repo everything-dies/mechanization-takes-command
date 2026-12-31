@@ -1,0 +1,27 @@
+README.md
+  s_ccd1e0897f665d::t_ed60161ae93e9a 3-4
+REFERENCE.md
+  s_ccd1e0897f665d::t_e5863f8a26f922 1598-1603
+  s_ccd1e0897f665d::t_396428ba479488 1605
+  s_ccd1e0897f665d::t_ed60161ae93e9a 453,1595-1597,1604,1606-1607
+llms.txt
+  s_ccd1e0897f665d::t_ed60161ae93e9a 3-4
+skills/mtc/SKILL.md
+  s_ccd1e0897f665d::t_ed60161ae93e9a 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "384073243bc31a048bdbdd5d0dc02267e4db132c",
+  "prompts": {},
+  "sessions": {
+    "s_ccd1e0897f665d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c99a-7751-7513-a31a-b7332d3b5fb6",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

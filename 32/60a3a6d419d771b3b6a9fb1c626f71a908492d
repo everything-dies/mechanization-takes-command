@@ -1,0 +1,89 @@
+cmd/mtc/generate_test.go
+  s_cc0cff598bf5d9::t_ba58fbad2b39ff 666-701
+README.md
+  s_a3e263c652e37f::t_a0f563b27aef24 4-5,18-23
+  s_a3e263c652e37f::t_20d433c45c8b51 24
+cmd/mtc/anatomy_build.go
+  s_82a3fd9da3b8da::t_d56b8cd806b7de 38-39,443-444,1509-1510
+  s_cc0cff598bf5d9::t_f3e026f6b89afe 1511
+factory/access.go
+  s_82a3fd9da3b8da::t_39ed887e7ab9a2 63,67-70,105
+  s_82a3fd9da3b8da::t_07cd86f58774bf 59,106-107,113,115
+platform/jwtauth/tokens.go
+  s_82a3fd9da3b8da::t_d017d3ebdb69cf 121-126,129
+  s_82a3fd9da3b8da::t_6e4d3dca475c1d 120
+  s_82a3fd9da3b8da::t_dd167bafe8c44f 127-128
+  s_82a3fd9da3b8da::t_4b7bc9749c56b6 130
+factory/access_test.go
+  s_cc0cff598bf5d9::t_7c2e62550d88ca 257-288
+  s_82a3fd9da3b8da::t_39ed887e7ab9a2 255-256,289-324
+  s_82a3fd9da3b8da::t_5026a8fe99afe9 5,52,182,214-254
+cmd/mtc/ts_client.go
+  s_82a3fd9da3b8da::t_d56b8cd806b7de 91,93,205-211,223-240
+  s_cc0cff598bf5d9::t_58119131d84b49 241
+REFERENCE.md
+  s_a3e263c652e37f::t_a0f563b27aef24 454-455,1598-1604
+  s_a3e263c652e37f::t_aca0cdf2e0bed7 1605
+cmd/mtc/anatomy_test.go
+  s_cc0cff598bf5d9::t_ba58fbad2b39ff 8,154-178
+  s_cc0cff598bf5d9::t_29ebdbe6aa3247 179
+cmd/mtc/main.go
+  s_82a3fd9da3b8da::t_d56b8cd806b7de 69,377-378,659,713,717-729,1883-1888,2028-2033,2052-2057
+platform/jwtauth/tokens_test.go
+  s_82a3fd9da3b8da::t_5026a8fe99afe9 84-91
+cmd/mtc/ts_client_test.go
+  s_cc0cff598bf5d9::t_ba58fbad2b39ff 426-430,436-442,444,446-448
+  s_cc0cff598bf5d9::t_a8572f49ae74e5 390,443,445
+platform/host/ops_test.go
+  s_82a3fd9da3b8da::t_5026a8fe99afe9 74-101
+platform/identity_test.go
+  s_82a3fd9da3b8da::t_5026a8fe99afe9 3-7,20-51
+cmd/mtc/anatomy.go
+  s_82a3fd9da3b8da::t_d56b8cd806b7de 119-120
+factory/ask.go
+  s_82a3fd9da3b8da::t_6c406846830b9d 30-31,70-71
+factory/endpoint.go
+  s_82a3fd9da3b8da::t_0fa5fd85dcc89b 106-107,303-304,545-546,1004
+factory/flow.go
+  s_82a3fd9da3b8da::t_262c15a255de26 37-38,226-227,334,336,358-359,387-388
+factory/tracked.go
+  s_82a3fd9da3b8da::t_1920e54fa0bc5a 113-114,225-226
+platform/host/host.go
+  s_82a3fd9da3b8da::t_c6388ea15bf7dd 261-262,303-309
+platform/host/settings.go
+  s_82a3fd9da3b8da::t_a4b3da09d13325 9,24
+platform/identity.go
+  s_82a3fd9da3b8da::t_00a11708593704 6-7,12-23,33-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "3260a3a6d419d771b3b6a9fb1c626f71a908492d",
+  "prompts": {},
+  "sessions": {
+    "s_82a3fd9da3b8da": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c9d5-884d-7ac1-92b5-d8886da85853",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_a3e263c652e37f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c9d5-99e5-7700-86ec-890c9554c8e5",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    },
+    "s_cc0cff598bf5d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c9d5-901b-72c1-aa13-c3d0c1ab65a7",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

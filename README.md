@@ -21,6 +21,8 @@ The Three-Circle boundary keeps core lean, places specialized capabilities in in
 
 - [`github.com/everything-dies/mtc-approvals`](https://github.com/everything-dies/mtc-approvals) — dynamic per-tenant, multi-stage approval rules and a parallel-quorum engine, with a `DocumentStore` on `platform.Tx` and an optional PostgreSQL 17 `FORCE RLS` store.
 - [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
+- [`github.com/everything-dies/mtc-realtime`](https://github.com/everything-dies/mtc-realtime) — tenant-isolated WebSockets and SSE via `host.Settings.WrapHandler`, `platform.Tokens`, `Hub.SinkAdapter`, `Last-Event-ID` replay, backpressure eviction, and graceful drain.
+- [`github.com/everything-dies/mtc-graphql`](https://github.com/everything-dies/mtc-graphql) — zero-drift GraphQL SDL generator (`-openapi` + `-anatomy-json` Compiler IR, `-check` CI gate) and in-process runtime gateway preserving `mtc` auth, step-up MFA, idempotency, and PostgreSQL 17 RLS.
 
 ## Where the transaction starts
 

@@ -25,6 +25,12 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'service contract roles must obey row-level security';
     END IF;
+    -- PostgreSQL 16+ grants ADMIN without SET to non-superuser CREATEROLE callers
+    -- (such as Neon, RDS, or Cloud SQL owners). Grant SET so managed owners can
+    -- transition into service_contracts_owner without manual pre-bootstrap SQL.
+    IF NOT pg_has_role(current_user, 'service_contracts_owner', 'SET') THEN
+        EXECUTE format('GRANT service_contracts_owner TO %I WITH SET TRUE', current_user);
+    END IF;
 END;
 $$;
 -- +goose StatementEnd

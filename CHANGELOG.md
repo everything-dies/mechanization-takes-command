@@ -3,6 +3,12 @@
 All notable releases of **Mechanization Takes Command (`mtc`)** are documented here.
 See [COMPATIBILITY.md](COMPATIBILITY.md) for the `v0.x` versioning policy and `v1.0` graduation criteria.
 
+## v0.17.2
+*2026-12-31*
+
+- Hardened core bootstrap migration (`internal/migrations/00001_base.sql`) for managed PostgreSQL 17 providers (Neon, AWS RDS, Cloud SQL): non-superuser `CREATEROLE` owners automatically gain `GRANT service_contracts_owner TO current_user WITH SET TRUE` when lacking `SET` membership, avoiding manual pre-bootstrap SQL before `SET LOCAL ROLE service_contracts_owner`.
+- Added live PostgreSQL 17 regression test `TestMigrateAsNonSuperuserCreatorRole` proving `postgres.Migrate` succeeds end-to-end as a `NOSUPERUSER CREATEROLE` role with `ADMIN OPTION, SET FALSE`.
+
 ## v0.17.1
 *2026-12-31*
 

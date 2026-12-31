@@ -5,7 +5,7 @@
 ## Start Here
 
 - [README.md](README.md): Framework overview, architectural philosophy, satellite ecosystem, quick start, and verification commands.
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.17.1`).
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.17.2`).
 - [COMPATIBILITY.md](COMPATIBILITY.md): Versioning policy (`v0.x`), `v1.0` graduation criteria, and rolling-upgrade contract.
 - [REFERENCE.md](REFERENCE.md): Complete contract reference for all feature kinds, environment handles, and table operations.
 - [skills/mtc/SKILL.md](skills/mtc/SKILL.md): Practical agent skill for authoring, auditing, and verifying mtc features.

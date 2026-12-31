@@ -1,0 +1,22 @@
+.github/workflows/pages.yml
+  h_c82b19fdcb9818 24,28,32,55
+CHANGELOG.md
+  h_c82b19fdcb9818 1-163
+README.md
+  h_c82b19fdcb9818 3,5,16,18,20,22-29,65-68,173-175
+docs/site/render_changelog.py
+  h_c82b19fdcb9818 1-599
+llms.txt
+  h_c82b19fdcb9818 7-8,30,45-58,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e74668bbc12613e3d0c14854484a42c0f0c05fee",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

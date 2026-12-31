@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -201,5 +202,83 @@ func TestInvalidJSON(t *testing.T) {
 	}
 	if err := WriteTSFixture(io.Discard, Bundle{Version: 1, Method: "GET", Path: "/", Sanitized: true, Response: HTTPResponse{Body: json.RawMessage(`{`)}}); err == nil {
 		t.Fatal("invalid fixture JSON accepted")
+	}
+}
+
+func TestSanitizeUUIDReferences(t *testing.T) {
+	tenant := "AAAAAAAA-1111-2222-3333-444444444444"
+	id := "bbbbbbbb-1111-2222-3333-444444444444"
+	b := Bundle{Version: 1, Method: "GET", Path: "/v1/cases/" + id + "/escalate",
+		Request:      HTTPMessage{Body: json.RawMessage(fmt.Sprintf(`{"tenant_id":%q,"case_id":%q}`, tenant, id))},
+		Response:     HTTPResponse{Body: json.RawMessage(fmt.Sprintf(`{"case_id":%q}`, id))},
+		ServiceCalls: []ServiceCall{{Request: json.RawMessage(fmt.Sprintf(`{"tenant_id":%q}`, tenant))}},
+		FlowState:    json.RawMessage(fmt.Sprintf(`{"case_id":%q}`, id)),
+		Query:        map[string]string{"case_id": id},
+		Tables: map[string][]map[string]any{
+			"tenants": {{"tenant_id": tenant}}, "cases": {{"tenant_id": tenant, "case_id": id}},
+			"filings": {{"tenant_id": tenant, "case_id": id}},
+		}}
+	p := Policy{PseudonymizeClasses: []string{"id"}, FieldClasses: map[string]string{"tenant_id": "id", "case_id": "id"}}
+	got, err := Sanitize(b, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newTenant := obj(t, got.Request.Body)["tenant_id"].(string)
+	newID := obj(t, got.Request.Body)["case_id"].(string)
+	valid := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	if !valid.MatchString(newTenant) || !valid.MatchString(newID) || newTenant == newID {
+		t.Fatalf("invalid pseudonyms %q %q", newTenant, newID)
+	}
+	for _, table := range []string{"tenants", "cases", "filings"} {
+		if got.Tables[table][0]["tenant_id"] != newTenant {
+			t.Fatal(table, got.Tables[table])
+		}
+		if table != "tenants" && got.Tables[table][0]["case_id"] != newID {
+			t.Fatal(table, got.Tables[table])
+		}
+	}
+	if obj(t, got.FlowState)["case_id"] != newID || obj(t, got.Response.Body)["case_id"] != newID ||
+		obj(t, got.ServiceCalls[0].Request)["tenant_id"] != newTenant || got.Query["case_id"] != newID ||
+		got.Path != "/v1/cases/"+newID+"/escalate" {
+		t.Fatal(got)
+	}
+	second, err := Sanitize(b, p)
+	if err != nil || obj(t, second.Request.Body)["case_id"] == newID {
+		t.Fatal("salt reused", err)
+	}
+}
+
+func TestWriteSQL(t *testing.T) {
+	b := Bundle{Version: 1, Method: "GET", Path: "/", Sanitized: true, Tables: map[string][]map[string]any{
+		"child":  {{"id": json.Number("12.5"), "parent": "O'Brien", "data": map[string]any{"key": "value"}, "empty": nil, "active": true}},
+		"parent": {{"id": 1}},
+	}}
+	opts := SQLOptions{TableOrder: []string{"parent"}, OnConflictDoNothing: true, TenantSetting: "app.tenant_id", TenantValue: "a'b"}
+	var first, second bytes.Buffer
+	if err := WriteSQL(&first, b, opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteSQL(&second, b, opts); err != nil || first.String() != second.String() {
+		t.Fatal("not deterministic", err)
+	}
+	want := "BEGIN;\nSELECT set_config('app.tenant_id', 'a''b', true);\n" +
+		"INSERT INTO \"parent\" (\"id\") VALUES (1) ON CONFLICT DO NOTHING;\n" +
+		"INSERT INTO \"child\" (\"active\", \"data\", \"empty\", \"id\", \"parent\") VALUES (TRUE, '{\"key\":\"value\"}'::jsonb, NULL, 12.5, 'O''Brien') ON CONFLICT DO NOTHING;\nCOMMIT;\n"
+	if first.String() != want {
+		t.Fatalf("got %s", first.String())
+	}
+	for _, invalid := range []Bundle{
+		{Version: 1, Method: "GET", Path: "/", Tables: b.Tables},
+		{Version: 1, Method: "GET", Path: "/", Sanitized: true, Tables: map[string][]map[string]any{"x;DROP": {{"id": 1}}}},
+		{Version: 1, Method: "GET", Path: "/", Sanitized: true, Tables: map[string][]map[string]any{"x": {{"id;DROP": 1}}}},
+		{Version: 1, Method: "GET", Path: "/", Sanitized: true, Tables: map[string][]map[string]any{"x": {{"id": json.Number("1;DROP")}}}},
+	} {
+		var out bytes.Buffer
+		if err := WriteSQL(&out, invalid, SQLOptions{}); err == nil || out.Len() != 0 {
+			t.Fatal("accepted invalid bundle", invalid)
+		}
+	}
+	if err := WriteSQL(io.Discard, b, SQLOptions{TenantSetting: "x');DROP"}); err == nil {
+		t.Fatal("accepted invalid setting")
 	}
 }

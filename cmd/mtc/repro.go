@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform/repro"
@@ -33,6 +34,23 @@ func runReproTS(args []string, out io.Writer) error {
 		return err
 	}
 	return repro.WriteTSFixture(out, bundles...)
+}
+
+func runReproSQL(args []string, order string, onConflict bool, out io.Writer) error {
+	if len(args) != 1 {
+		return errors.New("exactly one repro bundle is required")
+	}
+	bundles, err := loadReproBundles(args)
+	if err != nil {
+		return err
+	}
+	opts := repro.SQLOptions{OnConflictDoNothing: onConflict}
+	if order != "" {
+		for _, table := range strings.Split(order, ",") {
+			opts.TableOrder = append(opts.TableOrder, strings.TrimSpace(table))
+		}
+	}
+	return repro.WriteSQL(out, bundles[0], opts)
 }
 
 func runReproServe(args []string, addr string, out io.Writer) error {

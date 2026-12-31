@@ -278,6 +278,10 @@ The v0.13.0+ core keeps vendor adapters in the official satellites `mtc-approval
 
 When a service declares opt-in business journeys under `journeys/<id>/<version>/journey.json`, `go tool mtc -anatomy-json` includes `journeys`, `journeyReport`, per-feature `journeys` bindings, and high-severity journey findings. `-anatomy-diff` compares journeys across snapshots and flags removed recovery paths or handoff erasures (`J006`) as `HIGH` findings for `-fail-on`. Over stdio MCP (`go tool mtc -mcp`), `mtc_blast_radius` includes affected journeys (ID, version, source path, matched bindings, and steps) and `mtc_journey_diff` diffs journey snapshots directly. Services without `journeys/` emit byte-for-byte identical output.
 
+### FK-Preserving Bug Obfuscation & PostgreSQL 17 Rehydration (`v0.15.0`)
+
+`platform/repro` preserves canonical UUID syntax during per-bundle ephemeral HMAC-SHA256 pseudonymization and rewrites matching segments in `Bundle.Path`, keeping parent/child foreign keys, tenant IDs, request payloads, and URL paths referentially aligned across tables while redacting sensitive fields. `repro.WriteSQL`, `repro.Rehydrate`, and `go tool mtc -repro-sql` (`-repro-table-order`, `-repro-on-conflict-nothing`) refuse unsanitized bundles, validate SQL identifiers, and emit deterministic PostgreSQL 17 seed transactions for local backend replay alongside `-repro-serve` and `-repro-ts` for frontend replay. `specs/tla/OutboxRelay.tla` and `outbox/model_test.go` add bounded TLA+/TLC and pure-Go exhaustive model + trace checks for outbox delivery safety and weak-fairness liveness.
+
 ## Part 2. HTTP features
 
 ### 2.1 `feature.json`

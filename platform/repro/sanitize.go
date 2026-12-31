@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -39,6 +41,8 @@ func containsClass(classes []string, class string) bool {
 	return false
 }
 
+var canonicalUUID = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // Sanitize returns a sanitized copy using a fresh, ephemeral salt.
 func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 	var salt [32]byte
@@ -52,6 +56,24 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 			return Bundle{}, fmt.Errorf("conflicting classes for field %q", name)
 		}
 		classes[key] = class
+	}
+	pseudonyms := make(map[string]string)
+	pseudonymize := func(s string) string {
+		mac := hmac.New(sha256.New, salt[:])
+		_, _ = mac.Write([]byte(s))
+		digest := hex.EncodeToString(mac.Sum(nil))
+		var result string
+		switch {
+		case canonicalUUID.MatchString(s):
+			b, _ := strconv.ParseUint(digest[16:17], 16, 8)
+			result = fmt.Sprintf("%s-%s-4%s-%x%s-%s", digest[:8], digest[8:12], digest[13:16], (b&3)|8, digest[17:20], digest[20:32])
+		case strings.Contains(s, "@"):
+			result = "pseudo_" + digest[:12] + "@example.invalid"
+		default:
+			result = "pseudo_" + digest[:16]
+		}
+		pseudonyms[s] = result
+		return result
 	}
 	var walk func(any) any
 	walk = func(value any) any {
@@ -69,14 +91,7 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 					}
 				case containsClass(policy.PseudonymizeClasses, class):
 					if s, ok := item.(string); ok {
-						mac := hmac.New(sha256.New, salt[:])
-						_, _ = mac.Write([]byte(s))
-						digest := hex.EncodeToString(mac.Sum(nil))
-						if strings.Contains(s, "@") {
-							result[key] = "pseudo_" + digest[:12] + "@example.invalid"
-						} else {
-							result[key] = "pseudo_" + digest[:16]
-						}
+						result[key] = pseudonymize(s)
 					} else {
 						result[key] = "<redacted>"
 					}
@@ -177,20 +192,20 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 			case containsClass(policy.RedactClasses, class):
 				cleanQuery[k] = fmt.Sprintf("<redacted:len=%d>", len(v))
 			case containsClass(policy.PseudonymizeClasses, class):
-				mac := hmac.New(sha256.New, salt[:])
-				_, _ = mac.Write([]byte(v))
-				digest := hex.EncodeToString(mac.Sum(nil))
-				if strings.Contains(v, "@") {
-					cleanQuery[k] = "pseudo_" + digest[:12] + "@example.invalid"
-				} else {
-					cleanQuery[k] = "pseudo_" + digest[:16]
-				}
+				cleanQuery[k] = pseudonymize(v)
 			default:
 				cleanQuery[k] = v
 			}
 		}
 		bundle.Query = cleanQuery
 	}
+	segments := strings.Split(bundle.Path, "/")
+	for i, segment := range segments {
+		if replacement, ok := pseudonyms[segment]; ok {
+			segments[i] = replacement
+		}
+	}
+	bundle.Path = strings.Join(segments, "/")
 	bundle.Sanitized = true
 	bundle.SanitizerVersion = "v1"
 	return bundle, nil

@@ -1,6 +1,8 @@
 # Mechanization Takes Command
 
 
+**v0.15.0:** Sanitized Repro Bundles (`platform/repro`) add format-preserving UUID pseudonymization, URL path-segment synchronization, and deterministic PostgreSQL 17 seed rehydration (`repro.WriteSQL`, `repro.Rehydrate`, `go tool mtc -repro-sql`) so backend and frontend engineers reproduce failing database and HTTP states from the same zero-PII bundle without production impersonation. Also adds a TLC-checked TLA+ specification and pure-Go exhaustive state-space / trace test for the transactional outbox (`specs/tla/OutboxRelay.tla`, `outbox/model_test.go` — 1,722 reachable states, 5,968 transitions).
+
 **v0.14.0:** Opt-in Business Journeys (`journeys/<id>/<version>/journey.json`) integrate directly into Anatomy (`-anatomy-json` / `-anatomy-diff`) and MCP (`mtc_blast_radius` affected journeys, `mtc_journey_diff`), surfacing broken delivery claims (`J004`), inescapable loops (`J003`), and removed recovery paths (`J006`) in PR diffs while keeping non-adopters byte-for-byte unchanged.
 
 **v0.13.0:** Core vendor adapters move to standalone modules. Configure `host.Settings.OpenFiles`, `OpenQueue`, and `OpenTopicSink` to install the adapters needed by a deployment; HTTP outbox sinks remain built in. See the [parking host](examples/parking/cmd/host/main.go) for wiring.

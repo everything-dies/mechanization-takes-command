@@ -59,6 +59,9 @@ func main() {
 	lintMigrationsFlag := flag.Bool("lint-migrations", false, "check store/migrations SQL for zero-downtime PostgreSQL 17 hazards")
 	lintMigrationsJSON := flag.Bool("lint-migrations-json", false, "emit migration lint report as JSON")
 	reproTS := flag.Bool("repro-ts", false, "emit a strict TypeScript createReproFetch mock fixture from sanitized bundles")
+	reproSQL := flag.Bool("repro-sql", false, "emit deterministic PostgreSQL seed SQL from a sanitized repro bundle")
+	reproTableOrder := flag.String("repro-table-order", "", "comma-separated table insertion order for -repro-sql")
+	reproConflict := flag.Bool("repro-on-conflict-nothing", true, "append ON CONFLICT DO NOTHING to -repro-sql inserts")
 	reproServe := flag.Bool("repro-serve", false, "serve sanitized repro bundles for frontend debugging")
 	reproAddr := flag.String("repro-addr", "127.0.0.1:8089", "listen address for -repro-serve")
 	tsClient := flag.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
@@ -66,13 +69,13 @@ func main() {
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
 	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.14.0", "mtc module version for -init")
+	mtcVersion := flag.String("mtc-version", "v0.15.0", "mtc module version for -init")
 	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")
 	check := flag.Bool("check-imports", false, "check generated-only imports")
 	flag.Parse()
-	if !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
+	if !*reproSQL && !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -85,11 +88,14 @@ func main() {
 			return
 		}
 	}
-	if *reproTS || *reproServe {
+	if *reproSQL || *reproTS || *reproServe {
 		var err error
-		if *reproTS {
+		switch {
+		case *reproSQL:
+			err = runReproSQL(flag.Args(), *reproTableOrder, *reproConflict, os.Stdout)
+		case *reproTS:
 			err = runReproTS(flag.Args(), os.Stdout)
-		} else {
+		default:
 			err = runReproServe(flag.Args(), *reproAddr, os.Stdout)
 		}
 		if err != nil {

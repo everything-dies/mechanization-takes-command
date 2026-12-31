@@ -1604,7 +1604,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     <div class="brand">
       <span class="brand-mark" aria-hidden="true"></span>
       MTC / BACKEND ARCHITECTURE &amp; MENTAL MODEL
-      <span class="brand-tag">v0.14.0 · Go 1.27.5 · PG 17</span>
+      <span class="brand-tag">v0.15.0 · Go 1.27.5 · PG 17</span>
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
@@ -1636,7 +1636,8 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </ol>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
-      Release: <code>mtc@v0.14.0</code><br>
+      Release: <code>mtc@v0.15.0</code><br>
+      FK-preserving UUID obfuscation, URL path sync, and deterministic PostgreSQL 17 bug rehydration (<code>-repro-sql</code>, <code>repro.Rehydrate</code>) plus TLA+/TLC-verified outbox model &amp; trace checks (1,722 reachable states).<br>
       Opt-in Business Journeys integrate into Anatomy (<code>-anatomy-json</code> / <code>-anatomy-diff</code>) and MCP (<code>mtc_blast_radius</code> affected journeys, <code>mtc_journey_diff</code>) with zero diff for non-adopters.<br>
       Audit includes a trusted-base escape-hatch ledger and transitive effect checks for transactional and pure contracts.<br>
       Step-up MFA with <code>requireMFA</code> and <code>maxAuthAge</code>, <code>host.Settings.WrapHandler</code>, and zero-<code>localStorage</code> BFF cookies in <code>-ts-client</code>. Four-Eyes, audited read-only delegation, and Sanitized Repro Bundles sit alongside seven official satellites: <code>mtc-approvals</code>, <code>mtc-auth</code>, <code>mtc-realtime</code>, <code>mtc-graphql</code>, <code>mtc-blob</code>, <code>mtc-kafka</code>, and <code>mtc-pubsub</code>. The core vendor diet moves blob storage, Kafka, and Pub/Sub into standalone modules; configure <code>host.Settings.OpenFiles</code>, <code>OpenQueue</code>, and <code>OpenTopicSink</code> to install them. HTTP sinks remain built in.<br>
@@ -2892,7 +2893,7 @@ mtc architecture &amp; invariant audit
         <details>
           <summary>Is it production-ready / how do you deploy it?</summary>
           <div class="accordion-body">
-            <p><code>v0.14.0</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
+            <p><code>v0.15.0</code> is pre-1.0: suitable for serious prototypes, internal platforms, and greenfield services with the usual operational evaluation. <a href="https://github.com/everything-dies/mechanization-takes-command/blob/main/COMPATIBILITY.md">COMPATIBILITY.md</a> sets explicit <code>v1.0</code> graduation criteria, including a frozen public API, external production soak, rolling-upgrade coverage, and deprecation windows. Deploy a static host binary with PostgreSQL 17, a separate migration binary and privileged migration role, a least-privilege runtime role, and the distroless Kubernetes blueprints.</p>
           </div>
         </details>
         <details>
@@ -3034,7 +3035,7 @@ mtc architecture &amp; invariant audit
 <p class="band signoff">Built with love and class hatred, like everything else I do <span class="sym">☭</span></p>
 </div>
 <footer class="doc-foot">
-  <span>Mechanization Takes Command (<code>mtc@v0.14.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
+  <span>Mechanization Takes Command (<code>mtc@v0.15.0</code>) · Apache-2.0 · Standalone Backend Architecture Guide</span>
   <span><a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mechanization-takes-command</a> · <a href="https://everything-dies.github.io/mechanization-takes-command/llms.txt" target="_blank" rel="noopener">llms.txt ↗</a> · <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a> · <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live WebGL2 X-Ray ↗</a> · <a href="https://fernandocamargo.github.io/hotel-twin/client.ts" target="_blank" rel="noopener">client.ts ↗</a></span>
 </footer>
 

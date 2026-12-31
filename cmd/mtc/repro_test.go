@@ -49,3 +49,22 @@ func TestReproCommands(t *testing.T) {
 		t.Fatal("accepted no bundles")
 	}
 }
+
+func TestReproSQL(t *testing.T) {
+	bundle := repro.Bundle{Version: 1, Method: "GET", Path: "/", Sanitized: true, Tables: map[string][]map[string]any{"child": {{"id": 2}}, "parent": {{"id": 1}}}}
+	path := filepath.Join(t.TempDir(), "bundle.json")
+	if err := repro.SaveBundle(path, bundle); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runReproSQL([]string{path}, "parent, child", true, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "BEGIN;\nINSERT INTO \"parent\" (\"id\") VALUES (1) ON CONFLICT DO NOTHING;\nINSERT INTO \"child\" (\"id\") VALUES (2) ON CONFLICT DO NOTHING;\nCOMMIT;\n"
+	if out.String() != want {
+		t.Fatalf("unexpected SQL: %s", out.String())
+	}
+	if err := runReproSQL(nil, "", true, &out); err == nil {
+		t.Fatal("accepted no bundles")
+	}
+}

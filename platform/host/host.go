@@ -14,13 +14,10 @@ import (
 	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/factory"
-	"github.com/everything-dies/mechanization-takes-command/outbox"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 	"github.com/everything-dies/mechanization-takes-command/platform/cloudevents"
 	"github.com/everything-dies/mechanization-takes-command/platform/jwtauth"
 	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
-	"github.com/everything-dies/mechanization-takes-command/platform/pubsubqueue"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"go.opentelemetry.io/otel"
@@ -210,16 +207,24 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 		deps.PushProtocols = map[string]platform.PushProtocol{"cloudevents": protocol}
 	}
 	if len(settings.Buckets) > 0 {
-		files, bucketError := blobfiles.Open(ctx, settings.Buckets)
+		if settings.OpenFiles == nil {
+			return errors.New("SC_BUCKETS requires Settings.OpenFiles (e.g. github.com/everything-dies/mtc-blob)")
+		}
+		files, closeFiles, bucketError := settings.OpenFiles(ctx, settings.Buckets)
 		if bucketError != nil {
 			return bucketError
 		}
 		deps.Files = files
-		closeResources = append(closeResources, func(context.Context) error { return files.Close() })
+		if closeFiles != nil {
+			closeResources = append(closeResources, closeFiles)
+		}
 	}
-	var queue *pubsubqueue.Queue
+	var queue QueueRunner
 	if settings.PubSubProject != "" {
-		queue, err = pubsubqueue.New(ctx, settings.PubSubProject, settings.DeadLetter)
+		if settings.OpenQueue == nil {
+			return errors.New("SC_PUBSUB_PROJECT requires Settings.OpenQueue (e.g. github.com/everything-dies/mtc-pubsub)")
+		}
+		queue, err = settings.OpenQueue(ctx, settings.PubSubProject, settings.DeadLetter)
 		if err != nil {
 			return err
 		}
@@ -236,12 +241,14 @@ func Run[S HTTPServices](ctx context.Context, settings Settings, build func(plat
 			destinations[name] = sink
 			continue
 		}
-		sink, sinkError := openTopic(ctx, settings, policy)
+		sink, closeSink, sinkError := openTopic(ctx, settings, policy)
 		if sinkError != nil {
 			return fmt.Errorf("open outbox sink %q: %w", name, sinkError)
 		}
 		destinations[name] = sink
-		closeResources = append(closeResources, sink.Close)
+		if closeSink != nil {
+			closeResources = append(closeResources, closeSink)
+		}
 	}
 	deps.Sinks = destinations
 	service, err = build(deps, services)
@@ -280,25 +287,15 @@ func (sinks sinks) Lookup(name string) (platform.Sink, bool) {
 	return sink, ok
 }
 
-func openTopic(ctx context.Context, settings Settings, policy factory.SinkPolicy) (*outbox.TopicSink, error) {
+func openTopic(ctx context.Context, settings Settings, policy factory.SinkPolicy) (platform.Sink, func(context.Context) error, error) {
 	topic := settings.Topics[policy.Handle]
 	if topic == "" {
 		topic = policy.Handle
 	}
-	switch policy.Type {
-	case "push":
-		if settings.PubSubProject == "" {
-			return nil, errors.New("SC_PUBSUB_PROJECT is required")
-		}
-		return outbox.OpenPush(ctx, settings.PubSubProject, topic, policy.Timeout, policy.Failures, policy.Cooldown)
-	case "broker":
-		if len(settings.KafkaBrokers) == 0 {
-			return nil, errors.New("SC_KAFKA_BROKERS is required")
-		}
-		return outbox.OpenBroker(settings.KafkaBrokers, nil, topic, policy.Timeout, policy.Failures, policy.Cooldown)
-	default:
-		return nil, fmt.Errorf("unknown sink type %q", policy.Type)
+	if settings.OpenTopicSink == nil {
+		return nil, nil, errors.New("outbox sink requires Settings.OpenTopicSink (e.g. github.com/everything-dies/mtc-pubsub or github.com/everything-dies/mtc-kafka)")
 	}
+	return settings.OpenTopicSink(ctx, settings, policy, topic)
 }
 
 func wrapServiceHandler(handler http.Handler, wrap func(http.Handler) http.Handler) http.Handler {

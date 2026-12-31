@@ -2,6 +2,7 @@ package factory
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -11,57 +12,65 @@ import (
 	"testing/iotest"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
-	"gocloud.dev/blob"
-	"gocloud.dev/blob/driver"
-	"gocloud.dev/gcerrors"
 )
 
-type importBlobBucket struct {
-	driver.Bucket
+type importBlobFilesFixture struct {
+	platform.Files
 	source io.ReadCloser
 	size   int64
 }
 
-func (bucket importBlobBucket) NewRangeReader(context.Context, string, int64, int64, *driver.ReaderOptions) (driver.Reader, error) {
-	return importBlobReader{ReadCloser: bucket.source, size: bucket.size}, nil
+type importBlobSource struct {
+	source    io.ReadCloser
+	remaining int64
+	failure   error
 }
 
-func (bucket importBlobBucket) Attributes(context.Context, string) (*driver.Attributes, error) {
-	return &driver.Attributes{Size: bucket.size}, nil
+func (source *importBlobSource) Read(p []byte) (int, error) {
+	n, err := source.source.Read(p)
+	source.remaining -= int64(n)
+	if errors.Is(err, io.EOF) && source.remaining > 0 {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		source.failure = err
+	}
+	return n, err
 }
-
-func (importBlobBucket) ErrorCode(error) gcerrors.ErrorCode { return gcerrors.Unknown }
-func (importBlobBucket) Close() error                       { return nil }
 
 type importBlobReader struct {
-	io.ReadCloser
-	size int64
+	source *importBlobSource
+	gzip   *gzip.Reader
 }
 
-func (reader importBlobReader) Attributes() *driver.ReaderAttributes {
-	return &driver.ReaderAttributes{Size: reader.size}
-}
-
-func (reader importBlobReader) As(target any) bool {
-	raw, ok := target.(*io.Reader)
-	if ok {
-		*raw = reader.ReadCloser
-	}
-	return ok
-}
-
-func importBlobFiles(test *testing.T, source io.ReadCloser, size int) *blobfiles.Files {
-	test.Helper()
-	bucket := blob.NewBucket(importBlobBucket{source: source, size: int64(size)})
-	files := blobfiles.New(map[string]*blob.Bucket{"imports": bucket}, map[string]string{"imports": "tenant"})
-	test.Cleanup(func() {
-		if err := files.Close(); err != nil {
-			test.Error(err)
+func (reader *importBlobReader) Read(p []byte) (int, error) {
+	var err error
+	if reader.gzip == nil {
+		reader.gzip, err = gzip.NewReader(reader.source)
+		if err != nil {
+			return 0, reader.translate(err)
 		}
-	})
-	return files
+	}
+	n, err := reader.gzip.Read(p)
+	return n, reader.translate(err)
+}
+func (reader *importBlobReader) translate(err error) error {
+	if reader.source.failure != nil {
+		return reader.source.failure
+	}
+	if errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return platform.FieldError{Field: "file", Message: "is not valid gzip"}
+	}
+	return err
+}
+func (reader *importBlobReader) Close() error { return reader.source.source.Close() }
+func (files importBlobFilesFixture) Open(_ context.Context, _, _ string) (io.ReadCloser, platform.FileInfo, error) {
+	return &importBlobReader{source: &importBlobSource{source: files.source, remaining: files.size}}, platform.FileInfo{}, nil
+}
+func importBlobFiles(test *testing.T, source io.ReadCloser, size int) platform.Files {
+	test.Helper()
+	return importBlobFilesFixture{Files: fake.NewFiles("imports"), source: source, size: int64(size)}
 }
 
 type importPreparationStore struct {

@@ -26,7 +26,6 @@ import (
 	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/features/sweep"
 	"github.com/everything-dies/mechanization-takes-command/internal/testconsumer/service"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
 	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
@@ -400,15 +399,7 @@ func TestServiceLifecycle(test *testing.T) {
 		})
 		pool := storetest.New(test)
 		jobs := postgres.NewWorkerJobs(pool, river.Config{TestOnly: true, LeaderElectionDisabled: true})
-		files, err := blobfiles.Open(test.Context(), map[string]blobfiles.Config{"results": {URL: "mem://", Scope: "tenant"}})
-		if err != nil {
-			test.Fatal(err)
-		}
-		test.Cleanup(func() {
-			if closeError := files.Close(); closeError != nil {
-				test.Error(closeError)
-			}
-		})
+		files := fake.NewFiles("results")
 		instance, err := service.NewService(platform.Dependencies{
 			Deployment: platform.Deployment{Region: "eu-central", Intervals: map[string]time.Duration{
 				"review.sweep": time.Hour, "review.poll": time.Hour,

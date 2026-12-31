@@ -16,7 +16,6 @@ import (
 
 	"github.com/everything-dies/mechanization-takes-command/internal/documents"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/everything-dies/mechanization-takes-command/platform/postgres"
 	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
@@ -148,15 +147,7 @@ func TestTrackedSerializableResult(test *testing.T) {
 
 func TestTrackedMultipartOffload(test *testing.T) {
 	ctx := test.Context()
-	files, err := blobfiles.Open(ctx, map[string]blobfiles.Config{"imports": {Scope: "tenant", URL: "mem://"}})
-	if err != nil {
-		test.Fatal(err)
-	}
-	test.Cleanup(func() {
-		if closeErr := files.Close(); closeErr != nil {
-			test.Error(closeErr)
-		}
-	})
+	files := fake.NewFiles("imports")
 	service, deps := trackedFixture(test, storetest.New(test), files, Endpoint[processInput, struct{}, struct{}]{
 		Request: Request{Format: "multipart", Bucket: "imports", MaxBytes: 2048, Accept: []string{"application/octet-stream"}},
 		Bind: func(input *processInput, request *http.Request) error {
@@ -176,7 +167,7 @@ func TestTrackedMultipartOffload(test *testing.T) {
 	const content = "north,17\nsouth,23\n"
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	if err = writer.WriteField("revision", "r2"); err != nil {
+	if err := writer.WriteField("revision", "r2"); err != nil {
 		test.Fatal(err)
 	}
 	part, err := writer.CreateFormFile("file", "zones.csv")

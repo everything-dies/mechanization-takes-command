@@ -66,7 +66,7 @@ func main() {
 	initAgent := flag.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := flag.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
 	initDir := flag.String("init-dir", ".", "target directory for -init")
-	mtcVersion := flag.String("mtc-version", "v0.12.0", "mtc module version for -init")
+	mtcVersion := flag.String("mtc-version", "v0.13.0", "mtc module version for -init")
 	force := flag.Bool("force", false, "overwrite existing files when used with -init-agent or -init")
 	emit := flag.String("schema", "", "emit the core schema for sqlc in the store directory")
 	schema := flag.String("tables", "", "generate table handles from the store directory")

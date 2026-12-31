@@ -270,13 +270,17 @@ The host uses an already migrated PostgreSQL database and an application login t
 | `SC_JOB_TIMEOUT` | Required positive Go duration for the River job timeout. |
 | `SC_SHUTDOWN_TIMEOUT` | Required positive Go duration allowed for shutdown. |
 
+### Vendor adapter hooks
+
+The v0.13.0 core keeps vendor adapters in the official satellites `mtc-approvals`, `mtc-auth`, `mtc-realtime`, `mtc-graphql`, `mtc-blob`, `mtc-kafka`, and `mtc-pubsub`. Set `host.Settings.OpenFiles` for configured buckets, `OpenQueue` for a Pub/Sub project, and `OpenTopicSink` for push or broker sinks. Each opener supplies its cleanup function; queue cleanup uses `Close`. HTTP sinks are provided natively. See `examples/parking/cmd/host/main.go` for the published adapters' wiring.
+
 ## Part 2. HTTP features
 
 ### 2.1 `feature.json`
 
 `outbox/sinks.json` names the sinks for outside deliveries. Each entry specifies `type` (`http`, `push` or `broker`), a `handle`, and positive integers for `attempts` and `workers`. An HTTP handle names an HTTP service folder under `services/`. Push and broker handles name logical topics that deployment resolves to physical topics.
 
-Push and broker entries require the three policy settings below. Deployment passes them to `OpenPush` or `OpenBroker` when constructing the sink. HTTP entries use the policy from their service's `calls` and must omit these fields.
+Push and broker entries require the three policy settings below. The host passes them to `Settings.OpenTopicSink` when constructing the sink. HTTP entries use the policy from their service's `calls` and must omit these fields.
 
 | Sink setting | Meaning |
 |---|---|
@@ -936,7 +940,7 @@ func Format(output Output) (factory.Download, error)
 SignedURL(ctx context.Context, bucket, name string, ttl time.Duration) (string, error)
 ```
 
-The URL grants GET access to a single tenant object. Treat it as a bearer credential. The TTL must be positive and at most `platform.MaxSignedURLTTL` (one hour). Supply a single filename without directory components. Signing does not check existence. Use `Info` first when that matters. Go Cloud signs the scoped key. For offline tests, `mem://`, `file://` and `fake.NewFiles("reports")` provide signed links on `files.invalid` without hosting a download server. For reproducible tests set `blobfiles.Config.LocalSigner` to a Go Cloud `fileblob.URLSigner` with a fixed test key and control time with `testing/synctest`. A configured driver signer takes precedence.
+The URL grants GET access to a single tenant object. Treat it as a bearer credential. The TTL must be positive and at most `platform.MaxSignedURLTTL` (one hour). Supply a single filename without directory components. Signing does not check existence. Use `Info` first when that matters. Go Cloud signs the scoped key. For offline tests, `mem://`, `file://` and `fake.NewFiles("reports")` provide signed links on `files.invalid` without hosting a download server. For reproducible tests set the satellite `mtcblob.Config.LocalSigner` to a Go Cloud `fileblob.URLSigner` with a fixed test key and control time with `testing/synctest`. A configured driver signer takes precedence.
 
 ## Part 3. Sagas (`"kind": "saga"`)
 
@@ -1091,7 +1095,7 @@ the scope. A River job deletes counts that have seen no failures for seven days.
 
 | Pull queue contract | Meaning |
 |---|---|
-| `pubsubqueue.Queue.Run` | Serves the subscriptions enabled by service `Start` until the host cancels its context or a receive fails. Close the queue after `Run` returns. |
+| `mtcpubsub.Queue.Run` | Serves the subscriptions enabled by service `Start` until the host cancels its context or a receive fails. Close the queue after `Run` returns. |
 
 For Google Pub/Sub pull ingress, each topic names a subscription. The adapter
 reads the tenant and trace ID from the `tenant` and `trace-id` attributes.

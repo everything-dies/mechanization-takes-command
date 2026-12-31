@@ -5,7 +5,10 @@ go 1.27.5
 require (
 	cloud.google.com/go/pubsub/v2 v2.9.0
 	github.com/IBM/sarama v1.61.1
-	github.com/everything-dies/mechanization-takes-command v0.0.0
+	github.com/everything-dies/mechanization-takes-command v0.12.0
+	github.com/everything-dies/mtc-blob v0.1.0
+	github.com/everything-dies/mtc-kafka v0.1.0
+	github.com/everything-dies/mtc-pubsub v0.1.0
 	github.com/go-faster/errors v0.8.0
 	github.com/go-faster/jx v1.2.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -176,7 +179,6 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	gocloud.dev/pubsub/kafkapubsub v0.50.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
 	golang.org/x/mod v0.43.0 // indirect

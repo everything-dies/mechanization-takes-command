@@ -1,6 +1,8 @@
 # Mechanization Takes Command
 
 
+**v0.13.0:** Core vendor adapters move to standalone modules. Configure `host.Settings.OpenFiles`, `OpenQueue`, and `OpenTopicSink` to install the adapters needed by a deployment; HTTP outbox sinks remain built in. See the [parking host](examples/parking/cmd/host/main.go) for wiring.
+
 **v0.12.0:** Audit reports include a Trusted-Base / Escape-Hatch Ledger and transitive call-graph effect checks for transactional and pure contracts. Anatomy diffs surface new effects as high-severity findings.
 
 **v0.11.0:** Declarative step-up MFA contracts (`requireMFA`, `maxAuthAge`) run before transactions and idempotency replays, returning structured `403` `step_up_required` problems. OIDC strength claims `sid`, `amr`, and `auth_time` populate `platform.Identity` (`SessionID`, `AuthMethods`, `AuthTime`, `HasMFA()`, `AuthFresh()`). The minimal `host.Settings.WrapHandler` hook extends HTTP handling for official satellites. Generated `-ts-client` clients support BFF cookies without `localStorage` through `credentials: "include"`, optional `getToken`, and an `onAuthChallenge` single-retry hook for step-up MFA.
@@ -25,6 +27,10 @@ The Three-Circle boundary keeps core lean, places specialized capabilities in in
 - [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
 - [`github.com/everything-dies/mtc-realtime`](https://github.com/everything-dies/mtc-realtime) — tenant-isolated WebSockets and SSE via `host.Settings.WrapHandler`, `platform.Tokens`, `Hub.SinkAdapter`, `Last-Event-ID` replay, backpressure eviction, and graceful drain.
 - [`github.com/everything-dies/mtc-graphql`](https://github.com/everything-dies/mtc-graphql) — zero-drift GraphQL SDL generator (`-openapi` + `-anatomy-json` Compiler IR, `-check` CI gate) and in-process runtime gateway preserving `mtc` auth, step-up MFA, idempotency, and PostgreSQL 17 RLS.
+
+- [`github.com/everything-dies/mtc-blob`](https://github.com/everything-dies/mtc-blob) — scoped blob storage.
+- [`github.com/everything-dies/mtc-kafka`](https://github.com/everything-dies/mtc-kafka) — Kafka outbox sink.
+- [`github.com/everything-dies/mtc-pubsub`](https://github.com/everything-dies/mtc-pubsub) — Pub/Sub outbox sink and pull queue.
 
 ## Where the transaction starts
 

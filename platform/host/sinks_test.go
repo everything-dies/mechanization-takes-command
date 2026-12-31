@@ -2,103 +2,84 @@ package host
 
 import (
 	"context"
-	"errors"
-	"sync/atomic"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
-	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
-	"cloud.google.com/go/pubsub/v2/pstest"
-	"github.com/IBM/sarama"
 	"github.com/everything-dies/mechanization-takes-command/factory"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 )
 
-func TestHostTopicPolicies(test *testing.T) {
-	test.Run("push", func(test *testing.T) {
-		var requests atomic.Int64
-		server := pstest.NewServer(pstest.ServerReactorOption{FuncName: "Publish", Reactor: (*publishFailures)(&requests)})
-		test.Cleanup(func() {
-			if err := server.Close(); err != nil {
-				test.Error(err)
-			}
-		})
-		test.Setenv("PUBSUB_EMULATOR_HOST", server.Addr)
-		if _, err := server.GServer.CreateTopic(test.Context(), &pubsubpb.Topic{Name: "projects/parking/topics/tariff-changes"}); err != nil {
-			test.Fatal(err)
-		}
-		checkTopicPolicy(test, Settings{PubSubProject: "parking", Topics: map[string]string{"tariffChanges": "tariff-changes"}},
-			factory.SinkPolicy{Type: "push", Handle: "tariffChanges", Timeout: time.Second, Failures: 2, Cooldown: time.Second},
-			func() int { return int(requests.Load()) })
-	})
-	test.Run("broker", func(test *testing.T) {
-		broker := sarama.NewMockBroker(test, 1)
-		test.Cleanup(broker.Close)
-		const topic = "rebalance"
-		produce := sarama.NewMockProduceResponse(test).SetError(topic, 0, sarama.ErrNotEnoughReplicas)
-		broker.SetHandlerByMap(map[string]sarama.MockResponse{
-			"ApiVersionsRequest": sarama.NewMockApiVersionsResponse(test).SetApiKeys([]sarama.ApiVersionsResponseKey{
-				{ApiKey: 0, MaxVersion: 3}, {ApiKey: 3, MaxVersion: 4}, {ApiKey: 18, MaxVersion: 3},
-			}),
-			"MetadataRequest": sarama.NewMockMetadataResponse(test).SetBroker(broker.Addr(), broker.BrokerID()).SetLeader(topic, 0, broker.BrokerID()),
-			"ProduceRequest":  produce,
-		})
-		checkTopicPolicy(test, Settings{KafkaBrokers: []string{broker.Addr()}},
-			factory.SinkPolicy{Type: "broker", Handle: topic, Timeout: time.Second, Failures: 3, Cooldown: time.Second},
-			func() int {
-				var requests int
-				for _, exchange := range broker.History() {
-					if _, ok := exchange.Request.(*sarama.ProduceRequest); ok {
-						requests++
-					}
+func TestHostTopicHook(test *testing.T) {
+	policy := factory.SinkPolicy{Handle: "events", Type: "push"}
+	if _, _, err := openTopic(test.Context(), Settings{}, policy); err == nil || !strings.Contains(err.Error(), "Settings.OpenTopicSink") {
+		test.Fatalf("missing hook: %v", err)
+	}
+	called := false
+	settings := Settings{Topics: map[string]string{"events": "mapped"}, OpenTopicSink: func(_ context.Context, _ Settings, got factory.SinkPolicy, topic string) (platform.Sink, func(context.Context) error, error) {
+		called = got.Handle == policy.Handle && topic == "mapped"
+		return nil, nil, nil
+	}}
+	if _, _, err := openTopic(test.Context(), settings, policy); err != nil || !called {
+		test.Fatalf("hook called=%v error=%v", called, err)
+	}
+}
+
+type testQueue struct {
+	platform.Queue
+	closed *bool
+}
+
+func (queue testQueue) Run(context.Context, map[string]platform.Subscription) error { return nil }
+func (queue testQueue) Close(context.Context) error                                 { *queue.closed = true; return nil }
+
+func TestHostAdapterHooks(test *testing.T) {
+	keys := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		platform.WriteJSON(writer, http.StatusOK, map[string][]string{"keys": {}})
+	}))
+	defer keys.Close()
+	for _, withHooks := range []bool{false, true} {
+		settings := Settings{Name: "test", ListenAddress: "127.0.0.1:0", DatabaseURL: "postgres://parking@127.0.0.1:1/parking", JWT: JWTSettings{Endpoint: keys.URL, Issuer: "issuer", Audience: "audience"}, Shutdown: time.Second, Buckets: map[string]BucketConfig{"reports": {Scope: "tenant"}}, PubSubProject: "project"}
+		filesClosed, queueClosed := false, false
+		if withHooks {
+			settings.OpenFiles = func(_ context.Context, buckets map[string]BucketConfig) (platform.Files, func(context.Context) error, error) {
+				if buckets["reports"].Scope != "tenant" {
+					test.Error("bucket configuration lost")
 				}
-				return requests
-			})
-	})
-}
+				return fake.NewFiles("reports"), func(context.Context) error { filesClosed = true; return nil }, nil
+			}
+			settings.OpenQueue = func(_ context.Context, project, deadLetter string) (QueueRunner, error) {
+				if project != "project" {
+					test.Error("project lost")
+				}
+				return testQueue{Queue: &fake.Queue{}, closed: &queueClosed}, nil
+			}
+		}
+		ctx, cancel := context.WithCancel(test.Context())
+		err := Run(ctx, settings, func(deps platform.Dependencies, _ *testServices) (factory.Service, error) {
+			if deps.Files == nil || deps.Queue == nil {
+				test.Error("adapters not installed")
+			}
+			return factory.Service{Start: func(context.Context) error { cancel(); return nil }}, nil
+		}, nil, func(platform.Dependencies) (*testServices, error) { return &testServices{}, nil })
+		cancel()
+		if !withHooks {
+			if err == nil || !strings.Contains(err.Error(), "Settings.OpenFiles") {
+				test.Fatalf("missing files hook: %v", err)
+			}
+			continue
+		}
+		if err != nil || !filesClosed || !queueClosed {
+			test.Fatalf("run: %v; files closed=%v queue closed=%v", err, filesClosed, queueClosed)
+		}
+	}
+	settings := Settings{Name: "test", ListenAddress: "127.0.0.1:0", DatabaseURL: "postgres://parking@127.0.0.1:1/parking", JWT: JWTSettings{Endpoint: keys.URL, Issuer: "issuer", Audience: "audience"}, Shutdown: time.Second, PubSubProject: "project"}
+	err := Run(test.Context(), settings, func(platform.Dependencies, *testServices) (factory.Service, error) { return factory.Service{}, nil }, nil, func(platform.Dependencies) (*testServices, error) { return &testServices{}, nil })
+	if err == nil || !strings.Contains(err.Error(), "Settings.OpenQueue") {
+		test.Fatalf("missing queue hook: %v", err)
+	}
 
-type publishFailures atomic.Int64
-
-func (failures *publishFailures) React(any) (bool, any, error) {
-	(*atomic.Int64)(failures).Add(1)
-	return true, &pubsubpb.PublishResponse{}, status.Error(codes.Unavailable, "publisher down")
-}
-
-func checkTopicPolicy(test *testing.T, settings Settings, policy factory.SinkPolicy, requests func() int) {
-	test.Helper()
-	ctx, cancel := context.WithTimeout(test.Context(), 5*time.Second)
-	defer cancel()
-	sink, err := openTopic(ctx, settings, policy)
-	if err != nil {
-		test.Fatal(err)
-	}
-	defer func() {
-		if err := sink.Close(ctx); err != nil {
-			test.Error(err)
-		}
-	}()
-	send := func() {
-		test.Helper()
-		if err := sink.Send(ctx, platform.Outbound{ID: "day-rate", Body: []byte(`{"tariff":"day-rate"}`)}, platform.Delivery{Sink: policy.Handle}); !errors.Is(err, platform.ErrUnavailable) {
-			test.Fatalf("%s send = %v, want unavailable", policy.Type, err)
-		}
-	}
-	for i := 1; i <= policy.Failures+1; i++ {
-		send()
-		if want, count := min(i, policy.Failures), requests(); count != want {
-			test.Fatalf("%s transport requests after send %d = %d, want %d", policy.Type, i, count, want)
-		}
-	}
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for requests() == policy.Failures {
-		select {
-		case <-ctx.Done():
-			test.Fatalf("%s sent %d requests, breaker did not retry after %s", policy.Type, requests(), policy.Cooldown)
-		case <-ticker.C:
-			send()
-		}
-	}
 }

@@ -18,7 +18,7 @@ import (
 	optimizer "example.com/parking/services/optimizer/client"
 	"github.com/everything-dies/mechanization-takes-command/factory"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
+	blobfiles "github.com/everything-dies/mtc-blob"
 	"gocloud.dev/blob"
 )
 

@@ -10,9 +10,9 @@ import (
 	importoccupancyfile "example.com/parking/features/import-occupancy-file"
 	"example.com/parking/store/tables"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/everything-dies/mechanization-takes-command/platform/storetest"
+	blobfiles "github.com/everything-dies/mtc-blob"
 	"gocloud.dev/blob"
 	"gocloud.dev/blob/memblob"
 )

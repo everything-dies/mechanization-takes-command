@@ -2,6 +2,7 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,12 +13,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/everything-dies/mechanization-takes-command/factory"
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
 )
 
 // JWTSettings identifies a remote signing key set and the tokens it issues.
 type JWTSettings struct{ Endpoint, Issuer, Audience string }
+
+// BucketConfig selects the URL and tenancy scope for one bucket.
+type BucketConfig struct {
+	URL   string `json:"url"`
+	Scope string `json:"scope"`
+}
+
+// QueueRunner receives subscriptions and provides the queue operations.
+type QueueRunner interface {
+	platform.Queue
+	Run(context.Context, map[string]platform.Subscription) error
+	Close(context.Context) error
+}
 
 // Settings configures one host and its adapters.
 type Settings struct {
@@ -38,7 +52,10 @@ type Settings struct {
 	JWT               JWTSettings
 	PushJWT           JWTSettings
 	PushOrigins       []string
-	Buckets           map[string]blobfiles.Config
+	Buckets           map[string]BucketConfig
+	OpenFiles         func(context.Context, map[string]BucketConfig) (platform.Files, func(context.Context) error, error)
+	OpenQueue         func(context.Context, string, string) (QueueRunner, error)
+	OpenTopicSink     func(context.Context, Settings, factory.SinkPolicy, string) (platform.Sink, func(context.Context) error, error)
 	PubSubProject     string
 	DeadLetter        string
 	KafkaBrokers      []string

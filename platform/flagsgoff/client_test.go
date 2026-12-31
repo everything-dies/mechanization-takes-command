@@ -10,20 +10,19 @@ import (
 	"time"
 
 	"github.com/everything-dies/mechanization-takes-command/platform"
-	"github.com/everything-dies/mechanization-takes-command/platform/blobfiles"
+	"github.com/everything-dies/mechanization-takes-command/platform/fake"
 	"github.com/open-feature/go-sdk/openfeature"
-	"gocloud.dev/blob"
 )
 
 func TestInProcessProviderReloadsAndKeepsTheLastGoodDataset(test *testing.T) {
 	synctest.Test(test, func(test *testing.T) {
 		const dataset = `{"pilot-max-arms":{"variations":{"current":%d},"defaultRule":{"variation":"current"}}}`
-		bucket, files := openFlagBucket(test)
+		files := fake.NewRegionalFiles("flags")
 		reads := make(chan struct{}, 1)
 		ctx := test.Context()
 		write := func(data string) {
 			test.Helper()
-			if err := bucket.WriteAll(ctx, "dataset.json", []byte(data), nil); err != nil {
+			if _, err := files.Save(ctx, "flags", "dataset.json", strings.NewReader(data), platform.FileInfo{}, platform.SaveOptions{}); err != nil {
 				test.Fatal(err)
 			}
 		}
@@ -74,7 +73,7 @@ func TestInProcessProviderReloadsAndKeepsTheLastGoodDataset(test *testing.T) {
 }
 
 func TestInProcessProviderRejectsAnEmptyBucketAtStartup(test *testing.T) {
-	_, files := openFlagBucket(test)
+	files := fake.NewRegionalFiles("flags")
 	ctx := test.Context()
 	client, err := Open(ctx, files, time.Second)
 	if client != nil {
@@ -86,21 +85,6 @@ func TestInProcessProviderRejectsAnEmptyBucketAtStartup(test *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), platform.ErrNotFound.Error()) {
 		test.Fatalf("Open with an empty bucket = %v, want missing dataset", err)
 	}
-}
-
-func openFlagBucket(test *testing.T) (*blob.Bucket, *blobfiles.Files) {
-	test.Helper()
-	bucket, err := blob.OpenBucket(test.Context(), "mem://")
-	if err != nil {
-		test.Fatal(err)
-	}
-	files := blobfiles.New(map[string]*blob.Bucket{"flags": bucket}, map[string]string{"flags": "region"})
-	test.Cleanup(func() {
-		if err := files.Close(); err != nil {
-			test.Error(err)
-		}
-	})
-	return bucket, files
 }
 
 type observedFlagFiles struct {

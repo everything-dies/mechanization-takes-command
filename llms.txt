@@ -14,10 +14,14 @@
 
 ## Live Reference Consumer
 
+- [Architecture Guide](https://mtc.everything-dies.org/): Interactive architectural overview and [web changelog](https://mtc.everything-dies.org/changelog/).
 - [hotel-twin on GitHub](https://github.com/fernandocamargo/hotel-twin): External reference consumer built on the published module with zero `replace` directives (229 endpoints, 80 PostgreSQL 17 tables).
-- [hotel-twin WebGL2 System Anatomy X-Ray](https://fernandocamargo.github.io/hotel-twin/): Live compiler-emitted system constellation and blast-radius explorer.
-- [hotel-twin openapi.json](https://fernandocamargo.github.io/hotel-twin/openapi.json): Live deterministically generated OpenAPI 3.1.0 specification.
-- [hotel-twin client.ts](https://fernandocamargo.github.io/hotel-twin/client.ts): Live zero-dependency strict TypeScript fetch client.
+- [hotel-twin WebGL2 System Anatomy X-Ray](https://hotel-twin.everything-dies.org/): Live compiler-emitted system constellation and blast-radius explorer.
+- [hotel-twin Live PG 17 API (`/readyz`)](https://api.hotel-twin.everything-dies.org/readyz): Live production showcase backed by Neon PG 17 with `FORCE ROW LEVEL SECURITY` and `mtc-guard` load shedding.
+- [hotel-twin Live Grafana Operations Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9): Public read-only Grafana Cloud dashboard plotting live `db_pool_*`, `mtc_guard_*`, and HTTP telemetry.
+- [hotel-twin openapi.json](https://hotel-twin.everything-dies.org/openapi.json): Live deterministically generated OpenAPI 3.1.0 specification.
+- [hotel-twin client.ts](https://hotel-twin.everything-dies.org/client.ts): Live zero-dependency strict TypeScript fetch client.
+- [hotel-twin schema.graphql](https://hotel-twin.everything-dies.org/schema.graphql): Live zero-drift generated GraphQL SDL (238 supported operations).
 
 ## Feature Workflow (Way B+)
 

@@ -1,6 +1,6 @@
 # Mechanization Takes Command
 
-**[Architecture Guide](https://everything-dies.github.io/mechanization-takes-command/) · [Live 229-Endpoint X-Ray](https://fernandocamargo.github.io/hotel-twin/) · [Changelog (`v0.17.2`)](CHANGELOG.md) · [Reference](REFERENCE.md) · [Compatibility](COMPATIBILITY.md)**
+**[Architecture Guide](https://mtc.everything-dies.org/) · [Live 229-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live PG 17 API](https://api.hotel-twin.everything-dies.org/readyz) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog (`v0.17.2`)](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md) · [Compatibility](COMPATIBILITY.md)**
 
 **mtc** is a contract-first Go backend framework for PostgreSQL 17. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures, enforce compile-time AST boundaries (no network clients inside transactions, forced tenant isolation), and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 
@@ -13,7 +13,7 @@
 | `schedule` | Recurring work, sweeps and polling |
 | `flow` | Durable work that waits for callbacks, events or deadlines |
 
-> **Latest: [`v0.17.2`](CHANGELOG.md#v0172)** — adds automatic PG 17 managed-host `SET ROLE` self-grant for non-superuser `CREATEROLE` owners (Neon/RDS/Cloud SQL) on top of `v0.17.1` satellite OTel/pool hooks, `v0.17.0` subcommand CLI, and `v0.16.0` single-RTT tenant begin (+60% PG 17 throughput). See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://everything-dies.github.io/mechanization-takes-command/changelog/)) for full release history.
+> **Latest: [`v0.17.2`](CHANGELOG.md#v0172)** — adds automatic PG 17 managed-host `SET ROLE` self-grant for non-superuser `CREATEROLE` owners (Neon/RDS/Cloud SQL) on top of `v0.17.1` satellite OTel/pool hooks, `v0.17.0` subcommand CLI, and `v0.16.0` single-RTT tenant begin (+60% PG 17 throughput). See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://mtc.everything-dies.org/changelog/)) for full release history.
 
 ## Official Satellite Ecosystem
 

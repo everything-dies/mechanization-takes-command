@@ -92,6 +92,16 @@ gateway, err := mtcgraphql.NewGateway(schemaSDL, serviceHTTP, mtcgraphql.Gateway
 settings.WrapHandler = gateway.Wrap`,
 	},
 	{
+		Name:    "grpc",
+		Module:  "github.com/everything-dies/mtc-grpc",
+		Seam:    "Compiler IR (-openapi) + WrapHandler",
+		Summary: "Zero-drift proto3 compiler and zero-reflection Connect/gRPC/gRPC-Web gateway inheriting mtc auth, MFA, and RLS",
+		Snippet: `// Compile proto3 from mtc export openapi:
+//   go run github.com/everything-dies/mtc-grpc/cmd/mtc-grpc -openapi openapi.json -out service.proto
+gateway, err := mtcgrpc.NewGateway(mtcgrpc.GatewayConfig{OpenAPI: openapi, Anatomy: anatomy, SkipUnsupportedMedia: true})
+settings.WrapHandler = gateway.Wrap`,
+	},
+	{
 		Name:    "blob",
 		Module:  "github.com/everything-dies/mtc-blob",
 		Seam:    "host.Settings.OpenFiles",

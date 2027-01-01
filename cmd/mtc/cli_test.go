@@ -38,7 +38,7 @@ func TestCLIAddListAndDryRun(t *testing.T) {
 	if code := runCLI([]string{"add"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("add list failed: code=%d err=%s", code, errOut.String())
 	}
-	for _, sat := range []string{"guard", "coalesce", "auth", "approvals", "realtime", "graphql", "blob", "kafka", "pubsub"} {
+	for _, sat := range []string{"guard", "coalesce", "auth", "approvals", "realtime", "graphql", "grpc", "blob", "kafka", "pubsub"} {
 		if !strings.Contains(out.String(), "everything-dies/mtc-"+sat) {
 			t.Fatalf("add list missing satellite %s:\n%s", sat, out.String())
 		}
@@ -60,6 +60,15 @@ func TestCLIAddListAndDryRun(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "go get github.com/everything-dies/mtc-coalesce@latest") || !strings.Contains(out.String(), "settings.RegisterMetrics = func") {
 		t.Fatalf("unexpected add coalesce --dry-run output:\n%s", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := runCLI([]string{"add", "grpc", "--dry-run"}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("add grpc --dry-run failed: code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "go get github.com/everything-dies/mtc-grpc@latest") || !strings.Contains(out.String(), "mtcgrpc.NewGateway") {
+		t.Fatalf("unexpected add grpc --dry-run output:\n%s", out.String())
 	}
 
 	out.Reset()

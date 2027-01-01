@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 REPO_URL = "https://github.com/everything-dies/mechanization-takes-command"
-SITE_URL = "https://everything-dies.github.io/mechanization-takes-command"
+SITE_URL = "https://mtc.everything-dies.org"
 
 LOCAL_DOC_LINKS = {
     "README.md": "../README.md",
@@ -500,9 +500,11 @@ h1 {{
     </a>
     <nav class="top-actions" aria-label="Primary">
       <a class="top-link" href="../">Architecture Guide</a>
+      <a class="top-link" href="../articles/hard-harness/">Article 01</a>
       <a class="top-link" href="./" aria-current="page">Changelog</a>
+      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="{REPO_URL}" target="_blank" rel="noopener">mtc Repo ↗</a>
-      <a class="top-link" href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live X-Ray ↗</a>
+      <a class="top-link" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live X-Ray ↗</a>
       <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
         <span class="label-dark">◐ Dark</span>
         <span class="label-light">◑ Light</span>

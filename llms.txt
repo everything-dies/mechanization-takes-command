@@ -14,7 +14,8 @@
 
 ## Live Reference Consumer
 
-- [Architecture Guide](https://mtc.everything-dies.org/): Interactive architectural overview and [web changelog](https://mtc.everything-dies.org/changelog/).
+- [Architecture Guide](https://mtc.everything-dies.org/): Interactive architectural overview, [Article 01: Hard Harness Beats Prompt Engineering](https://mtc.everything-dies.org/articles/hard-harness/), and [web changelog](https://mtc.everything-dies.org/changelog/).
+- [mtc-starter (1-Click Railway Template)](https://railway.com/deploy/mtc-starter): Self-contained PostgreSQL 17 + PostGIS 3.5 + `mtc-starter` deployment with zero manual SQL ([GitHub template](https://github.com/everything-dies/mtc-starter)).
 - [hotel-twin on GitHub](https://github.com/fernandocamargo/hotel-twin): External reference consumer built on the published module with zero `replace` directives (229 endpoints, 80 PostgreSQL 17 tables).
 - [hotel-twin WebGL2 System Anatomy X-Ray](https://hotel-twin.everything-dies.org/): Live compiler-emitted system constellation and blast-radius explorer.
 - [hotel-twin Live PG 17 API (`/readyz`)](https://api.hotel-twin.everything-dies.org/readyz): Live production showcase backed by Neon PG 17 with `FORCE ROW LEVEL SECURITY` and `mtc-guard` load shedding.

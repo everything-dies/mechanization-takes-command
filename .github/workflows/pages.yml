@@ -21,8 +21,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Stage architecture guide, llms.txt, skill, and reference bundle
         run: |
-          mkdir -p _site/skills/mtc _site/agents _site/changelog
+          mkdir -p _site/skills/mtc _site/agents _site/changelog _site/articles
           cp docs/site/index.html docs/site/og.png _site/
+          cp -R docs/site/articles/. _site/articles/
           cp llms.txt _site/llms.txt
           cp README.md _site/README.md
           cp CHANGELOG.md _site/CHANGELOG.md
@@ -52,12 +53,15 @@ jobs:
             <p>Contract-first Go + PostgreSQL 17 backend framework. Zero runtime reflection, compile-time AST guardrails, forced RLS, transactional River outbox.</p>
             <ul>
               <li><a href="../">Architecture guide</a> — the mental model, sheet by sheet</li>
+              <li><a href="../articles/hard-harness/">Article 01: Hard Harness Beats Prompt Engineering</a> — 126-run benchmark &amp; QLoRA vs. retrieval card receipts</li>
               <li><a href="../changelog/">Changelog</a> (<a href="../CHANGELOG.md"><code>CHANGELOG.md</code></a>) — full release history</li>
+              <li><a href="https://railway.com/deploy/mtc-starter">1-Click Railway Starter (<code>mtc-starter</code>) ↗</a> (<a href="https://github.com/everything-dies/mtc-starter">GitHub Template ↗</a>)</li>
               <li><a href="../llms.txt"><code>llms.txt</code></a> — one-URL agent onboarding index</li>
               <li><a href="../skills/mtc/SKILL.md"><code>skills/mtc/SKILL.md</code></a> — installable agent skill (<code>npx skills add everything-dies/mechanization-takes-command</code>)</li>
               <li><a href="../REFERENCE.md"><code>REFERENCE.md</code></a> — full contract reference (Parts 1–7)</li>
               <li><a href="../README.md"><code>README.md</code></a> — architecture, empirical harness study, and quick start</li>
-              <li><a href="https://fernandocamargo.github.io/hotel-twin/">Live 229-Endpoint WebGL2 System Anatomy X-Ray (hotel-twin) ↗</a></li>
+              <li><a href="https://hotel-twin.everything-dies.org/">Live 229-Endpoint WebGL2 System Anatomy X-Ray (hotel-twin) ↗</a></li>
+              <li><a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9">Live Grafana Operations Dashboard ↗</a></li>
               <li><a href="https://github.com/everything-dies/mechanization-takes-command">GitHub Repository ↗</a></li>
             </ul>
           </body>

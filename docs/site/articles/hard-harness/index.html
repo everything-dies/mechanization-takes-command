@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  const saved = localStorage.getItem('mtc-guide-scheme');
+  if (saved === 'light' || saved === 'dark') {
+    document.querySelector('meta[name="color-scheme"]').content = saved;
+  }
+} catch {}
+</script>
+<title>Hard Harness Beats Prompt Engineering — Mechanization Takes Command (mtc)</title>
+<meta name="description" content="Moving backend invariants from prompt prose into a zero-reflection Go contract compiler and PostgreSQL 17 FORCE RLS lifted mid-tier coding models from 16.7% to 95.8% (p = 0.00001) while cutting human review load by 3.8–4.6x.">
+<link rel="canonical" href="https://mtc.everything-dies.org/articles/hard-harness/">
+<meta property="og:title" content="Hard Harness Beats Prompt Engineering — Mechanization Takes Command (mtc)">
+<meta property="og:description" content="Empirical receipts from 126 counted runs, a 34-feature QLoRA vs. retrieval card evaluation, prompt-cache determinism audits, and a 229-endpoint PostgreSQL 17 service.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://mtc.everything-dies.org/articles/hard-harness/">
+<meta property="og:image" content="https://mtc.everything-dies.org/og.png">
+<style>
+:root {
+  color-scheme: light dark;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+  --bg: light-dark(#f3f5f7, #0c1217);
+  --paper: light-dark(#ffffff, #131c23);
+  --surface: light-dark(#eaf0f3, #19252e);
+  --ink: light-dark(#0e171e, #e7eff3);
+  --muted: light-dark(#4d5e69, #99acb7);
+  --line: light-dark(#cbd5dc, #293944);
+  --rule: light-dark(#9eb0bc, #3d5260);
+  --accent: light-dark(#065f75, #72d2e0);
+  --accent-soft: light-dark(#d8eff3, #133742);
+  --signal: light-dark(#b3451f, #f09c72);
+  --signal-soft: light-dark(#f9e5dd, #3b1d14);
+  --body: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16.5px/1.68 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2.5px solid var(--signal); outline-offset: 2px; }
+.skip {
+  position: fixed;
+  top: -4rem;
+  left: 1rem;
+  z-index: 100;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 0.6rem 0.9rem;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+}
+.skip:focus { top: 0.75rem; }
+
+/* Topbar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.topbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 22px 0 28px;
+  border-right: 1px solid var(--rule);
+  font: 700 13px var(--mono);
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand-mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+}
+.brand-tag {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+  margin-left: 4px;
+}
+.top-actions {
+  display: flex;
+  align-items: stretch;
+}
+.top-actions > * {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-left: 1px solid var(--rule);
+}
+.top-link {
+  font: 500 13px var(--mono);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+  min-block-size: 24px;
+}
+.top-link:hover { color: var(--accent); }
+.top-link[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.theme-btn {
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: transparent;
+  font: 600 13px var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 20px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-btn:hover { background: var(--ink); color: var(--bg); }
+.theme-btn .label-light { display: none; }
+.theme-btn .label-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-dark { display: none; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-light { display: inline; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-light { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-dark { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-light { display: none; }
+
+/* Shell & Rail */
+.shell {
+  max-width: 1440px;
+  margin: 0 auto;
+  border-inline: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+}
+.rail {
+  position: sticky;
+  top: 52px;
+  height: calc(100vh - 52px);
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+.rail-title {
+  margin: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail a {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: baseline;
+  padding: 7px 8px;
+  font: 500 13px var(--mono);
+  color: var(--muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+.rail a span { font-size: 11.5px; opacity: 0.72; }
+.rail a:hover { color: var(--ink); background: var(--surface); }
+.rail a[aria-current="location"] {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+.rail-meta {
+  margin-top: auto;
+  padding: 16px 20px 22px;
+  border-top: 1px solid var(--line);
+  font: 12.5px/1.6 var(--mono);
+  color: var(--muted);
+}
+.rail-meta strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Article bands */
+.doc { min-width: 0; }
+.hero {
+  padding: 52px 56px 44px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+.kicker::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+h1 {
+  margin: 0 0 16px;
+  font-size: clamp(32px, 4vw, 48px);
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  max-width: 22ch;
+}
+.lede {
+  margin: 0 0 24px;
+  font-size: 18.5px;
+  line-height: 1.56;
+  color: var(--muted);
+  max-width: 66ch;
+}
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font: 500 13px var(--mono);
+  color: var(--muted);
+}
+.byline strong { color: var(--ink); font-weight: 600; }
+
+/* Headline KPI strip */
+.kpi-strip {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--bg);
+}
+.kpi {
+  padding: 16px 18px;
+  border-right: 1px solid var(--line);
+}
+.kpi:last-child { border-right: 0; }
+.kpi strong {
+  display: block;
+  font: 700 26px/1.1 var(--mono);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.kpi.accent strong { color: var(--accent); }
+.kpi span {
+  display: block;
+  font: 500 12.5px/1.45 var(--mono);
+  color: var(--muted);
+}
+
+.section {
+  padding: 46px 56px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 52px;
+}
+.section.alt { background: var(--paper); }
+.section-label {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 8px;
+}
+h2 {
+  margin: 0 0 18px;
+  font-size: clamp(23px, 2.4vw, 30px);
+  font-weight: 740;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  max-width: 34ch;
+}
+h3 {
+  margin: 28px 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.prose { max-width: 72ch; }
+.prose p { margin: 0 0 16px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul, .prose ol { margin: 0 0 18px; padding-left: 22px; }
+.prose li { margin: 8px 0; }
+code {
+  font: 500 0.88em var(--mono);
+  background: var(--surface);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+}
+pre {
+  margin: 18px 0 22px;
+  padding: 18px 20px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  overflow-x: auto;
+  font: 13.5px/1.55 var(--mono);
+  color: var(--ink);
+}
+pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+.callout {
+  margin: 22px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  max-width: 72ch;
+}
+.callout.signal {
+  border-left-color: var(--signal);
+  background: var(--signal-soft);
+}
+.callout strong { color: var(--ink); }
+
+/* Figures & SVGs */
+.diagram {
+  margin: 28px 0;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.diagram-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.diagram-body {
+  padding: 20px 18px;
+  overflow-x: auto;
+}
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram figcaption {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font: 13px/1.55 var(--mono);
+  color: var(--muted);
+  background: var(--bg);
+}
+
+/* Responsive accessible data tables (Modern Web Guidance) */
+.table-wrapper {
+  margin: 22px 0 26px;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  container-type: inline-size;
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14.5px;
+}
+caption {
+  caption-side: top;
+  text-align: left;
+  padding: 11px 16px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  text-align: left;
+  padding: 11px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+tbody th, tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+tbody th {
+  font-weight: 650;
+  color: var(--ink);
+  background: var(--paper);
+}
+td.num {
+  font: 600 14px var(--mono);
+  white-space: nowrap;
+}
+td.win {
+  color: var(--accent);
+  font-weight: 700;
+}
+td.loss {
+  color: var(--signal);
+}
+@container (width < 580px) {
+  table, thead, tbody, tr, th, td { display: block; }
+  thead { display: none; }
+  tbody tr {
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 0;
+  }
+  tbody th {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 14px;
+  }
+  tbody td {
+    border-bottom: 0;
+    padding: 6px 14px;
+  }
+  tbody td::before {
+    content: attr(data-label) ": ";
+    font: 600 12px var(--mono);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+}
+
+/* Three walls grid */
+.walls {
+  margin: 22px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.wall-card {
+  padding: 20px;
+  border-right: 1px solid var(--line);
+}
+.wall-card:last-child { border-right: 0; }
+.wall-num {
+  font: 700 12px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.wall-card h3 {
+  margin: 0 0 10px;
+  font-size: 16.5px;
+}
+.wall-card p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--muted);
+  line-height: 1.58;
+}
+
+/* Live Try-It panel */
+.live-cta {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.live-cta-main {
+  padding: 26px 28px;
+  border-right: 1px solid var(--line);
+}
+.live-cta-side {
+  padding: 26px 28px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 9px 16px;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: light-dark(#ffffff, #081217);
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); color: light-dark(#ffffff, #081217); }
+.live-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font: 500 13.5px var(--mono);
+}
+.live-links li {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.live-links li:last-child { border-bottom: 0; padding-bottom: 0; }
+.live-links small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.site-footer {
+  padding: 28px 56px;
+  font: 13px/1.6 var(--mono);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1180px) { .brand-tag { display: none; } }
+@media (max-width: 980px) {
+  .shell { border-inline: 0; grid-template-columns: 1fr; }
+  .rail { display: none; }
+  .hero, .section, .site-footer { padding-inline: 22px; }
+  .kpi-strip { grid-template-columns: 1fr 1fr; }
+  .kpi:nth-child(2) { border-right: 0; }
+  .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .walls, .live-cta { grid-template-columns: 1fr; }
+  .wall-card, .live-cta-main { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wall-card:last-child { border-bottom: 0; }
+}
+@media (max-width: 700px) {
+  .topbar-inner { height: auto; flex-wrap: wrap; }
+  .brand { flex: 1 1 100%; min-height: 44px; border-right: 0; padding: 0 16px; }
+  .top-actions { flex: 1 1 100%; border-top: 1px solid var(--rule); min-height: 40px; overflow-x: auto; }
+  .top-actions > :first-child { border-left: 0; }
+  .top-actions > * { padding: 0 12px; }
+  .theme-btn { margin-left: auto; }
+  .kpi-strip { grid-template-columns: 1fr; }
+  .kpi { border-right: 0; border-bottom: 1px solid var(--line); }
+  .kpi:last-child { border-bottom: 0; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#article-title">Skip to article</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../../">
+      <span class="brand-mark" aria-hidden="true"></span>
+      MTC / ARTICLES
+      <span class="brand-tag">No. 01 · Empirical Harness Study</span>
+    </a>
+    <nav class="top-actions" aria-label="Primary">
+      <a class="top-link" href="../../">Architecture Guide</a>
+      <a class="top-link" href="./" aria-current="page">Article 01</a>
+      <a class="top-link" href="../../changelog/">Changelog</a>
+      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
+      <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">GitHub ↗</a>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
+        <span class="label-dark">◐ Dark</span>
+        <span class="label-light">◑ Light</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="rail" aria-label="Article sections">
+    <p class="rail-title">Article 01 / Contents</p>
+    <nav aria-label="Jump to section">
+      <ol>
+        <li><a href="#pain" aria-current="location"><span>01</span> The Week-Three Wall</a></li>
+        <li><a href="#walls"><span>02</span> Soft vs. Hard Harness</a></li>
+        <li><a href="#benchmark"><span>03</span> 126-Run Benchmark</a></li>
+        <li><a href="#retrieval"><span>04</span> 1,637 Tokens vs. QLoRA</a></li>
+        <li><a href="#cache"><span>05</span> Cache &amp; Call-Graph Bugs</a></li>
+        <li><a href="#runtime"><span>06</span> Zero Runtime Penalty</a></li>
+        <li><a href="#try-it"><span>07</span> Verify Live in 30s</a></li>
+      </ol>
+    </nav>
+    <div class="rail-meta">
+      <strong>Verified Receipts</strong>
+      Core: <code>mtc@v0.17.2</code><br>
+      Showcase: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin (229 ops)</a><br>
+      Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
+      Metrics: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a>
+    </div>
+  </aside>
+
+  <main class="doc">
+    <article>
+      <header class="hero">
+        <div class="kicker">Article 01 · Architecture &amp; Empirical Receipts</div>
+        <h1 id="article-title" tabindex="-1">Hard Harness Beats Prompt Engineering</h1>
+        <p class="lede">
+          Moving architectural invariants out of markdown instructions and into a zero-reflection Go compiler plus PostgreSQL 17 <code>FORCE ROW LEVEL SECURITY</code> lifted mid-tier coding models by <strong>+79.2 percentage points</strong> (<code>p = 0.00001</code>) and cut human code-review load by <strong>3.8–4.6×</strong> — with zero runtime penalty.
+        </p>
+        <div class="byline">
+          <span><strong>Author:</strong> Fernando Camargo</span>
+          <span><strong>Baseline:</strong> <code>mtc@v0.17.2</code> · Go 1.27.5 · PostgreSQL 17</span>
+          <span><strong>Reading time:</strong> 7 min</span>
+        </div>
+
+        <div class="kpi-strip" aria-label="Key empirical findings">
+          <div class="kpi accent">
+            <strong>16.7% → 95.8%</strong>
+            <span>Mid-tier local model pass rate (+79.2 pts, <code>p = 0.00001</code>)</span>
+          </div>
+          <div class="kpi">
+            <strong>3.8–4.6×</strong>
+            <span>Fewer handwritten Go lines for humans to review per feature</span>
+          </div>
+          <div class="kpi accent">
+            <strong>82.4% vs 8.8%</strong>
+            <span>1,637-token compiler card ($0) vs single-repo QLoRA</span>
+          </div>
+          <div class="kpi">
+            <strong>45 allocs/op</strong>
+            <span>Dispatch allocs unchanged across 5 minor releases &amp; 229 ops</span>
+          </div>
+        </div>
+      </header>
+
+      <section id="pain" class="section">
+        <p class="section-label">01 / Pain in the Wild</p>
+        <h2>The week-three wall in agent-assisted backends</h2>
+        <div class="prose">
+          <p>
+            Almost every team adopting coding agents on a production backend hits the same failure mode around week three. A model writes an idiomatic Go handler that compiles cleanly, passes its happy-path unit test, and quietly violates three invariants that only explode in production:
+          </p>
+          <ul>
+            <li>It opens a PostgreSQL transaction, then makes an outbound HTTP call to a payment or partner API while holding row locks.</li>
+            <li>It writes a clean SQL query that omits <code>WHERE tenant_id = $1</code> on a secondary join, leaking another customer's records.</li>
+            <li>It skips idempotency on a retryable write, or silences a failing linter with a quiet <code>//nolint</code> or a no-op <code>Authorize</code> stub so CI turns green.</li>
+          </ul>
+          <p>
+            The industry's default reaction is <strong>more prose</strong>: longer system prompts, thicker <code>AGENTS.md</code> playbooks, stricter review checklists, or custom LoRA fine-tunes trained on the repository. We tested that assumption empirically while building <a href="../../">Mechanization Takes Command (<code>mtc</code>)</a> — a contract-first Go + PostgreSQL 17 backend framework — and found that prose scales poorly while mechanical constraints scale almost effortlessly.
+          </p>
+        </div>
+      </section>
+
+      <section id="walls" class="section alt">
+        <p class="section-label">02 / Architectural Bet</p>
+        <h2>Soft harness vs. hard harness</h2>
+        <div class="prose">
+          <p>
+            A <strong>soft harness</strong> asks a human or model to remember rules across thousands of lines of context. Attention decays as context grows, and every rule written in English is negotiable under deadline or token pressure.
+          </p>
+          <p>
+            A <strong>hard harness</strong> makes illegal states fail to compile, fail to boot, or surface automatically in a diffable security ledger. Instead of inventing a proprietary programming language, <code>mtc</code> keeps ordinary Go and standard PostgreSQL 17, and moves boundary enforcement into three mechanical walls:
+          </p>
+        </div>
+
+        <div class="walls">
+          <div class="wall-card">
+            <div class="wall-num">Wall 01 · Compile Time</div>
+            <h3>The Transaction Wall</h3>
+            <p>
+              Generated external clients live on <code>app.Services</code>. Transactional contracts receive a service-free <code>factory.Env</code>. Calling a remote client inside a DB transaction is a Go compile error. Since <code>v0.12.0</code>, a syntactic call-graph pass (<code>cmd/mtc/trusted_base.go</code>) also flags multi-hop <code>go func()</code>, <code>time.Sleep</code>, <code>time.Now</code>, <code>net/http</code>, and <code>os.Getenv</code> hidden inside local helper packages.
+            </p>
+          </div>
+          <div class="wall-card">
+            <div class="wall-num">Wall 02 · Database Time</div>
+            <h3>The Tenant Wall</h3>
+            <p>
+              Migrations run under a privileged role; the running host connects as a restricted <code>NOSUPERUSER NOBYPASSRLS</code> role. At startup, the service inspects <code>pg_class</code> and <code>pg_policies</code> to verify <code>FORCE ROW LEVEL SECURITY</code> on every tenant table before serving traffic. Even buggy SQL cannot return another tenant's row.
+            </p>
+          </div>
+          <div class="wall-card">
+            <div class="wall-num">Wall 03 · Audit Time</div>
+            <h3>The Escape-Hatch Wall</h3>
+            <p>
+              <code>go tool mtc check</code> and PR <code>anatomy diff</code> emit a deterministic <strong>Trusted-Base Ledger</strong> enumerating every no-op <code>Authorize</code>, <code>//nolint</code>, unverified adapter boundary, public route, and transitive effect — so an agent cannot silently weaken invariants just to turn CI green.
+            </p>
+          </div>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 01 · Enforcement Boundary Comparison</span>
+            <span>Advisory Prose vs. Mechanical Gates</span>
+          </div>
+          <div class="diagram-body">
+            <svg viewBox="0 0 920 310" role="img" aria-label="Comparison diagram: Soft Harness stacks advisory rules that leak into raw SQL and in-transaction HTTP calls, whereas Hard Harness routes every feature through three sequential mechanical gates: Compiler AST, PostgreSQL 17 FORCE RLS, and the Trusted-Base Ledger.">
+              <defs>
+                <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--muted)"/>
+                </marker>
+                <marker id="arr-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--accent)"/>
+                </marker>
+                <marker id="arr-signal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--signal)"/>
+                </marker>
+              </defs>
+
+              <!-- Left: Soft Harness -->
+              <rect x="12" y="14" width="380" height="282" fill="var(--bg)" stroke="var(--line)" stroke-width="1"/>
+              <text x="28" y="38" fill="var(--signal)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1.2">SOFT HARNESS (ADVISORY PROSE)</text>
+              <line x1="12" y1="50" x2="392" y2="50" stroke="var(--line)" stroke-width="1"/>
+
+              <rect x="30" y="68" width="154" height="44" fill="var(--paper)" stroke="var(--rule)" stroke-dasharray="4 3"/>
+              <text x="42" y="87" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600">AGENTS.md (800 lines)</text>
+              <text x="42" y="102" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">"Always scope tenant_id"</text>
+
+              <rect x="36" y="122" width="154" height="44" fill="var(--paper)" stroke="var(--rule)" stroke-dasharray="4 3"/>
+              <text x="48" y="141" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600">Code Review Checklist</text>
+              <text x="48" y="156" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">"No HTTP inside tx"</text>
+
+              <rect x="28" y="176" width="154" height="44" fill="var(--paper)" stroke="var(--rule)" stroke-dasharray="4 3"/>
+              <text x="40" y="195" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600">Wiki / Fine-Tune</text>
+              <text x="40" y="210" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">"Remember idempotency"</text>
+
+              <!-- Leaks -->
+              <path d="M188 90 L236 90" stroke="var(--signal)" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr-signal)"/>
+              <path d="M192 144 L236 144" stroke="var(--signal)" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr-signal)"/>
+              <path d="M186 198 L236 198" stroke="var(--signal)" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr-signal)"/>
+
+              <rect x="242" y="68" width="134" height="44" fill="var(--signal-soft)" stroke="var(--signal)"/>
+              <text x="252" y="87" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="700">Cross-tenant leak</text>
+              <text x="252" y="102" fill="var(--signal)" font-family="var(--mono)" font-size="10">Compiles &amp; ships</text>
+
+              <rect x="242" y="122" width="134" height="44" fill="var(--signal-soft)" stroke="var(--signal)"/>
+              <text x="252" y="141" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="700">HTTP inside tx</text>
+              <text x="252" y="156" fill="var(--signal)" font-family="var(--mono)" font-size="10">Pool exhaustion</text>
+
+              <rect x="242" y="176" width="134" height="44" fill="var(--signal-soft)" stroke="var(--signal)"/>
+              <text x="252" y="195" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="700">//nolint / noop</text>
+              <text x="252" y="210" fill="var(--signal)" font-family="var(--mono)" font-size="10">Silent bypass</text>
+
+              <text x="28" y="268" fill="var(--muted)" font-family="var(--mono)" font-size="11">Result: 16.7% pass on mid-tier models · 4× boilerplate</text>
+
+              <!-- Right: Hard Harness -->
+              <rect x="416" y="14" width="492" height="282" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="434" y="38" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1.2">HARD HARNESS (MTC COMPILER + PG 17)</text>
+              <line x1="416" y1="50" x2="908" y2="50" stroke="var(--line)" stroke-width="1"/>
+
+              <!-- Input contract -->
+              <rect x="434" y="96" width="106" height="94" fill="var(--surface)" stroke="var(--rule)"/>
+              <text x="446" y="120" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700">feature.json</text>
+              <text x="446" y="138" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700">contracts.go</text>
+              <text x="446" y="160" fill="var(--muted)" font-family="var(--mono)" font-size="10">~54 LOC Go</text>
+              <text x="446" y="175" fill="var(--muted)" font-family="var(--mono)" font-size="10">ordinary stdlib</text>
+
+              <path d="M540 143 L568 143" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-accent)"/>
+
+              <!-- Three mechanical gates -->
+              <rect x="574" y="68" width="150" height="48" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="586" y="88" fill="var(--accent)" font-family="var(--mono)" font-size="10.5" font-weight="700">01 · AST + TYPE WALL</text>
+              <text x="586" y="104" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">No I/O in factory.Env</text>
+
+              <rect x="574" y="124" width="150" height="48" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="586" y="144" fill="var(--accent)" font-family="var(--mono)" font-size="10.5" font-weight="700">02 · PG 17 FORCE RLS</text>
+              <text x="586" y="160" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">Catalog verified on boot</text>
+
+              <rect x="574" y="180" width="150" height="48" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="586" y="200" fill="var(--accent)" font-family="var(--mono)" font-size="10.5" font-weight="700">03 · TRUSTED LEDGER</text>
+              <text x="586" y="216" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">Diffs every escape hatch</text>
+
+              <path d="M724 148 L754 148" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arr-accent)"/>
+
+              <!-- Verified outputs -->
+              <rect x="760" y="76" width="132" height="144" fill="var(--bg)" stroke="var(--accent)"/>
+              <text x="772" y="99" fill="var(--accent)" font-family="var(--mono)" font-size="11" font-weight="700">ZERO-DRIFT OUT</text>
+              <text x="772" y="122" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">· zz_generated.go</text>
+              <text x="772" y="142" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">· openapi.json</text>
+              <text x="772" y="162" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">· client.ts</text>
+              <text x="772" y="182" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">· schema.graphql</text>
+              <text x="772" y="202" fill="var(--ink)" font-family="var(--mono)" font-size="10.5">· anatomy.html</text>
+
+              <text x="434" y="268" fill="var(--accent)" font-family="var(--mono)" font-size="11" font-weight="600">Result: 95.8% pass (+79.2 pts) · 0 nolint · 45 allocs/op</text>
+            </svg>
+          </div>
+          <figcaption>
+            Figure 1. Advisory instructions leak silently under context pressure; <code>mtc</code> relocates boundary invariants into compile-time signatures, PostgreSQL 17 catalog verification, and a diffable Trusted-Base Ledger.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="benchmark" class="section">
+        <p class="section-label">03 / Empirical Receipt A</p>
+        <h2>126 counted runs: plain Go vs. contract compiler</h2>
+        <div class="prose">
+          <p>
+            To measure whether the hard harness actually helps — rather than just trading one kind of ceremony for another — we ran a controlled 126-run benchmark comparing <strong>Plain Go (<code>Way 0</code>)</strong> against <strong>Contract-Compiled <code>mtc</code> (<code>Way B+</code>)</strong> across both mid-sized local models and commercial frontier models. Every run was graded automatically against a live PostgreSQL 17 integration suite checking tenant isolation, concurrency conflict handling, outbox delivery, and linting.
+          </p>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 02 · Controlled Harness &amp; Retrieval Benchmarks</span>
+            <span>Exact Denominators Annotated</span>
+          </div>
+          <div class="diagram-body">
+            <svg viewBox="0 0 920 265" role="img" aria-label="Paired horizontal bar chart showing two empirical comparisons. First: mid-tier local models pass 16.7 percent (4 of 24) in plain Go versus 95.8 percent (23 of 24) with the mtc contract compiler (plus 79.2 percentage points, p equals 0.00001). Second: on 34 held-out features, single-repo QLoRA fine-tuning achieves 8.8 percent AST pass (3 of 34) versus 82.4 percent AST pass (28 of 34) using a 1,637-token deterministic vocabulary card at zero training cost.">
+              <!-- Panel 1 -->
+              <text x="16" y="24" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1">A · 126-RUN HARNESS BENCHMARK (MID-TIER LOCAL MODELS)</text>
+
+              <text x="16" y="58" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="600">Plain Go (Way 0)</text>
+              <rect x="235" y="42" width="520" height="24" fill="var(--surface)" stroke="var(--line)"/>
+              <rect x="235" y="42" width="87" height="24" fill="var(--signal)"/>
+              <text x="332" y="59" fill="var(--signal)" font-family="var(--mono)" font-size="12.5" font-weight="700">16.7%  (4 / 24)</text>
+
+              <text x="16" y="96" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="600">Contract Compiler (Way B+)</text>
+              <rect x="235" y="80" width="520" height="24" fill="var(--surface)" stroke="var(--line)"/>
+              <rect x="235" y="80" width="498" height="24" fill="var(--accent)"/>
+              <text x="766" y="97" fill="var(--accent)" font-family="var(--mono)" font-size="12.5" font-weight="700">95.8% (23 / 24)</text>
+              <text x="235" y="121" fill="var(--muted)" font-family="var(--mono)" font-size="11">Delta: +79.2 percentage points (Fisher exact p = 0.00001) · Frontier models: 100% pass, 3.8–4.6× fewer LOC</text>
+
+              <line x1="16" y1="142" x2="904" y2="142" stroke="var(--line)" stroke-width="1"/>
+
+              <!-- Panel 2 -->
+              <text x="16" y="168" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1">B · RUNPOD N2 EVAL (14B MODEL, 34 HELD-OUT FEATURES, AST PASS)</text>
+
+              <text x="16" y="202" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="600">Single-Repo QLoRA</text>
+              <rect x="235" y="186" width="520" height="24" fill="var(--surface)" stroke="var(--line)"/>
+              <rect x="235" y="186" width="46" height="24" fill="var(--signal)"/>
+              <text x="291" y="203" fill="var(--signal)" font-family="var(--mono)" font-size="12.5" font-weight="700">8.8%  (3 / 34) · Gen pass 5.9% · GPU training</text>
+
+              <text x="16" y="240" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="600">1,637-Token Vocab Card</text>
+              <rect x="235" y="224" width="520" height="24" fill="var(--surface)" stroke="var(--line)"/>
+              <rect x="235" y="224" width="428" height="24" fill="var(--accent)"/>
+              <text x="673" y="241" fill="var(--accent)" font-family="var(--mono)" font-size="12.5" font-weight="700">82.4% (28 / 34) · $0</text>
+            </svg>
+          </div>
+          <figcaption>
+            Figure 2. Moving invariants into the compiler and feeding exact compiler vocabulary outperforms both unconstrained Go prompting (+79.2 pts) and single-repo weight fine-tuning (+73.6 pts).
+          </figcaption>
+        </figure>
+
+        <div tabindex="0" role="region" aria-labelledby="bench-table-caption" class="table-wrapper">
+          <table>
+            <caption id="bench-table-caption">Table 1 · Counted 126-Run Coding-Agent Benchmark (Way 0 vs. Way B+)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Model Tier</th>
+                <th scope="col">Plain Go (Way 0)</th>
+                <th scope="col">Contract Compiler (Way B+)</th>
+                <th scope="col">Measured Delta &amp; Review Impact</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Mid-sized local models</th>
+                <td class="num loss" data-label="Plain Go">16.7% (4 / 24)</td>
+                <td class="num win" data-label="Contract Compiler">95.8% (23 / 24)</td>
+                <td data-label="Impact"><strong>+79.2 percentage points</strong> (<code>p = 0.00001</code>)</td>
+              </tr>
+              <tr>
+                <th scope="row">Commercial daily / frontier models</th>
+                <td data-label="Plain Go">Pass with verbose boilerplate</td>
+                <td class="num win" data-label="Contract Compiler">100% pass</td>
+                <td data-label="Impact"><strong>3.8–4.6× fewer lines</strong> to review · <strong>2.4–3.5× fewer tokens</strong> · <strong>42–49% lower cost</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Why the review-load drop matters more than the pass rate:</strong> Frontier models can often get a plain Go handler to compile, but they emit 4× more router, decoding, transaction, and error-mapping glue per endpoint. Under <code>mtc</code>, a human reviewer inspects only the ~54 lines of business decisions in <code>contracts.go</code> and the 10-line <code>feature.json</code> declaration — because the compiler owns the plumbing.
+        </div>
+      </section>
+
+      <section id="retrieval" class="section alt">
+        <p class="section-label">04 / Empirical Receipt B</p>
+        <h2>A 1,637-token retrieval card beats single-repo fine-tuning</h2>
+        <div class="prose">
+          <p>
+            A natural follow-up question is whether teams should fine-tune a small open-weight model on their existing repository so it learns internal conventions automatically. We ran a 3-arm QLoRA experiment (<code>RunPod N2</code>, <code>Qwen2.5-Coder-14B-Instruct</code>) trained on 206 real features from our 229-endpoint <code>hotel-twin</code> reference service (<code>eval_loss 0.104</code>) and evaluated it on 34 held-out features from a different service (<code>examples/parking</code>).
+          </p>
+          <p>
+            The fine-tuned model memorized <code>hotel-twin</code>'s module import paths and collapsed cross-service. Meanwhile, keeping the base weights completely frozen and prepending a single <strong>1,637-token deterministic <code>vocab_card.md</code></strong> (emitted from the compiler's closed slot vocabulary) jumped AST pass rate from <code>0.0%</code> baseline to <strong>82.4%</strong> at <strong>$0 training cost</strong>.
+          </p>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="n2-table-caption" class="table-wrapper">
+          <table>
+            <caption id="n2-table-caption">Table 2 · RunPod N2 Evaluation (14B Open-Weight Model, 34 Held-Out Cross-Service Features)</caption>
+            <thead>
+              <tr>
+                <th scope="col">Approach</th>
+                <th scope="col">Training Cost</th>
+                <th scope="col">AST Pass</th>
+                <th scope="col">Generator Pass</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Single-repo QLoRA fine-tune</th>
+                <td data-label="Training Cost">GPU hours + ongoing retraining</td>
+                <td class="num loss" data-label="AST Pass">8.8% (3 / 34)</td>
+                <td class="num loss" data-label="Generator Pass">5.9% (2 / 34)</td>
+              </tr>
+              <tr>
+                <th scope="row">1,637-token deterministic <code>vocab_card.md</code></th>
+                <td class="num win" data-label="Training Cost">$0</td>
+                <td class="num win" data-label="AST Pass">82.4% (28 / 34)</td>
+                <td class="num win" data-label="Generator Pass">70.6% (24 / 34)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="prose">
+          <p>
+            The takeaway is practical: do not fine-tune weights to memorize an evolving repository. Give your coding agents a small, byte-deterministic vocabulary card (<code>go tool mtc export slots</code>), cap <code>AGENTS.md</code> to an evidence-gated failure ledger (&lt;10 bullets backed by real compiler failures), and let the compiler reject everything else.
+          </p>
+        </div>
+      </section>
+
+      <section id="cache" class="section">
+        <p class="section-label">05 / Empirical Receipt C</p>
+        <h2>Three invisible cache-busting bugs — and two-hop transaction leaks</h2>
+        <div class="prose">
+          <p>
+            Once we wired <code>go tool mtc mcp</code> as a read-only compiler oracle for multi-turn coding sessions, we audited our own CLI output for <strong>prompt-cache prefix determinism</strong>. Provider prompt caches cut multi-turn input cost 5–10×, but a single non-deterministic byte early in a tool response silently invalidates the entire tail of the cache.
+          </p>
+          <p>
+            The audit uncovered three real cache-busting bugs hiding in plain sight (fixed in <code>mtc@v0.11.1</code>, commit <code>981c61a</code>):
+          </p>
+          <ol>
+            <li><strong>Go map-iteration order</strong> in anatomy deadlock and cascade findings (<code>cmd/mtc/anatomy_build.go</code>).</li>
+            <li><strong>Unsorted map keys</strong> inside MCP argument and feature validation error messages (<code>cmd/mtc/mcp.go</code>, <code>cmd/mtc/main.go</code>).</li>
+            <li><strong>Host-specific absolute paths</strong> leaking into <code>lint-migrations</code> JSON (<code>cmd/mtc/lint_migrations.go</code>, now normalized to workspace-relative <code>store/migrations</code>).</li>
+          </ol>
+          <p>
+            All three are now locked down by <code>TestPromptCachePrefixDeterminism</code>, asserting byte-for-byte identical output across repeated CLI and MCP calls.
+          </p>
+          <p>
+            In the following release (<code>mtc@v0.12.0</code>, commit <code>3e39b2a</code>), we closed the second sneaky failure mode we observed in agent sessions: <strong>two-hop transaction leaks</strong>. Because <code>factory.Env</code> blocks direct calls to generated clients, an agent could still hide <code>time.Sleep</code>, <code>net/http</code>, or <code>go func()</code> inside a local <code>lib/</code> helper and call that helper from inside <code>Apply</code>. Adding a transitive call-graph pass plus the <strong>Trusted-Base Ledger</strong> (<code>cmd/mtc/trusted_base.go</code>) immediately closed the loophole — and accurately surfaced 20 existing <code>authorize_noop</code> stubs on <code>examples/parking</code> with zero unintended diff across all 35 features.
+          </p>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 03 · Two-Hop Effect Gate &amp; Prompt-Cache Prefix Strip</span>
+            <span>mtc@v0.11.1 + v0.12.0</span>
+          </div>
+          <div class="diagram-body">
+            <svg viewBox="0 0 920 250" role="img" aria-label="Two-part forensic strip. Top: call-graph gate catches a two-hop time.Sleep hidden inside lib/pricing.Compute when called from transactional Apply, while Prepare calling app.Services passes outside the transaction. Bottom: an unsorted map key at byte 40 invalidates 95 percent of a cached prompt prefix, whereas TestPromptCachePrefixDeterminism locks a byte-identical green prefix.">
+              <!-- Top strip: Call graph -->
+              <text x="16" y="22" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1">A · TRANSITIVE CALL-GRAPH GATE (CMD/MTC/TRUSTED_BASE.GO)</text>
+
+              <rect x="16" y="36" width="176" height="36" fill="var(--bg)" stroke="var(--rule)"/>
+              <text x="28" y="59" fill="var(--ink)" font-family="var(--mono)" font-size="11.5">features/calc.Apply</text>
+              <line x1="192" y1="54" x2="226" y2="54" stroke="var(--signal)" stroke-width="1.6"/>
+              <rect x="228" y="36" width="194" height="36" fill="var(--bg)" stroke="var(--rule)"/>
+              <text x="240" y="59" fill="var(--ink)" font-family="var(--mono)" font-size="11.5">lib/pricing.Compute</text>
+              <line x1="422" y1="54" x2="456" y2="54" stroke="var(--signal)" stroke-width="1.6"/>
+              <rect x="458" y="36" width="144" height="36" fill="var(--signal-soft)" stroke="var(--signal)" stroke-width="1.5"/>
+              <text x="470" y="59" fill="var(--signal)" font-family="var(--mono)" font-size="11.5" font-weight="700">time.Sleep()</text>
+              <rect x="622" y="36" width="282" height="36" fill="var(--signal-soft)" stroke="var(--signal)"/>
+              <text x="634" y="59" fill="var(--signal)" font-family="var(--mono)" font-size="11" font-weight="700">BLOCKED · transitive effect in tx</text>
+
+              <rect x="16" y="84" width="176" height="36" fill="var(--bg)" stroke="var(--rule)"/>
+              <text x="28" y="107" fill="var(--ink)" font-family="var(--mono)" font-size="11.5">features/calc.Prepare</text>
+              <line x1="192" y1="102" x2="226" y2="102" stroke="var(--accent)" stroke-width="1.6"/>
+              <rect x="228" y="84" width="194" height="36" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="240" y="107" fill="var(--ink)" font-family="var(--mono)" font-size="11.5">app.Services.Rates()</text>
+              <line x1="422" y1="102" x2="620" y2="102" stroke="var(--accent)" stroke-width="1.6"/>
+              <rect x="622" y="84" width="282" height="36" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="634" y="107" fill="var(--accent)" font-family="var(--mono)" font-size="11" font-weight="700">ALLOWED · outside DB transaction</text>
+
+              <line x1="16" y1="138" x2="904" y2="138" stroke="var(--line)" stroke-width="1"/>
+
+              <!-- Bottom strip: Prompt cache -->
+              <text x="16" y="162" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" letter-spacing="1">B · PROMPT-CACHE PREFIX DETERMINISM (TESTPROMPTCACHEPREFIXDETERMINISM)</text>
+
+              <text x="16" y="188" fill="var(--muted)" font-family="var(--mono)" font-size="11">Before v0.11.1</text>
+              <rect x="136" y="174" width="76" height="22" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <rect x="212" y="174" width="26" height="22" fill="var(--signal)"/>
+              <rect x="238" y="174" width="666" height="22" fill="var(--signal-soft)" stroke="var(--signal)" stroke-dasharray="4 3"/>
+              <text x="250" y="189" fill="var(--signal)" font-family="var(--mono)" font-size="10.5" font-weight="600">1 unsorted map key / host path at byte 40 → 95% cache miss on every turn</text>
+
+              <text x="16" y="224" fill="var(--muted)" font-family="var(--mono)" font-size="11">After v0.11.1</text>
+              <rect x="136" y="210" width="768" height="22" fill="var(--accent-soft)" stroke="var(--accent)"/>
+              <text x="148" y="225" fill="var(--accent)" font-family="var(--mono)" font-size="10.5" font-weight="700">100% byte-identical CLI &amp; MCP prefix across repeated runs → 5–10× cheaper multi-turn input</text>
+            </svg>
+          </div>
+          <figcaption>
+            Figure 3. Transitive call-graph inspection blocks indirect side effects inside transactions, while byte-deterministic tool output protects multi-turn LLM prompt caches.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="runtime" class="section alt">
+        <p class="section-label">06 / Empirical Receipt D</p>
+        <h2>Strict compiler harness, zero runtime tax</h2>
+        <div class="prose">
+          <p>
+            A fair objection from Go engineers is that strict frameworks usually hide reflection, allocations, or breaking upgrades under the hood. Every check described above runs at <strong>compile time or CI time</strong> — never on the request hot path:
+          </p>
+          <ul>
+            <li><strong>Flat dispatch overhead:</strong> <code>BenchmarkStepsDispatchNoDB</code> held flat at <code>45 allocs/op</code> across <code>v0.8.1 → v0.12.0</code> (and dropped to <code>44 allocs/op</code> with +60% live PG 17 read/write throughput in <code>v0.16.0</code> after fusing tenant begin into a single round-trip).</li>
+            <li><strong>Zero-diff upgrades at scale:</strong> Upgrading our external 229-endpoint, 80-table reference consumer (<a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener"><code>hotel-twin</code></a>) across minor releases produced <strong>0 bytes of unintended diff</strong> across all 229 generated <code>zz_generated.go</code> files.</li>
+            <li><strong>Three-Circle boundary:</strong> Core stays vendor-free (zero cloud or broker SDKs). Specialized capabilities — <code>mtc-guard</code> adaptive load shedding, <code>mtc-auth</code> OIDC BFF, <code>mtc-approvals</code> quorum chains, <code>mtc-realtime</code> WS/SSE, and <code>mtc-graphql</code> — plug into three minimal seams as independent Go modules.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="try-it" class="section">
+        <p class="section-label">07 / Verify Live in 30 Seconds</p>
+        <h2>Don't take a benchmark's word for it — test live <code>FORCE RLS</code></h2>
+        <div class="prose">
+          <p>
+            Everything in this article is Apache-2.0 and running live. You can provision a dedicated PostgreSQL 17 + PostGIS 3.5 + <code>mtc-starter</code> instance in one click (zero manual SQL or env vars), mint demo JWTs for two tenants (<code>acme</code> and <code>globex</code>), and watch PostgreSQL 17 return <code>404 Not Found</code> on cross-tenant reads — or inspect the live 229-endpoint showcase and Grafana telemetry directly.
+          </p>
+        </div>
+
+        <div class="live-cta">
+          <div class="live-cta-main">
+            <h3>1-Click Starter: <code>everything-dies/mtc-starter</code></h3>
+            <p class="prose">
+              Pre-wires 3 multi-tenant HTTP endpoints, <code>FORCE ROW LEVEL SECURITY</code>, automatic restricted-role bootstrap in <code>/app/migrate</code>, <code>mtc-guard</code> AIMD load shedding, OTLP tracing, and CI architecture gates.
+            </p>
+            <div class="cta-actions">
+              <a class="btn primary" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy on Railway (1-Click) ↗</a>
+              <a class="btn" href="https://github.com/everything-dies/mtc-starter" target="_blank" rel="noopener">Use GitHub Template ↗</a>
+              <a class="btn" href="../../">Read Architecture Guide</a>
+            </div>
+          </div>
+          <div class="live-cta-side">
+            <ul class="live-links">
+              <li>
+                <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">229-Endpoint WebGL2 System X-Ray ↗</a>
+                <small>Compiler-emitted constellation, blast radius &amp; RLS atlas</small>
+              </li>
+              <li>
+                <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Operations Dashboard ↗</a>
+                <small>Real-time <code>db_pool_*</code> &amp; <code>mtc_guard_*</code> telemetry from Railway + Neon PG 17</small>
+              </li>
+              <li>
+                <a href="https://api.hotel-twin.everything-dies.org/readyz" target="_blank" rel="noopener">Live PG 17 Showcase API (<code>/readyz</code>) ↗</a>
+                <small>80 tables, PostGIS 3.5, River outbox, Sentry OTLP traces</small>
+              </li>
+              <li>
+                <a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">Core Repository (Apache-2.0) ↗</a>
+                <small><code>go tool mtc</code> · zero reflection · 8 official satellites</small>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <footer class="site-footer">
+      <span>Mechanization Takes Command (<code>mtc@v0.17.2</code>) · Apache-2.0</span>
+      <span><a href="../../">Architecture Guide</a> · <a href="../../changelog/">Changelog</a> · <a href="../../llms.txt"><code>llms.txt</code></a></span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(() => {
+  const key = 'mtc-guide-scheme';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const btn = document.getElementById('theme-toggle');
+  if (!meta || !btn) return;
+  const systemScheme = () => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const apply = (val) => {
+    meta.content = (val === 'light' || val === 'dark') ? val : 'light dark';
+  };
+  btn.addEventListener('click', () => {
+    let stored = null;
+    try { stored = localStorage.getItem(key); } catch {}
+    const rendered = (stored === 'light' || stored === 'dark') ? stored : systemScheme();
+    const target = rendered === 'dark' ? 'light' : 'dark';
+    if (target === systemScheme()) {
+      try { localStorage.removeItem(key); } catch {}
+      apply(null);
+    } else {
+      try { localStorage.setItem(key, target); } catch {}
+      apply(target);
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === key) apply(e.newValue);
+  });
+
+  // Update active rail link on scroll
+  const links = [...document.querySelectorAll('.rail a[href^="#"]')];
+  const sections = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          for (const a of links) a.removeAttribute('aria-current');
+          const active = links.find(a => a.getAttribute('href') === '#' + entry.target.id);
+          if (active) active.setAttribute('aria-current', 'location');
+        }
+      }
+    }, { rootMargin: '-18% 0px -68% 0px' });
+    sections.forEach(s => io.observe(s));
+  }
+})();
+</script>
+</body>
+</html>

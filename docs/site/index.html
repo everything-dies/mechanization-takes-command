@@ -295,6 +295,31 @@ pre code {
   font-size: 16px;
   color: var(--ink);
 }
+.live-strip {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 7px 13px;
+  font: 600 12.5px var(--mono);
+  text-decoration: none;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.live-pill.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: light-dark(#ffffff, #081217);
+}
+.live-pill:hover { border-color: var(--accent); color: var(--accent); }
+.live-pill.primary:hover { filter: brightness(1.08); color: light-dark(#ffffff, #081217); }
 .stat-strip {
   margin-top: 28px;
   display: grid;
@@ -1608,10 +1633,11 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
+      <a class="top-link" href="./articles/hard-harness/">Article 01</a>
       <a class="top-link" href="./changelog/">Changelog</a>
+      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mtc Repo ↗</a>
-      <a class="top-link" href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">229-Endpoint Consumer ↗</a>
-      <a class="top-link" href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live X-Ray ↗</a>
+      <a class="top-link" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live X-Ray ↗</a>
       <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
         <span class="label-dark">◐ Dark</span>
         <span class="label-light">◑ Light</span>
@@ -1640,8 +1666,10 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       Release: <code>mtc@v0.17.2</code> (<a href="./changelog/">Changelog</a>)<br>
       Core: zero vendor SDKs · 8 official Circle 2 satellites<br>
       Linux CI: green (PG 17) · 0 <code>nolint</code><br>
-      Consumer: <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">hotel-twin</a><br>
-      <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">Live X-Ray ↗</a>
+      Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
+      Consumer: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin X-Ray ↗</a><br>
+      Telemetry: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a><br>
+      Essays: <a href="./articles/hard-harness/">Article 01 →</a>
     </div>
   </aside>
 
@@ -1658,6 +1686,13 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
           </p>
           <div class="thesis-box">
             <strong>The core thesis:</strong> Most production backend incidents are not business-logic bugs — they are <strong>boundary bugs</strong> (a missing <code>WHERE tenant_id = $1</code>, an HTTP call held open inside a DB transaction, an event dropped after commit, a retry without idempotency). <code>mtc</code> moves those boundaries out of code-review folklore and into three places that cannot forget: the Go type system, an AST-checking generator (<code>go tool mtc</code>), and PostgreSQL 17 <code>FORCE ROW LEVEL SECURITY</code>.
+          </div>
+          <div class="live-strip" aria-label="Live demos and primary reading">
+            <a class="live-pill primary" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy 1-Click Starter ↗</a>
+            <a class="live-pill" href="./articles/hard-harness/">Article 01: Hard Harness →</a>
+            <a class="live-pill" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live 229-Endpoint X-Ray ↗</a>
+            <a class="live-pill" href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Ops ↗</a>
+            <a class="live-pill" href="https://api.hotel-twin.everything-dies.org/readyz" target="_blank" rel="noopener">Live PG 17 API ↗</a>
           </div>
         </div>
 

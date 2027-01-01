@@ -1,0 +1,14 @@
+docs/site/articles/whiteboard-theater/index.html
+  h_c82b19fdcb9818 641-643,666-670,679,682,707,709,723,726-729,731-733,855,883-887,890-894,897-900,904-907,911,913-915,918-922,925-929,932-936,939-943,1104,1106,1109-1110,1122,1125-1126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d9cf3e283adde94abc2dd9e400f69a50ecb53d1b",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

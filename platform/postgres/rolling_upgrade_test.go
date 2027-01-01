@@ -238,14 +238,20 @@ func TestRollingUpgradeExpandContractSoak(t *testing.T) {
 		t.Fatalf("read final tenant-b counts failed: %v", err)
 	}
 
-	if rowsV1A+rowsV1B != v1Count+v2Count {
-		t.Fatalf("v1_items durability mismatch: got %d, want %d", rowsV1A+rowsV1B, v1Count+v2Count)
+	// Context cancellation during shutdown can occur after PostgreSQL commits a
+	// transaction but before the client observes the COMMIT reply, so committed
+	// rows must be at least the acknowledged count and must match outbox 1:1.
+	totalRowsV1 := rowsV1A + rowsV1B
+	totalRowsV2 := rowsV2A + rowsV2B
+	totalOutbox := outboxA + outboxB
+	if totalRowsV1 < v1Count+v2Count {
+		t.Fatalf("v1_items lost committed rows: got %d, want >= %d", totalRowsV1, v1Count+v2Count)
 	}
-	if rowsV2A+rowsV2B != v2Count {
-		t.Fatalf("v2_items durability mismatch: got %d, want %d", rowsV2A+rowsV2B, v2Count)
+	if totalRowsV2 < v2Count {
+		t.Fatalf("v2_items lost committed rows: got %d, want >= %d", totalRowsV2, v2Count)
 	}
-	if outboxA+outboxB != v1Count+v2Count {
-		t.Fatalf("outbox durability mismatch: got %d, want %d", outboxA+outboxB, v1Count+v2Count)
+	if totalOutbox != totalRowsV1 {
+		t.Fatalf("outbox/business atomicity mismatch: outbox=%d v1_items=%d", totalOutbox, totalRowsV1)
 	}
 
 	t.Logf("rolling upgrade soak passed: v1_commits=%d v2_commits=%d tenant_a=(v1:%d,v2:%d,outbox:%d) tenant_b=(v1:%d,v2:%d,outbox:%d)",

@@ -215,3 +215,60 @@ func runJourneyManual(root, role string, out io.Writer) error {
 	}
 	return nil
 }
+
+func runJourneyTLA(root, outDir string, out io.Writer) error {
+	js, err := journey.LoadAll(root)
+	if err != nil {
+		return err
+	}
+	if len(js) == 0 {
+		return nil
+	}
+	slices.SortFunc(js, func(a, b journey.Journey) int {
+		if a.ID != b.ID {
+			if a.ID < b.ID {
+				return -1
+			}
+			return 1
+		}
+		if a.Version < b.Version {
+			return -1
+		}
+		if a.Version > b.Version {
+			return 1
+		}
+		return 0
+	})
+
+	if outDir == "" {
+		for i, j := range js {
+			if i > 0 {
+				if _, err := io.WriteString(out, "\n"); err != nil {
+					return err
+				}
+			}
+			spec := journey.RenderTLA(j)
+			if _, err := io.WriteString(out, spec.TLA); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if err := os.MkdirAll(outDir, 0750); err != nil {
+		return err
+	}
+	for _, j := range js {
+		spec := journey.RenderTLA(j)
+		tlaPath := filepath.Join(outDir, spec.Module+".tla")
+		if err := os.WriteFile(tlaPath, []byte(spec.TLA), 0600); err != nil {
+			return err
+		}
+		cfgPath := filepath.Join(outDir, spec.Module+".cfg")
+		if err := os.WriteFile(cfgPath, []byte(spec.CFG), 0600); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(out, "%s\n%s\n", filepath.ToSlash(tlaPath), filepath.ToSlash(cfgPath))
+	}
+	return nil
+}

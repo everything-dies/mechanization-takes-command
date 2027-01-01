@@ -3,6 +3,17 @@
 All notable releases of **Mechanization Takes Command (`mtc`)** are documented here.
 See [COMPATIBILITY.md](COMPATIBILITY.md) for the `v0.x` versioning policy and `v1.0` graduation criteria.
 
+## v0.18.0
+*2027-01-01*
+
+- Added formal `DurableFlow.tla` / `DurableFlow.cfg` specification plus pure-Go exhaustive BFS model checker (60 reachable states, 554 transitions) and live PostgreSQL 17 `FlowEndpoint` trace validation (`factory/flow_model_test.go`) covering guard release, terminal absorption, expiry dominance, corrupt-state containment, and `ErrNewerStateVersion`.
+- Added native Go fuzz proofs for zero-PII bug reproduction (`platform/repro/sanitize_fuzz_test.go`, `FuzzSanitizeNoRawPIILeak`) verifying zero raw PII leakage, case-insensitive header stripping, and RFC 4122 v4 UUID referential integrity across bodies, tables, queries, and URL paths.
+- Added automated live PostgreSQL 17 zero-downtime expand-and-contract rolling-upgrade soak harness (`platform/postgres/rolling_upgrade_test.go`, `TestRollingUpgradeExpandContractSoak`) verifying concurrent `v1` + `v2` multi-tenant traffic under `FORCE ROW LEVEL SECURITY`, startup RLS catalog checks, and 1:1 outbox atomicity across live schema expansion and drain.
+- Added `go tool mtc journey tla [--out <dir>]` (and legacy `-journey-tla`) compiling opt-in Business Journeys into byte-deterministic, TLC-runnable `.tla` and `.cfg` specifications (`internal/journey/tla.go`).
+- Added `go tool mtc export fuzz [--out <file>]` (and legacy `-fuzz-harness`) generating deterministic native Go `Fuzz*` contract tests (`Validate` determinism, `Same` reflexivity, non-public `Authorize` fail-closed) from feature ASTs (`cmd/mtc/export_fuzz.go`).
+- Registered the ninth official Circle 2 satellite `coalesce` (`github.com/everything-dies/mtc-coalesce@v0.1.0`) in `mtc add` for bounded per-tenant high-frequency write coalescing and atomic PG 17 batch flushes.
+- Enhanced the interactive Anatomy X-Ray (`cmd/mtc/anatomy_ui.html`) with measured directional signal-flow pulses on Blast-Radius edges and a 4-phase signal conduit on Lens 5 Trace replay (`prefers-reduced-motion` compliant).
+
 ## v0.17.2
 *2026-12-31*
 

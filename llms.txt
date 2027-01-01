@@ -5,7 +5,7 @@
 ## Start Here
 
 - [README.md](README.md): Framework overview, architectural philosophy, satellite ecosystem, quick start, and verification commands.
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.17.2`).
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.18.0`).
 - [COMPATIBILITY.md](COMPATIBILITY.md): Versioning policy (`v0.x`), `v1.0` graduation criteria, and rolling-upgrade contract.
 - [REFERENCE.md](REFERENCE.md): Complete contract reference for all feature kinds, environment handles, and table operations.
 - [skills/mtc/SKILL.md](skills/mtc/SKILL.md): Practical agent skill for authoring, auditing, and verifying mtc features.
@@ -53,12 +53,12 @@ The `mtc` tool provides deterministic build-time inspection, generation, and sta
 - `go tool mtc check [--json] [--fail-on ERROR]`: Runs all four static gates (imports, audit, migrations, journeys) in one shot.
 - `go tool mtc init <module> --dir <dir>`: Scaffolds a complete, runnable consumer service (`go.mod`, `generate.go`, FORCE RLS starter migration, starter HTTP feature, `cmd/host`, `cmd/migrate`, distroless `Dockerfile`, least-privilege `docker-compose.yml`, `AGENTS.md`, `.mcp.json`, and PR architecture gate).
 - `go tool mtc init agent [--force]`: Scaffolds consumer agent harness files (`AGENTS.md` and `.mcp.json`).
-- `go tool mtc add [satellite] [--dry-run]`: Lists or installs official Circle 2 satellites (`guard`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints host wiring.
+- `go tool mtc add [satellite] [--dry-run]`: Lists or installs official Circle 2 satellites (`guard`, `coalesce`, `auth`, `approvals`, `realtime`, `graphql`, `blob`, `kafka`, `pubsub`) and prints host wiring.
 - `go tool mtc audit [--json] [--fail-on ERROR]`: Static security, tenancy, isolation, transitive effect, and Trusted-Base escape-hatch ledger.
 - `go tool mtc lint [--json] [--fail-on ERROR]`: Zero-downtime PostgreSQL 17 migration safety linter.
-- `go tool mtc export <openapi|ts-client|graph|slots>`: Deterministic OpenAPI 3.1 JSON, strict TypeScript client (with BFF cookie mode), Mermaid topology graph, and slot inventory.
+- `go tool mtc export <openapi|ts-client|graph|slots|fuzz>`: Deterministic OpenAPI 3.1 JSON, strict TypeScript client (with BFF cookie mode), Mermaid topology graph, slot inventory, and contract-derived Go `Fuzz*` test harnesses.
 - `go tool mtc anatomy [--repo <url>] [--trace <spec>]`: Emits the single-file interactive HTML system anatomy explorer (WebGL2 with Canvas2D fallback); `anatomy json` emits the machine-readable model; `anatomy diff --fail-on HIGH base head` enforces PR regression gates.
-- `go tool mtc journey <json|audit|diff|manual>`: Opt-in Business Journeys inspection, audit (`J001`–`J006`), diffing, and role manuals.
+- `go tool mtc journey <json|audit|diff|manual|tla>`: Opt-in Business Journeys inspection, audit (`J001`–`J006`), diffing, role manuals, and TLC-runnable TLA+ spec generation.
 - `go tool mtc repro <sql|ts|serve> <bundle.json>`: Zero-PII FK-preserving PostgreSQL 17 seed SQL rehydration, frontend fetch fixture generation, and local mock server.
 - `go tool mtc mcp`: Built-in Model Context Protocol JSON-RPC server over stdio exposing read/inspect tools (`mtc_blast_radius`, `mtc_forensics`, `mtc_audit`, `mtc_lint_migrations`, `mtc_slots`, `mtc_anatomy_diff`, `mtc_journeys`, `mtc_journey_audit`, `mtc_journey_diff`; resources `mtc://audit`, `mtc://forensics`, `mtc://journeys`).
 

@@ -38,7 +38,7 @@ func TestCLIAddListAndDryRun(t *testing.T) {
 	if code := runCLI([]string{"add"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("add list failed: code=%d err=%s", code, errOut.String())
 	}
-	for _, sat := range []string{"guard", "auth", "approvals", "realtime", "graphql", "blob", "kafka", "pubsub"} {
+	for _, sat := range []string{"guard", "coalesce", "auth", "approvals", "realtime", "graphql", "blob", "kafka", "pubsub"} {
 		if !strings.Contains(out.String(), "everything-dies/mtc-"+sat) {
 			t.Fatalf("add list missing satellite %s:\n%s", sat, out.String())
 		}
@@ -51,6 +51,15 @@ func TestCLIAddListAndDryRun(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "go get github.com/everything-dies/mtc-guard@latest") || !strings.Contains(out.String(), "settings.WrapHandler = guard.Wrap") {
 		t.Fatalf("unexpected add guard --dry-run output:\n%s", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := runCLI([]string{"add", "coalesce", "--dry-run"}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("add coalesce --dry-run failed: code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "go get github.com/everything-dies/mtc-coalesce@latest") || !strings.Contains(out.String(), "settings.RegisterMetrics = func") {
+		t.Fatalf("unexpected add coalesce --dry-run output:\n%s", out.String())
 	}
 
 	out.Reset()
@@ -99,6 +108,8 @@ func TestCLISubcommandsMatchLegacyFlagsOnParking(t *testing.T) {
 		{"ts-client", []string{"export", "ts-client"}, []string{"-ts-client"}},
 		{"graph", []string{"export", "graph"}, []string{"-graph"}},
 		{"slots", []string{"export", "slots"}, []string{"-slots"}},
+		{"fuzz-harness", []string{"export", "fuzz"}, []string{"-fuzz-harness"}},
+		{"journey-tla", []string{"journey", "tla"}, []string{"-journey-tla"}},
 		{"lint-json", []string{"lint", "--json"}, []string{"-lint-migrations-json"}},
 	}
 	for _, pair := range pairs {

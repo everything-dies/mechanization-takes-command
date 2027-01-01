@@ -67,6 +67,7 @@ func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdo
 	journeyAudit := fs.Bool("journey-audit", false, "audit journeys")
 	journeyDiff := fs.Bool("journey-diff", false, "compare journey snapshots")
 	journeyManual := fs.Bool("journey-manual", false, "render journey manuals")
+	journeyTla := fs.Bool("journey-tla", false, "render journey TLA+ specifications")
 	journeyRole := fs.String("journey-role", "", "filter manuals by role")
 	anatomyDiff := fs.Bool("anatomy-diff", false, "compare two anatomy snapshots")
 	diffFormat := fs.String("diff-format", "md", "anatomy diff format: md or json")
@@ -81,6 +82,7 @@ func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdo
 	reproServe := fs.Bool("repro-serve", false, "serve sanitized repro bundles for frontend debugging")
 	reproAddr := fs.String("repro-addr", "127.0.0.1:8089", "listen address for -repro-serve")
 	tsClient := fs.Bool("ts-client", false, "emit a zero-dependency strict TypeScript client from feature.json and Go contract types")
+	fuzzHarness := fs.Bool("fuzz-harness", false, "emit a fuzz harness for feature contracts")
 	mcpFlag := fs.Bool("mcp", false, "serve the read/inspect/verify MCP oracle over stdio (JSON-RPC 2.0)")
 	initAgent := fs.Bool("init-agent", false, "scaffold AGENTS.md and .mcp.json consumer harness files")
 	initProjectFlag := fs.String("init", "", "scaffold a new mtc consumer service with the given Go module path")
@@ -101,7 +103,7 @@ func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdo
 		}
 		return 1
 	}
-	if !*reproSQL && !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
+	if !*fuzzHarness && !*reproSQL && !*reproTS && !*reproServe && !*slots && !*anatomyDiff && !*journeyDiff && !*lintMigrationsFlag && !*lintMigrationsJSON && !*mcpFlag && !*initAgent && *initProjectFlag == "" {
 		root, err := os.Getwd()
 		if err == nil {
 			err = checkGeneratedImports(context.Background(), root)
@@ -206,25 +208,30 @@ func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdo
 		}
 		return code
 	}
-	if *journeysJSON || *journeyAudit || *journeyManual {
+	if *journeysJSON || *journeyAudit || *journeyManual || *journeyTla {
 		root, err := os.Getwd()
 		features := "features"
 		if fs.NArg() > 0 {
 			features = fs.Arg(0)
 		}
 		var failed bool
-		if err == nil && *journeyManual {
-			err = runJourneyManual(root, *journeyRole, stdout)
-		} else if err == nil {
-			report, js, buildErr := buildJourneyReport(root, features)
-			err = buildErr
-			if err == nil {
-				if *journeysJSON {
-					err = writeJourneysJSON(stdout, js, report)
-				} else {
-					err = writeJourneyAuditText(stdout, report)
-					if err == nil {
-						failed, err = journeyAuditFails(report, *failOn)
+		if err == nil {
+			switch {
+			case *journeyManual:
+				err = runJourneyManual(root, *journeyRole, stdout)
+			case *journeyTla:
+				err = runJourneyTLA(root, "", stdout)
+			default:
+				report, js, buildErr := buildJourneyReport(root, features)
+				err = buildErr
+				if err == nil {
+					if *journeysJSON {
+						err = writeJourneysJSON(stdout, js, report)
+					} else {
+						err = writeJourneyAuditText(stdout, report)
+						if err == nil {
+							failed, err = journeyAuditFails(report, *failOn)
+						}
 					}
 				}
 			}
@@ -310,6 +317,9 @@ func runLegacyWithFlagSet(fs *flag.FlagSet, args []string, stdin io.Reader, stdo
 			return 1
 		}
 		return 0
+	}
+	if *fuzzHarness {
+		return runExportFuzz(fs.Args(), stdout, stderr)
 	}
 	if *openapi {
 		root, err := os.Getwd()

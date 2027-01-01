@@ -1,0 +1,277 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+func runExportFuzz(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("export fuzz", "Usage: mtc export fuzz [--out <file>] [featuresDir]", stderr)
+	outFile := fs.String("out", "", "output test file for fuzz tests")
+	if done, code := parseCommandFlags(fs, args); done {
+		if code == 0 {
+			fs.SetOutput(stdout)
+			fs.Usage()
+		}
+		return code
+	}
+	featuresDir := "features"
+	if fs.NArg() > 0 {
+		featuresDir = fs.Arg(0)
+	}
+
+	outContent, err := generateFuzzFile(featuresDir)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+
+	if *outFile != "" {
+		if err := os.WriteFile(*outFile, outContent, 0600); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+	} else {
+		_, _ = stdout.Write(outContent)
+	}
+	return 0
+}
+
+func generateFuzzFile(featuresDir string) ([]byte, error) {
+	entries, err := os.ReadDir(featuresDir)
+	if err != nil {
+		return nil, err
+	}
+
+	absFeatures, err := filepath.Abs(featuresDir)
+	if err != nil {
+		return nil, err
+	}
+	modulePath, moduleRoot, err := consumer(absFeatures)
+	if err != nil {
+		return nil, err
+	}
+	relFeatures, err := filepath.Rel(moduleRoot, absFeatures)
+	if err != nil {
+		return nil, err
+	}
+
+	var features []string
+	for _, e := range entries {
+		if e.IsDir() {
+			features = append(features, e.Name())
+		}
+	}
+	slices.Sort(features)
+
+	type FuzzFeature struct {
+		Name          string
+		PascalName    string
+		PkgPath       string
+		HasValidate   bool
+		HasSame       bool
+		HasAuthorize  bool
+		IsPublic      bool
+		InputFields   []string
+		InputFieldTyp []string
+	}
+
+	var fuzzes []FuzzFeature
+
+	for _, name := range features {
+		featureJSONPath := filepath.Join(featuresDir, name, "feature.json")
+		contractsPath := filepath.Join(featuresDir, name, "contracts.go")
+
+		b, readErr := os.ReadFile(filepath.Clean(featureJSONPath))
+		if errors.Is(readErr, os.ErrNotExist) {
+			continue
+		} else if readErr != nil {
+			return nil, readErr
+		}
+
+		var meta struct {
+			Auth json.RawMessage `json:"auth"`
+		}
+		if unmarshalErr := json.Unmarshal(b, &meta); unmarshalErr != nil {
+			return nil, fmt.Errorf("%s: %w", featureJSONPath, unmarshalErr)
+		}
+
+		isPublic := false
+		if len(meta.Auth) > 0 {
+			var authStr string
+			if json.Unmarshal(meta.Auth, &authStr) == nil {
+				isPublic = authStr == "none" || authStr == "public"
+			} else {
+				var authObj struct {
+					Kind string `json:"kind"`
+				}
+				if json.Unmarshal(meta.Auth, &authObj) == nil {
+					isPublic = authObj.Kind == "none" || authObj.Kind == "public"
+				}
+			}
+		}
+
+		fset := token.NewFileSet()
+		node, parseErr := parser.ParseFile(fset, contractsPath, nil, 0)
+		if errors.Is(parseErr, os.ErrNotExist) {
+			continue
+		} else if parseErr != nil {
+			return nil, fmt.Errorf("%s: %w", contractsPath, parseErr)
+		}
+
+		ff := FuzzFeature{
+			Name:       name,
+			PascalName: pascal(name),
+			PkgPath:    filepath.ToSlash(filepath.Join(modulePath, relFeatures, name)),
+			IsPublic:   isPublic,
+		}
+
+		for _, decl := range node.Decls {
+			genDecl, ok := decl.(*ast.GenDecl)
+			if ok && genDecl.Tok == token.TYPE {
+				for _, spec := range genDecl.Specs {
+					typeSpec, ok2 := spec.(*ast.TypeSpec)
+					if ok2 && typeSpec.Name.Name == "Input" {
+						structType, ok3 := typeSpec.Type.(*ast.StructType)
+						if ok3 && structType.Fields != nil {
+							for _, field := range structType.Fields.List {
+								ident, ok4 := field.Type.(*ast.Ident)
+								if ok4 {
+									if ident.Name == "string" || ident.Name == "int" || ident.Name == "int64" || ident.Name == "bool" || ident.Name == "float64" {
+										for _, n := range field.Names {
+											if ast.IsExported(n.Name) && len(ff.InputFields) < 8 {
+												ff.InputFields = append(ff.InputFields, n.Name)
+												ff.InputFieldTyp = append(ff.InputFieldTyp, ident.Name)
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+			funcDecl, ok := decl.(*ast.FuncDecl)
+			if ok && funcDecl.Recv == nil && funcDecl.Type != nil && funcDecl.Type.Params != nil {
+				paramCount := 0
+				for _, p := range funcDecl.Type.Params.List {
+					if len(p.Names) == 0 {
+						paramCount++
+					} else {
+						paramCount += len(p.Names)
+					}
+				}
+				switch funcDecl.Name.Name {
+				case "Validate":
+					if paramCount == 1 {
+						ff.HasValidate = true
+					}
+				case "Same":
+					if paramCount == 2 {
+						ff.HasSame = true
+					}
+				case "Authorize":
+					if paramCount == 2 {
+						ff.HasAuthorize = true
+					}
+				}
+			}
+		}
+
+		if len(ff.InputFields) > 0 && (ff.HasValidate || ff.HasSame || ff.HasAuthorize) {
+			fuzzes = append(fuzzes, ff)
+		}
+	}
+
+	var buf bytes.Buffer
+	buf.WriteString("// Code generated by mtc export fuzz. DO NOT EDIT.\n")
+	buf.WriteString("package fuzz_test\n\n")
+	buf.WriteString("import (\n")
+	buf.WriteString("\t\"testing\"\n")
+	if len(fuzzes) > 0 {
+		hasAuth := false
+		for _, ff := range fuzzes {
+			if ff.HasAuthorize && !ff.IsPublic {
+				hasAuth = true
+				break
+			}
+		}
+		if hasAuth {
+			buf.WriteString("\t\"github.com/everything-dies/mechanization-takes-command/platform\"\n")
+		}
+		for _, ff := range fuzzes {
+			fmt.Fprintf(&buf, "\t%s %q\n", "fuzz_"+strings.ReplaceAll(ff.Name, "-", ""), ff.PkgPath)
+		}
+	}
+	buf.WriteString(")\n\n")
+
+	for _, ff := range fuzzes {
+		alias := "fuzz_" + strings.ReplaceAll(ff.Name, "-", "")
+
+		args := []string{}
+		for i, typ := range ff.InputFieldTyp {
+			args = append(args, fmt.Sprintf("arg%d %s", i, typ))
+		}
+		fuzzParams := strings.Join(args, ", ")
+
+		var assignInputBuilder strings.Builder
+		for i, field := range ff.InputFields {
+			fmt.Fprintf(&assignInputBuilder, "\t\t\t%s: arg%d,\n", field, i)
+		}
+		assignInput := assignInputBuilder.String()
+
+		if ff.HasValidate {
+			fmt.Fprintf(&buf, "func Fuzz%sValidate(f *testing.F) {\n", ff.PascalName)
+			fmt.Fprintf(&buf, "\tf.Fuzz(func(t *testing.T, %s) {\n", fuzzParams)
+			fmt.Fprintf(&buf, "\t\tin := %s.Input{\n%s\t\t}\n", alias, assignInput)
+			fmt.Fprintf(&buf, "\t\terr1 := %s.Validate(in)\n", alias)
+			fmt.Fprintf(&buf, "\t\terr2 := %s.Validate(in)\n", alias)
+			buf.WriteString("\t\tif (err1 == nil) != (err2 == nil) {\n")
+			buf.WriteString("\t\t\tt.Fatalf(\"Validate determinism failed: %v vs %v\", err1, err2)\n")
+			buf.WriteString("\t\t}\n")
+			buf.WriteString("\t})\n")
+			buf.WriteString("}\n\n")
+		}
+
+		if ff.HasSame {
+			fmt.Fprintf(&buf, "func Fuzz%sSame(f *testing.F) {\n", ff.PascalName)
+			fmt.Fprintf(&buf, "\tf.Fuzz(func(t *testing.T, %s) {\n", fuzzParams)
+			fmt.Fprintf(&buf, "\t\tin := %s.Input{\n%s\t\t}\n", alias, assignInput)
+			fmt.Fprintf(&buf, "\t\tif !%s.Same(in, in) {\n", alias)
+			buf.WriteString("\t\t\tt.Fatalf(\"Same is not reflexive\")\n")
+			buf.WriteString("\t\t}\n")
+			buf.WriteString("\t})\n")
+			buf.WriteString("}\n\n")
+		}
+
+		if ff.HasAuthorize && !ff.IsPublic {
+			fmt.Fprintf(&buf, "func Fuzz%sAuthorizeFailClosed(f *testing.F) {\n", ff.PascalName)
+			fmt.Fprintf(&buf, "\tf.Fuzz(func(t *testing.T, %s) {\n", fuzzParams)
+			fmt.Fprintf(&buf, "\t\tin := %s.Input{\n%s\t\t}\n", alias, assignInput)
+			fmt.Fprintf(&buf, "\t\terr := %s.Authorize(platform.Identity{}, in)\n", alias)
+			buf.WriteString("\t\tif err == nil {\n")
+			buf.WriteString("\t\t\tt.Fatalf(\"Authorize fail-closed violated: nil error with empty Identity\")\n")
+			buf.WriteString("\t\t}\n")
+			buf.WriteString("\t})\n")
+			buf.WriteString("}\n\n")
+		}
+	}
+
+	formatted, err := format.Source(buf.Bytes())
+	if err != nil {
+		return buf.Bytes(), err
+	}
+	return formatted, nil
+}

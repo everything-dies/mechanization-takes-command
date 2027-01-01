@@ -1,6 +1,6 @@
 # Mechanization Takes Command
 
-**[Architecture Guide](https://mtc.everything-dies.org/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Deploy on Railway](https://railway.com/deploy/mtc-starter) · [Live 229-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog (`v0.17.2`)](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
+**[Architecture Guide](https://mtc.everything-dies.org/) · [Article 01: Hard Harness](https://mtc.everything-dies.org/articles/hard-harness/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Deploy on Railway](https://railway.com/deploy/mtc-starter) · [Live 229-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog (`v0.18.0`)](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
 
 **mtc** is a contract-first Go backend framework for PostgreSQL 17. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures, enforce compile-time AST boundaries (no network clients inside transactions, forced tenant isolation), and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 
@@ -13,13 +13,14 @@
 | `schedule` | Recurring work, sweeps and polling |
 | `flow` | Durable work that waits for callbacks, events or deadlines |
 
-> **Latest: [`v0.17.2`](CHANGELOG.md#v0172)** — adds automatic PG 17 managed-host `SET ROLE` self-grant for non-superuser `CREATEROLE` owners (Neon/RDS/Cloud SQL) on top of `v0.17.1` satellite OTel/pool hooks, `v0.17.0` subcommand CLI, and `v0.16.0` single-RTT tenant begin (+60% PG 17 throughput). See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://mtc.everything-dies.org/changelog/)) for full release history.
+> **Latest: [`v0.18.0`](CHANGELOG.md#v0180)** — adds `DurableFlow.tla` formal model + live PG 17 trace validation, `FuzzSanitizeNoRawPIILeak`, live zero-downtime rolling-upgrade soak harness, `mtc journey tla`, `mtc export fuzz`, Anatomy X-Ray signal-flow pulses, and the ninth official Circle 2 satellite `mtc-coalesce`. See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://mtc.everything-dies.org/changelog/)) for full release history.
 
 ## Official Satellite Ecosystem
 
 The Three-Circle boundary keeps core lean (zero cloud/broker SDKs), places specialized capabilities in independent satellite modules (`go tool mtc add <name>`), and lets consumers compose only the modules they need.
 
 - [`github.com/everything-dies/mtc-guard`](https://github.com/everything-dies/mtc-guard) — adaptive AIMD concurrency load-shedding (EWMA latency + live `pgxpool.Stat()` saturation) and work-conserving per-tenant fair bulkheads via `host.Settings.WrapHandler` and `RegisterMetrics`.
+- [`github.com/everything-dies/mtc-coalesce`](https://github.com/everything-dies/mtc-coalesce) — bounded per-tenant high-frequency write coalescing outside the transaction wall with monotonic/delta folding, atomic PG 17 `UNNEST` batch flushes, graceful shutdown drain, and `mtc_coalesce_*` OTel metrics.
 - [`github.com/everything-dies/mtc-approvals`](https://github.com/everything-dies/mtc-approvals) — dynamic per-tenant, multi-stage approval rules and a TLA+-checked parallel-quorum engine, with a `DocumentStore` on `platform.Tx` and an optional PostgreSQL 17 `FORCE RLS` store.
 - [`github.com/everything-dies/mtc-auth`](https://github.com/everything-dies/mtc-auth) — OIDC / OAuth 2.1 BFF with `__Host-` `HttpOnly` cookies, zero `localStorage`, TLA+-checked single-flight refresh rotation with a reuse-detection family kill switch, step-up MFA, and a local development IdP.
 - [`github.com/everything-dies/mtc-realtime`](https://github.com/everything-dies/mtc-realtime) — tenant-isolated WebSockets and SSE via `host.Settings.WrapHandler`, `platform.Tokens`, `Hub.SinkAdapter`, `Last-Event-ID` replay, backpressure eviction, cross-replica stream cancellation, and graceful drain.

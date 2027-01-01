@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const cliVersion = "v0.17.2"
+const cliVersion = "v0.18.0"
 
 type satelliteSpec struct {
 	Name    string
@@ -36,6 +36,25 @@ var officialSatellites = []satelliteSpec{
 	TenantFunc:     mtcguard.TokenTenantFunc(tokens),
 })
 settings.WrapHandler = guard.Wrap`,
+	},
+	{
+		Name:    "coalesce",
+		Module:  "github.com/everything-dies/mtc-coalesce",
+		Seam:    "host.Settings.RegisterMetrics + platform.Tx / pgx.Tx",
+		Summary: "Bounded per-tenant high-frequency write coalescing with monotonic/delta folding and atomic PG 17 batch flushes",
+		Snippet: `c := mtccoalesce.New(mtccoalesce.Config[int64]{
+	MaxKeys:       10_000,
+	FlushInterval: 250 * time.Millisecond,
+	Merge:         mtccoalesce.AddInt64,
+	Flush:         flushTenantBatch,
+})
+settings.RegisterMetrics = func(m metric.Meter) (func(context.Context) error, error) {
+	reg, err := c.RegisterMetrics(m)
+	if err != nil || reg == nil {
+		return nil, err
+	}
+	return func(context.Context) error { return reg.Unregister() }, nil
+}`,
 	},
 	{
 		Name:    "auth",
@@ -173,7 +192,7 @@ Verify & Audit:
 Inspect & Export:
   anatomy    Interactive HTML X-Ray, JSON IR, or PR diff ('html' | 'json' | 'diff')
   export     Emit typed artifacts ('openapi' | 'ts-client' | 'graph' | 'slots')
-  journey    Business Journeys ('audit' | 'json' | 'diff' | 'manual')
+  journey    Business Journeys ('audit' | 'json' | 'diff' | 'manual' | 'tla')
 
 Debug & Agents:
   repro      Zero-PII bug reproduction ('sql' | 'ts' | 'serve')
@@ -722,7 +741,7 @@ func runAnatomyCommand(args []string, stdout, stderr io.Writer) int {
 }
 
 func runExportCommand(args []string, stdout, stderr io.Writer) int {
-	usage := "Usage: mtc export <openapi|ts-client|graph|slots> [featuresDir...]"
+	usage := "Usage: mtc export <openapi|ts-client|graph|slots|fuzz> [featuresDir...]"
 	kind, rest, ok := splitSubcommand(args)
 	if !ok {
 		_, _ = fmt.Fprintln(stderr, usage)
@@ -750,6 +769,8 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch kind {
+	case "fuzz":
+		return runExportFuzz(rest, stdout, stderr)
 	case "slots":
 		paths := fs.Args()
 		if len(paths) == 0 {
@@ -807,13 +828,13 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "mtc export: unknown target %q (want openapi, ts-client, graph, or slots)\n", kind)
+		_, _ = fmt.Fprintf(stderr, "mtc export: unknown target %q (want openapi, ts-client, graph, slots, or fuzz)\n", kind)
 		return 1
 	}
 }
 
 func runJourneyCommand(args []string, stdout, stderr io.Writer) int {
-	usage := "Usage: mtc journey <audit|json|diff|manual> [flags] [args...]"
+	usage := "Usage: mtc journey <audit|json|diff|manual|tla> [flags] [args...]"
 	sub, rest, ok := splitSubcommand(args)
 	if !ok {
 		_, _ = fmt.Fprintln(stderr, usage)
@@ -854,6 +875,28 @@ func runJourneyCommand(args []string, stdout, stderr io.Writer) int {
 		root, err := os.Getwd()
 		if err == nil {
 			err = runJourneyManual(root, *role, stdout)
+		}
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	case "tla":
+		fs := newFlagSet("journey tla", "Usage: mtc journey tla [--out <dir>] [root]", stderr)
+		outDir := fs.String("out", "", "output directory for .tla and .cfg files (empty writes to stdout)")
+		if done, code := parseCommandFlags(fs, rest); done {
+			if code == 0 {
+				fs.SetOutput(stdout)
+				fs.Usage()
+			}
+			return code
+		}
+		root, err := os.Getwd()
+		if err == nil {
+			if fs.NArg() > 0 {
+				root = fs.Arg(0)
+			}
+			err = runJourneyTLA(root, *outDir, stdout)
 		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
@@ -902,7 +945,7 @@ func runJourneyCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "mtc journey: unknown subcommand %q (want audit, json, diff, or manual)\n", sub)
+		_, _ = fmt.Fprintf(stderr, "mtc journey: unknown subcommand %q (want audit, json, diff, manual, or tla)\n", sub)
 		return 1
 	}
 }

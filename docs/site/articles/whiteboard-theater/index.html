@@ -37,6 +37,9 @@ try {
   --accent-soft: light-dark(#d8eff3, #133742);
   --signal: light-dark(#b3451f, #f09c72);
   --signal-soft: light-dark(#f9e5dd, #3b1d14);
+  --blood: light-dark(#9e1120, #ff6b78);
+  --blood-rule: light-dark(#c81d2f, #d93848);
+  --blood-soft: light-dark(#fdebed, #2b0b10);
   --body: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
 }
@@ -472,6 +475,70 @@ tbody th {
   }
 }
 
+/* Bloody Polyglot Section */
+.section.bloody {
+  background: linear-gradient(180deg, var(--blood-soft) 0%, var(--paper) 160px);
+  border-top: 2px solid var(--blood-rule);
+  border-bottom: 2px solid var(--blood-rule);
+}
+.section.bloody .section-label { color: var(--blood); }
+.blood-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+.blood-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--blood-rule);
+  background: var(--blood-soft);
+  color: var(--blood);
+  font: 700 11.5px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.blood-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--blood);
+  display: inline-block;
+  border-radius: 50%;
+}
+.diagram.bloody { border-color: var(--blood-rule); }
+.diagram.bloody .diagram-head {
+  background: var(--blood-soft);
+  color: var(--blood);
+  border-bottom-color: var(--blood-rule);
+}
+.blood-callout {
+  margin: 22px 0 0;
+  padding: 18px 20px;
+  border: 1px solid var(--blood-rule);
+  border-left: 4px solid var(--blood);
+  background: var(--blood-soft);
+  font-size: 15px;
+  max-width: 74ch;
+}
+.blood-callout strong { color: var(--blood); }
+.blood-callout a { color: var(--blood); font-weight: 600; }
+.walls.two { grid-template-columns: repeat(2, 1fr); }
+.walls.four { grid-template-columns: repeat(2, 1fr); }
+.walls.four .wall-card:nth-child(2n) { border-right: 0; }
+.walls.four .wall-card:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+.wall-num.blood { color: var(--blood); }
+.wall-card.bloody { border-top: 2px solid var(--blood-rule); }
+.rail a .dot-blood {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blood);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 /* Three cards grid */
 .walls {
   margin: 22px 0;
@@ -580,9 +647,9 @@ tbody th {
   .kpi-strip { grid-template-columns: 1fr 1fr; }
   .kpi:nth-child(2) { border-right: 0; }
   .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--line); }
-  .walls, .live-cta { grid-template-columns: 1fr; }
-  .wall-card, .live-cta-main { border-right: 0; border-bottom: 1px solid var(--line); }
-  .wall-card:last-child { border-bottom: 0; }
+  .walls, .walls.two, .walls.four, .live-cta { grid-template-columns: 1fr; }
+  .wall-card, .walls.four .wall-card:nth-child(2n), .live-cta-main { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wall-card:last-child, .walls.four .wall-card:last-child { border-bottom: 0; }
 }
 @media (max-width: 700px) {
   .topbar-inner { height: auto; flex-wrap: wrap; }
@@ -632,14 +699,16 @@ tbody th {
         <li><a href="#ecosystem"><span>02</span> The Plug-In Ecosystem</a></li>
         <li><a href="#matrix"><span>03</span> The 9-Pattern Matrix</a></li>
         <li><a href="#walls"><span>04</span> Compile-Time Scale Walls</a></li>
-        <li><a href="#bugs"><span>05</span> Three Real Bugs Caught</a></li>
-        <li><a href="#try-it"><span>06</span> Verify It Live</a></li>
+        <li><a href="#polyglot"><span>05</span> Polyglot: Rust &amp; Blood<i class="dot-blood" aria-hidden="true"></i></a></li>
+        <li><a href="#bugs"><span>06</span> Four Real Bugs Caught</a></li>
+        <li><a href="#try-it"><span>07</span> Verify It Live</a></li>
       </ol>
     </nav>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
       Core: <a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener"><code>mtc@v0.18.0</code></a> · 10 satellites<br>
-      Blueprints: <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener">9/9 Runnable CI ↗</a><br>
+      Blueprints: <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener">11/11 Live CI ↗</a><br>
+      Polyglot: <a href="https://github.com/everything-dies/mtc-blueprints/tree/main/polyglot/blood" target="_blank" rel="noopener">Blood 0.0.30</a> · <a href="https://github.com/everything-dies/mtc-blueprints/tree/main/polyglot/rust-grpc" target="_blank" rel="noopener">Rust tonic</a><br>
       9-Design X-Ray: <a href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">Live WebGL2 ↗</a><br>
       Showcase: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin (231 ops)</a><br>
       Contracts: <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener">241 gRPC RPCs ↗</a><br>
@@ -664,9 +733,9 @@ tbody th {
 
         <div class="kpi-strip" aria-label="Key architectural receipts">
           <div class="kpi">
-            <div class="kpi-val">9 / 9</div>
-            <div class="kpi-lbl">Runnable Blueprints</div>
-            <div class="kpi-sub">Live CI on PostGIS 17, S3, Meilisearch &amp; FFmpeg</div>
+            <div class="kpi-val">11 / 11</div>
+            <div class="kpi-lbl">9 Designs + Rust &amp; Blood</div>
+            <div class="kpi-sub">Live CI: PG 17, S3, Meili, FFmpeg, Rust &amp; Blood</div>
           </div>
           <div class="kpi">
             <div class="kpi-val">4 seams</div>
@@ -1058,16 +1127,123 @@ tbody th {
         </figure>
       </section>
 
-      <section id="bugs" class="section alt">
-        <p class="section-label">05 / Real Production Receipts</p>
-        <h2>Three real bugs caught building this (not whiteboard theory)</h2>
+      <section id="polyglot" class="section bloody">
+        <p class="section-label">05 / Bleeding-Edge Polyglot · Rust &amp; Blood 0.0.30</p>
+        <h2>Draw Blood without bleeding out your perimeter</h2>
+        <div class="blood-badge-row" aria-label="Polyglot verification receipts">
+          <span class="blood-badge"><span class="blood-dot" aria-hidden="true"></span>Blood 0.0.30 · Live CI 11/11</span>
+          <span class="blood-badge">5,355-Byte wasm32 · 0 Host Imports</span>
+          <span class="blood-badge">0 Heap Allocs · 0 CGo</span>
+          <span class="blood-badge">Rust tonic HTTP/2 gRPC</span>
+        </div>
         <div class="prose">
           <p>
-            Whiteboard boxes never fail. Real Go + PostgreSQL 17 integration suites do. Here are three real bugs our tests and compiler caught while shipping these patterns:
+            Everyone on X is posting hot takes about <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener"><strong>Blood</strong></a> without compiling a single line. What actually caught our eye wasn't the hype — it was a razor-sharp architectural convergence.
+          </p>
+          <p>
+            Blood's signature feature is <strong>compile-time typed effects</strong> (<code>needs { ... }</code>, <code>fails { ... }</code>, package <code>caps: []</code>): a pure function physically cannot touch the filesystem, clock, or network unless declared in its signature. That is <strong>the exact same capability-wall discipline</strong> <code>mtc</code> enforces at the backend transaction boundary in Go (<code>Prepare(services)</code> vs. <code>Process(env)</code> where <code>env.Tx</code> carries zero external clients).
+          </p>
+          <p>
+            Blood is also brutally honest about its current pre-alpha state: its docs warn not to trust its unaudited TLS or database stack in production yet. Instead of ignoring that warning — or turning Go into a pointless CRUD proxy — we turned the boundary itself into the architecture: <strong>Go 1.27 + <code>mtc</code> + PostgreSQL 17 <code>FORCE RLS</code> holds the battle-tested auth, TLS, and transactional perimeter</strong>, while <strong>Rust and Blood execute the exact 5% of stateless, rebuildable, zero-GC compute kernels</strong> where SIMD, tail-latency memory layout, or 1M-socket density actually move the needle.
           </p>
         </div>
 
-        <div class="walls">
+        <figure class="diagram bloody">
+          <div class="diagram-head">
+            <span>Figure 04 · Zero-CGo Polyglot Perimeter: Go Control Plane + Rust tonic + Blood 0.0.30</span>
+            <span>All 3 Verified Live in CI (Run 53178409998)</span>
+          </div>
+          <div class="diagram-body">
+            <svg role="img" aria-label="Diagram showing Go mtc plus PostgreSQL 17 FORCE RLS acting as the audited production perimeter on the left, exporting deterministic Compiler IR (openapi.json and service.proto) to three zero-CGo polyglot bridges on the right: a Rust tonic binary HTTP/2 gRPC sidecar, a zero-drift generated native Blood 0.0.30 HTTP client with needs http.Client, and a 5,355-byte freestanding Blood wasm32 compute kernel with caps empty and zero host imports executed in-process inside Go via wazero." viewBox="0 0 920 318" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr-b4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--blood)"/>
+                </marker>
+                <marker id="arr-a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--accent)"/>
+                </marker>
+              </defs>
+
+              <!-- Left: Production Perimeter -->
+              <rect x="18" y="20" width="276" height="278" fill="var(--paper)" stroke="var(--rule)" stroke-width="1.5"/>
+              <rect x="18" y="20" width="276" height="34" fill="var(--accent-soft)" stroke="var(--rule)" stroke-width="1"/>
+              <text x="156" y="42" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">AUDITED PERIMETER · GO + PG 17</text>
+              <text x="34" y="78" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">mtc@v0.18.0 Control Plane</text>
+              <text x="34" y="98" fill="var(--muted)" font-family="var(--body)" font-size="12">OIDC BFF · audited TLS · JWT auth</text>
+              <text x="34" y="116" fill="var(--muted)" font-family="var(--body)" font-size="12">PG 17 FORCE RLS · btree_gist</text>
+              <text x="34" y="134" fill="var(--muted)" font-family="var(--body)" font-size="12">TLA+ outbox · mtc-guard AIMD</text>
+              <line x1="34" y1="152" x2="278" y2="152" stroke="var(--line)"/>
+              <text x="34" y="174" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">Zero-Drift Compiler IR</text>
+              <text x="34" y="194" fill="var(--accent)" font-family="var(--mono)" font-size="11.5">service.proto (mtc-grpc@v0.1.1)</text>
+              <text x="34" y="212" fill="var(--blood)" font-family="var(--mono)" font-size="11.5">generated.blood (cmd/gen-blood)</text>
+              <text x="34" y="230" fill="var(--muted)" font-family="var(--mono)" font-size="11.5">openapi.json · anatomy.json</text>
+              <line x1="34" y1="248" x2="278" y2="248" stroke="var(--line)"/>
+              <text x="156" y="274" fill="var(--ink)" font-family="var(--mono)" font-size="11" font-weight="700" text-anchor="middle">0 CGo · Single Authoritative Source</text>
+
+              <!-- Right 1: Rust tonic gRPC -->
+              <rect x="386" y="20" width="516" height="78" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="404" y="44" fill="var(--accent)" font-family="var(--mono)" font-size="12" font-weight="700">10. RUST TONIC SIDECAR (BINARY HTTP/2 gRPC)</text>
+              <text x="404" y="65" fill="var(--ink)" font-family="var(--body)" font-size="12.5">6-line build.rs from service.proto · Bearer metadata &rarr; PG 17 FORCE RLS</text>
+              <text x="404" y="84" fill="var(--muted)" font-family="var(--mono)" font-size="11">Best for: fst tries · H3 spatial index · BLAKE3 SIMD · 1M-socket tokio edge</text>
+
+              <!-- Right 2: Blood Native HTTP Client -->
+              <rect x="386" y="116" width="516" height="82" fill="var(--blood-soft)" stroke="var(--blood-rule)" stroke-width="1.5"/>
+              <text x="404" y="140" fill="var(--blood)" font-family="var(--mono)" font-size="12" font-weight="700">11A. NATIVE BLOOD 0.0.30 CLIENT (ZERO-DRIFT HTTP)</text>
+              <text x="404" y="161" fill="var(--ink)" font-family="var(--body)" font-size="12.5">17 generated RPCs: needs { http.Client } · tls.Disabled sidecar · Client.Stub tests</text>
+              <text x="404" y="182" fill="var(--blood)" font-family="var(--mono)" font-size="11">Zero FS/Env/Process authority inside RPC layer · 650 KB native binary · 0 lint</text>
+
+              <!-- Right 3: Blood wasm32 via wazero -->
+              <rect x="386" y="216" width="516" height="82" fill="var(--blood-soft)" stroke="var(--blood-rule)" stroke-width="1.8" stroke-dasharray="6 3"/>
+              <text x="404" y="240" fill="var(--blood)" font-family="var(--mono)" font-size="12" font-weight="700">11B. BLOOD WASM32 KERNEL IN GO VIA WAZERO (0 CGO)</text>
+              <text x="404" y="261" fill="var(--ink)" font-family="var(--body)" font-size="12.5">5,355-byte freestanding module · caps: [] · 0 unsafe · @budget(max_heap_allocs: 0)</text>
+              <text x="404" y="282" fill="var(--blood)" font-family="var(--mono)" font-size="11">Fail-closed: len(ImportedFunctions()) == 0 · 4 MiB RAM cap · dispatch &amp; rank</text>
+
+              <!-- Connectors -->
+              <line x1="294" y1="59" x2="382" y2="59" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-a4)"/>
+              <text x="338" y="51" fill="var(--accent)" font-family="var(--mono)" font-size="10.5" text-anchor="middle">h2c gRPC</text>
+
+              <line x1="294" y1="157" x2="382" y2="157" stroke="var(--blood)" stroke-width="2" marker-end="url(#arr-b4)"/>
+              <text x="338" y="149" fill="var(--blood)" font-family="var(--mono)" font-size="10.5" text-anchor="middle">HTTP JSON</text>
+
+              <line x1="294" y1="257" x2="382" y2="257" stroke="var(--blood)" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-b4)"/>
+              <text x="338" y="249" fill="var(--blood)" font-family="var(--mono)" font-size="10.5" text-anchor="middle">wazero</text>
+            </svg>
+          </div>
+          <figcaption>Figure 04: Go + PG 17 stays the single audited perimeter while Rust and Blood plug in with zero CGo — out-of-process over zero-drift RPC contracts or in-process as a 5,355-byte zero-import Blood wasm32 sandbox.</figcaption>
+        </figure>
+
+        <div class="walls two">
+          <div class="wall-card bloody">
+            <div class="wall-num blood">Mode A · Out-of-Process Sidecars</div>
+            <h3>Zero-drift Blood HTTP &amp; Rust <code>tonic</code> gRPC</h3>
+            <p>
+              <code>cmd/gen-blood</code> compiles <code>openapi.json</code> into 17 typed Blood RPCs carrying only <code>needs { http.Client }</code> (zero FS/Env/Process authority, tested with zero TCP sockets via <code>http.Client.Stub</code>), while <code>mtc-grpc@v0.1.1</code> compiles the exact same IR into <code>service.proto</code> for a 6-line Rust <code>tonic</code> binary HTTP/2 client. Use this lane for raw-throughput engines (<code>fst</code> tries, <code>H3</code> spatial indexes, <code>tokio</code> 1M-socket edges) with zero WASM call boundary.
+            </p>
+          </div>
+          <div class="wall-card bloody">
+            <div class="wall-num blood">Mode B · Triple-Isolated In-Process WASM</div>
+            <h3>5,355-byte Blood <code>wasm32</code> inside Go (<code>wazero</code>)</h3>
+            <p>
+              Declaring <code>caps: []</code> and <code>@budget(max_heap_allocs: 0)</code>, our Blood dispatch &amp; prefix-ranking kernel compiles to a freestanding <strong>5.2 KB</strong> <code>wasm32-unknown-unknown</code> binary with zero <code>unsafe</code> and zero host imports. Go loads it via pure-Go <code>wazero</code> (0 CGo, hard 4 MiB memory cap) and rejects any module with <code>ImportedFunctions() &gt; 0</code>. Honest trade-off: ~1–5 µs WASM boundary cost makes this ideal for sandboxed pure compute &amp; tenant rules, not raw packet loops.
+            </p>
+          </div>
+        </div>
+
+        <div class="blood-callout">
+          <strong>Inspect the bloodwork live:</strong> Both polyglot bridges run on every push in <a href="https://github.com/everything-dies/mtc-blueprints/actions/runs/53178409998" target="_blank" rel="noopener">GitHub Actions CI (Run 53178409998, 11/11 GREEN) ↗</a> — browse <a href="https://github.com/everything-dies/mtc-blueprints/tree/main/polyglot/blood" target="_blank" rel="noopener"><code>polyglot/blood</code> (HTTP + 5.2 KB WASM) ↗</a> and <a href="https://github.com/everything-dies/mtc-blueprints/tree/main/polyglot/rust-grpc" target="_blank" rel="noopener"><code>polyglot/rust-grpc</code> (Rust tonic gRPC) ↗</a>.
+        </div>
+      </section>
+
+      <section id="bugs" class="section alt">
+        <p class="section-label">06 / Real Production Receipts</p>
+        <h2>Four real bugs caught building this (not whiteboard theory)</h2>
+        <div class="prose">
+          <p>
+            Whiteboard boxes never fail. Real Go + Rust + Blood + PostgreSQL 17 integration suites do. Here are four real bugs our tests and compiler caught while shipping these blueprints:
+          </p>
+        </div>
+
+        <div class="walls four">
           <div class="wall-card">
             <div class="wall-num signal">Bug 01 · PG 17 FORCE RLS</div>
             <h3>Bare <code>pool.SendBatch</code> breaks <code>set_config(..., true)</code></h3>
@@ -1089,15 +1265,22 @@ tbody th {
               In <code>TestShowcaseRealtimeLLMStreamStopGenerating</code>, closing the HTTP server before <code>hub.Close(ctx)</code> stalled waiting on live SSE subscribers. Ordering <code>hub.Close</code> first (and draining <code>impressions.Close(flushCtx)</code> on host exit) dropped the test to <strong>0.03s under <code>-race</code></strong>.
             </p>
           </div>
+          <div class="wall-card bloody">
+            <div class="wall-num blood">Bug 04 · Polyglot Proto3 JSON</div>
+            <h3>Rust <code>tonic</code> caught <code>protojson</code> quoting <code>int64</code></h3>
+            <p>
+              Running our real Rust <code>tonic</code> client against <code>mtc-grpc@v0.1.0</code> immediately triggered <code>400 Bad Request</code> on <code>ConfirmReservation</code>: Proto3's <code>protojson.Marshal</code> serializes <code>int64</code> (<code>expectedVersion</code>) as a quoted JSON string (<code>"1"</code>), which Go's <code>encoding/json</code> rejected. Fixed in <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.1</code></a> via recursive <code>protoreflect</code> numeric JSON emission.
+            </p>
+          </div>
         </div>
 
         <div class="callout">
-          <strong>Why this matters beyond benchmarks:</strong> Good engineering tools should lower the barrier to entry, not erect elitist interview walls. When transaction boundaries, <code>FORCE RLS</code>, adaptive pool protection, write coalescing, and multi-protocol contracts (REST, GraphQL, Connect/gRPC) live inside inspectable Apache-2.0 building blocks, a working developer who never spent six months memorizing binary-tree trivia can ship production backends with real architectural rigor.
+          <strong>Why this matters beyond benchmarks:</strong> Good engineering tools should lower the barrier to entry, not erect elitist interview walls. When transaction boundaries, <code>FORCE RLS</code>, adaptive pool protection, write coalescing, and multi-protocol contracts (REST, GraphQL, Connect/gRPC, Blood) live inside inspectable Apache-2.0 building blocks, a working developer who never spent six months memorizing binary-tree trivia can ship production backends with real architectural rigor.
         </div>
       </section>
 
       <section id="try-it" class="section">
-        <p class="section-label">06 / Inspect or Break It Live</p>
+        <p class="section-label">07 / Inspect or Break It Live</p>
         <h2>Verify every contract, X-Ray, and live PG 17 metric yourself</h2>
         <div class="live-cta">
           <div class="live-cta-main">

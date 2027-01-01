@@ -1,6 +1,6 @@
 # Mechanization Takes Command
 
-**[Architecture Guide](https://mtc.everything-dies.org/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Deploy on Railway](https://railway.com/deploy/UImH2J) · [Live 229-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog (`v0.17.2`)](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
+**[Architecture Guide](https://mtc.everything-dies.org/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Deploy on Railway](https://railway.com/deploy/mtc-starter) · [Live 229-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog (`v0.17.2`)](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
 
 **mtc** is a contract-first Go backend framework for PostgreSQL 17. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures, enforce compile-time AST boundaries (no network clients inside transactions, forced tenant isolation), and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 

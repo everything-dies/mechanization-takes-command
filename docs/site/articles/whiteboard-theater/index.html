@@ -1138,13 +1138,13 @@ tbody th {
         </div>
         <div class="prose">
           <p>
-            Everyone on X is posting hot takes about <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener"><strong>Blood</strong></a> without compiling a single line. What actually caught our eye wasn't the hype — it was a razor-sharp architectural convergence.
+            Builders on X are already shipping impressive standalone tools, benchmarks, and experiments in <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener"><strong>Blood</strong></a> — yet almost none of it touches multi-tenant production backends, for a very fair reason: Blood's own docs explicitly warn that its pre-alpha TLS and database layers are unaudited for production.
           </p>
           <p>
-            Blood's signature feature is <strong>compile-time typed effects</strong> (<code>needs { ... }</code>, <code>fails { ... }</code>, package <code>caps: []</code>): a pure function physically cannot touch the filesystem, clock, or network unless declared in its signature. That is <strong>the exact same capability-wall discipline</strong> <code>mtc</code> enforces at the backend transaction boundary in Go (<code>Prepare(services)</code> vs. <code>Process(env)</code> where <code>env.Tx</code> carries zero external clients).
+            What caught our eye wasn't the hype, but a razor-sharp architectural convergence. Blood's signature feature is <strong>compile-time typed effects</strong> (<code>needs { ... }</code>, <code>fails { ... }</code>, package <code>caps: []</code>): a pure function physically cannot touch the filesystem, clock, or network unless declared in its signature. That is <strong>the exact same capability-wall discipline</strong> <code>mtc</code> enforces at the backend transaction boundary in Go (<code>Prepare(services)</code> vs. <code>Process(env)</code> where <code>env.Tx</code> carries zero external clients).
           </p>
           <p>
-            Blood is also brutally honest about its current pre-alpha state: its docs warn not to trust its unaudited TLS or database stack in production yet. Instead of ignoring that warning — or turning Go into a pointless CRUD proxy — we turned the boundary itself into the architecture: <strong>Go 1.27 + <code>mtc</code> + PostgreSQL 17 <code>FORCE RLS</code> holds the battle-tested auth, TLS, and transactional perimeter</strong>, while <strong>Rust and Blood execute the exact 5% of stateless, rebuildable, zero-GC compute kernels</strong> where SIMD, tail-latency memory layout, or 1M-socket density actually move the needle.
+            Instead of waiting years for Blood's TLS and database ecosystem to mature — or turning Go into a pointless CRUD proxy — we turned that boundary itself into the architecture: <strong>Go 1.27 + <code>mtc</code> + PostgreSQL 17 <code>FORCE RLS</code> holds the audited auth, TLS, and transactional perimeter</strong>, while <strong>Rust and Blood execute the exact 5% of stateless, rebuildable, zero-GC compute kernels</strong> where SIMD, tail-latency memory layout, or 1M-socket density actually move the needle.
           </p>
         </div>
 

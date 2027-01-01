@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-const cliVersion = "v0.18.0"
+const cliVersion = "v0.19.0"
 
 type satelliteSpec struct {
 	Name    string
@@ -751,7 +751,7 @@ func runAnatomyCommand(args []string, stdout, stderr io.Writer) int {
 }
 
 func runExportCommand(args []string, stdout, stderr io.Writer) int {
-	usage := "Usage: mtc export <openapi|ts-client|graph|slots|fuzz> [featuresDir...]"
+	usage := "Usage: mtc export <openapi|ts-client|blood|graph|slots|fuzz> [featuresDir...]"
 	kind, rest, ok := splitSubcommand(args)
 	if !ok {
 		_, _ = fmt.Fprintln(stderr, usage)
@@ -760,6 +760,12 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 	if kind == "-h" || kind == "--help" {
 		_, _ = fmt.Fprintln(stdout, usage)
 		return 0
+	}
+	if kind == "fuzz" {
+		return runExportFuzz(rest, stdout, stderr)
+	}
+	if kind == "blood" {
+		return runExportBlood(rest, stdout, stderr)
 	}
 	fs := newFlagSet("export "+kind, "Usage: mtc export "+kind+" [featuresDir...]", stderr)
 	if done, code := parseCommandFlags(fs, rest); done {
@@ -779,8 +785,6 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	switch kind {
-	case "fuzz":
-		return runExportFuzz(rest, stdout, stderr)
 	case "slots":
 		paths := fs.Args()
 		if len(paths) == 0 {
@@ -838,7 +842,7 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "mtc export: unknown target %q (want openapi, ts-client, graph, slots, or fuzz)\n", kind)
+		_, _ = fmt.Fprintf(stderr, "mtc export: unknown target %q (want openapi, ts-client, blood, graph, slots, or fuzz)\n", kind)
 		return 1
 	}
 }

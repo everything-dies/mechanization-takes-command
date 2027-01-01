@@ -1224,7 +1224,7 @@ tbody th {
             <div class="wall-num blood">Mode B · Triple-Isolated In-Process WASM</div>
             <h3>5,355-byte Blood <code>wasm32</code> inside Go (<code>wazero</code>)</h3>
             <p>
-              Declaring <code>caps: []</code> and <code>@budget(max_heap_allocs: 0)</code>, our Blood dispatch &amp; prefix-ranking kernel compiles to a freestanding <strong>5.2 KB</strong> <code>wasm32-unknown-unknown</code> binary with zero <code>unsafe</code> and zero host imports. Go loads it via pure-Go <code>wazero</code> (0 CGo, hard 4 MiB memory cap) and rejects any module with <code>ImportedFunctions() &gt; 0</code>. Honest trade-off: ~1–5 µs WASM boundary cost makes this ideal for sandboxed pure compute &amp; tenant rules, not raw packet loops.
+              Declaring <code>caps: []</code> and <code>@budget(max_heap_allocs: 0)</code>, our Blood dispatch &amp; prefix-ranking kernel compiles to a freestanding <strong>5.2 KB</strong> <code>wasm32-unknown-unknown</code> binary with zero <code>unsafe</code> and zero host imports. Go loads it via pure-Go <code>wazero</code> (0 CGo, hard 4 MiB memory cap) and rejects any module with <code>ImportedFunctions() &gt; 0</code>. Measured in <a href="https://github.com/everything-dies/mtc-blueprints/blob/main/BENCHMARKS.md" target="_blank" rel="noopener"><code>BENCHMARKS.md</code></a>: <strong>64.8 ns/op</strong> on Apple M5 (15.4M calls/s) and <strong>155.3 ns/op</strong> on Linux Xeon (6.4M calls/s) — ~50–100 ns sandbox overhead for pure compute &amp; tenant rules.
             </p>
           </div>
         </div>

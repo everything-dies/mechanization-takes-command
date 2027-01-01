@@ -85,10 +85,12 @@ func TestRollingUpgradeExpandContractSoak(t *testing.T) {
 	appPool := storetest.New(t)
 	adminPool := storetest.Admin(t, appPool)
 
-	v1FS := fstest.MapFS{"00001_v1_items.sql": {Data: []byte(v1RollingSchema)}}
+	// storetest.New pre-applies testconsumer migrations (through version 43), so
+	// version the synthetic expand-and-contract migrations strictly above that.
+	v1FS := fstest.MapFS{"00101_v1_items.sql": {Data: []byte(v1RollingSchema)}}
 	v2FS := fstest.MapFS{
-		"00001_v1_items.sql": {Data: []byte(v1RollingSchema)},
-		"00002_v2_items.sql": {Data: []byte(v2RollingSchema)},
+		"00101_v1_items.sql": {Data: []byte(v1RollingSchema)},
+		"00102_v2_items.sql": {Data: []byte(v2RollingSchema)},
 	}
 
 	if err := postgres.Migrate(baseCtx, adminPool, v1FS); err != nil {

@@ -1,0 +1,21 @@
+factory/flow_model_test.go
+  s_e4ac1cecede236::t_5050ee0e020c3f 1-430
+specs/tla/DurableFlow.tla
+  s_e4ac1cecede236::t_26f9dce3ebca67 1-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "0fe191e9549f3371218350e549121d673514f9a4",
+  "prompts": {},
+  "sessions": {
+    "s_e4ac1cecede236": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "070006df-29e4-4828-b1a8-566234e43f21",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

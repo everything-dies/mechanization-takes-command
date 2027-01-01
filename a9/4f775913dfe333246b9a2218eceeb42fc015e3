@@ -1,0 +1,16 @@
+docs/site/articles/hard-harness/index.html
+  h_c82b19fdcb9818 638,666,683,1121,1130-1131
+docs/site/articles/whiteboard-theater/index.html
+  h_c82b19fdcb9818 1-1185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a94f775913dfe333246b9a2218eceeb42fc015e3",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

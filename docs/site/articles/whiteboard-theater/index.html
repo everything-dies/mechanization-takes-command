@@ -1,0 +1,1185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  const saved = localStorage.getItem('mtc-guide-scheme');
+  if (saved === 'light' || saved === 'dark') {
+    document.querySelector('meta[name="color-scheme"]').content = saved;
+  }
+} catch {}
+</script>
+<title>Whiteboard Theater vs. Real Backends — Mechanization Takes Command (mtc)</title>
+<meta name="description" content="Burying LeetCode gatekeeping and whiteboard theater: how 10 opt-in Go + PostgreSQL 17 satellites cover real scale patterns from 1 pod to 100+ pods, with explicit failure envelopes and zero God-Framework bloat.">
+<link rel="canonical" href="https://mtc.everything-dies.org/articles/whiteboard-theater/">
+<meta property="og:title" content="Whiteboard Theater vs. Real Backends — Mechanization Takes Command (mtc)">
+<meta property="og:description" content="What 9 famous system design prompts actually teach about plug-in backend seams, explicit failure envelopes, and knowing where a framework must stop.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://mtc.everything-dies.org/articles/whiteboard-theater/">
+<meta property="og:image" content="https://mtc.everything-dies.org/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  color-scheme: light dark;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+  --bg: light-dark(#f3f5f7, #0c1217);
+  --paper: light-dark(#ffffff, #131c23);
+  --surface: light-dark(#eaf0f3, #19252e);
+  --ink: light-dark(#0e171e, #e7eff3);
+  --muted: light-dark(#4d5e69, #99acb7);
+  --line: light-dark(#cbd5dc, #293944);
+  --rule: light-dark(#9eb0bc, #3d5260);
+  --accent: light-dark(#065f75, #72d2e0);
+  --accent-soft: light-dark(#d8eff3, #133742);
+  --signal: light-dark(#b3451f, #f09c72);
+  --signal-soft: light-dark(#f9e5dd, #3b1d14);
+  --body: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16.5px/1.68 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2.5px solid var(--signal); outline-offset: 2px; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.skip {
+  position: fixed;
+  top: -4rem;
+  left: 1rem;
+  z-index: 100;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 0.6rem 0.9rem;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+}
+.skip:focus { top: 0.75rem; }
+
+/* Topbar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.topbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 22px 0 28px;
+  border-right: 1px solid var(--rule);
+  font: 700 13px var(--mono);
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand-mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+}
+.brand-tag {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+  margin-left: 4px;
+}
+.top-actions { display: flex; align-items: stretch; }
+.top-actions > * {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-left: 1px solid var(--rule);
+}
+.top-link {
+  font: 500 13px var(--mono);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+  min-block-size: 24px;
+}
+.top-link:hover { color: var(--accent); }
+.top-link[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.theme-btn {
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: transparent;
+  font: 600 13px var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 20px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-btn:hover { background: var(--ink); color: var(--bg); }
+.theme-btn .label-light { display: none; }
+.theme-btn .label-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-dark { display: none; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-light { display: inline; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-light { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-dark { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-light { display: none; }
+
+/* Shell & Rail */
+.shell {
+  max-width: 1440px;
+  margin: 0 auto;
+  border-inline: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+}
+.rail {
+  position: sticky;
+  top: 52px;
+  height: calc(100vh - 52px);
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+.rail-title {
+  margin: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail ol { list-style: none; margin: 0; padding: 0; }
+.rail li { border-bottom: 1px solid var(--line); }
+.rail a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 20px;
+  text-decoration: none;
+  color: var(--ink);
+  font: 500 13px/1.35 var(--mono);
+}
+.rail a span { color: var(--muted); font-size: 12px; }
+.rail a:hover { background: var(--surface); color: var(--accent); }
+.rail a[aria-current="location"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+.rail-meta {
+  margin-top: auto;
+  padding: 16px 20px;
+  border-top: 1px solid var(--rule);
+  font: 12.5px/1.65 var(--mono);
+  color: var(--muted);
+  background: var(--paper);
+}
+.rail-meta strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 6px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 11.5px;
+}
+
+/* Article body */
+.doc { background: var(--paper); min-width: 0; }
+.hero {
+  padding: 56px 56px 42px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+}
+.kicker {
+  font: 700 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.hero h1 {
+  margin: 0 0 18px;
+  font: 750 clamp(30px, 4.2vw, 48px)/1.1 var(--body);
+  letter-spacing: -0.028em;
+  max-width: 24ch;
+}
+.lede {
+  margin: 0 0 24px;
+  font: 450 18.5px/1.6 var(--body);
+  color: var(--muted);
+  max-width: 66ch;
+}
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font: 13px var(--mono);
+  color: var(--muted);
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.byline strong { color: var(--ink); }
+
+.kpi-strip {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.kpi {
+  padding: 18px 20px;
+  border-right: 1px solid var(--line);
+}
+.kpi:last-child { border-right: 0; }
+.kpi-val {
+  font: 750 28px/1.1 var(--mono);
+  letter-spacing: -0.03em;
+  color: var(--accent);
+}
+.kpi-val.signal { color: var(--signal); }
+.kpi-lbl {
+  margin-top: 6px;
+  font: 600 12px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.kpi-sub {
+  margin-top: 4px;
+  font: 12.5px/1.45 var(--body);
+  color: var(--muted);
+}
+
+.section {
+  padding: 46px 56px;
+  border-bottom: 1px solid var(--rule);
+}
+.section.alt { background: var(--bg); }
+.section-label {
+  margin: 0 0 8px;
+  font: 700 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.section h2 {
+  margin: 0 0 18px;
+  font: 720 clamp(22px, 2.5vw, 30px)/1.2 var(--body);
+  letter-spacing: -0.02em;
+  max-width: 34ch;
+}
+.prose { max-width: 72ch; }
+.prose p { margin: 0 0 16px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul { margin: 0 0 18px; padding-left: 22px; }
+.prose li { margin-bottom: 8px; }
+code {
+  font: 500 0.88em var(--mono);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+}
+pre {
+  margin: 18px 0;
+  padding: 16px 18px;
+  background: #0c151c;
+  color: #dfe9ee;
+  border: 1px solid var(--rule);
+  overflow-x: auto;
+  font: 13.5px/1.58 var(--mono);
+}
+pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
+
+.callout {
+  margin: 22px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  max-width: 72ch;
+}
+.callout.signal {
+  border-left-color: var(--signal);
+  background: var(--signal-soft);
+}
+.callout strong { color: var(--ink); }
+
+/* Figures & SVGs */
+.diagram {
+  margin: 28px 0;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.diagram-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.diagram-body {
+  padding: 20px 18px;
+  overflow-x: auto;
+}
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram figcaption {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font: 13px/1.55 var(--mono);
+  color: var(--muted);
+  background: var(--bg);
+}
+
+/* Responsive accessible data tables (Modern Web Guidance) */
+.table-wrapper {
+  margin: 22px 0 26px;
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+caption {
+  caption-side: top;
+  text-align: left;
+  padding: 11px 16px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  text-align: left;
+  padding: 11px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+  font: 600 11.5px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+tbody th, tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  font-weight: 650;
+  color: var(--ink);
+  background: var(--paper);
+  min-width: 150px;
+}
+@container (width < 680px) {
+  table, thead, tbody, tr, th, td { display: block; }
+  thead { display: none; }
+  tbody tr {
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 0;
+  }
+  tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 14px;
+  }
+  tbody td {
+    border-bottom: 0;
+    padding: 6px 14px;
+  }
+  tbody td::before {
+    content: attr(data-label) ": ";
+    font: 600 11.5px var(--mono);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+}
+
+/* Three cards grid */
+.walls {
+  margin: 22px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.wall-card {
+  padding: 20px;
+  border-right: 1px solid var(--line);
+}
+.wall-card:last-child { border-right: 0; }
+.wall-num {
+  font: 700 12px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.wall-num.signal { color: var(--signal); }
+.wall-card h3 { margin: 0 0 10px; font-size: 16.5px; }
+.wall-card p { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.58; }
+
+/* Live CTA */
+.live-cta {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.live-cta-main {
+  padding: 26px 28px;
+  border-right: 1px solid var(--line);
+}
+.live-cta-side {
+  padding: 26px 28px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 9px 16px;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: light-dark(#ffffff, #081217);
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); color: light-dark(#ffffff, #081217); }
+.live-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font: 500 13.5px var(--mono);
+}
+.live-links li {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.live-links li:last-child { border-bottom: 0; padding-bottom: 0; }
+.live-links small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.site-footer {
+  padding: 28px 56px;
+  font: 13px/1.6 var(--mono);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1180px) { .brand-tag { display: none; } }
+@media (max-width: 980px) {
+  .shell { border-inline: 0; grid-template-columns: 1fr; }
+  .rail { display: none; }
+  .hero, .section, .site-footer { padding-inline: 22px; }
+  .kpi-strip { grid-template-columns: 1fr 1fr; }
+  .kpi:nth-child(2) { border-right: 0; }
+  .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .walls, .live-cta { grid-template-columns: 1fr; }
+  .wall-card, .live-cta-main { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wall-card:last-child { border-bottom: 0; }
+}
+@media (max-width: 700px) {
+  .topbar-inner { height: auto; flex-wrap: wrap; }
+  .brand { flex: 1 1 100%; min-height: 44px; border-right: 0; padding: 0 16px; }
+  .top-actions { flex: 1 1 100%; border-top: 1px solid var(--rule); min-height: 40px; overflow-x: auto; }
+  .top-actions > :first-child { border-left: 0; }
+  .top-actions > * { padding: 0 12px; }
+  .theme-btn { margin-left: auto; }
+  .kpi-strip { grid-template-columns: 1fr; }
+  .kpi { border-right: 0; border-bottom: 1px solid var(--line); }
+  .kpi:last-child { border-bottom: 0; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#article-title">Skip to article</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../../">
+      <span class="brand-mark" aria-hidden="true"></span>
+      MTC / ARTICLES
+      <span class="brand-tag">No. 02 · Architecture &amp; Boundaries</span>
+    </a>
+    <nav class="top-actions" aria-label="Primary">
+      <a class="top-link" href="../../">Architecture Guide</a>
+      <a class="top-link" href="../hard-harness/">Article 01</a>
+      <a class="top-link" href="./" aria-current="page">Article 02</a>
+      <a class="top-link" href="../../changelog/">Changelog</a>
+      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
+      <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">GitHub ↗</a>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
+        <span class="label-dark">◐ Dark</span>
+        <span class="label-light">◑ Light</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="rail" aria-label="Article sections">
+    <p class="rail-title">Article 02 / Contents</p>
+    <nav aria-label="Jump to section">
+      <ol>
+        <li><a href="#hook" aria-current="location"><span>00</span> Burying LeetCode</a></li>
+        <li><a href="#boundaries"><span>01</span> Scale Physics, Not Hype</a></li>
+        <li><a href="#ecosystem"><span>02</span> The Plug-In Ecosystem</a></li>
+        <li><a href="#matrix"><span>03</span> The 9-Pattern Matrix</a></li>
+        <li><a href="#walls"><span>04</span> Compile-Time Scale Walls</a></li>
+        <li><a href="#bugs"><span>05</span> Three Real Bugs Caught</a></li>
+        <li><a href="#try-it"><span>06</span> Verify It Live</a></li>
+      </ol>
+    </nav>
+    <div class="rail-meta">
+      <strong>Verified Baseline</strong>
+      Core: <code>mtc@v0.18.0</code> · 10 satellites<br>
+      Showcase: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin (231 ops)</a><br>
+      Contracts: <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener">241 gRPC RPCs ↗</a><br>
+      Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
+      Metrics: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a>
+    </div>
+  </aside>
+
+  <main class="doc">
+    <article>
+      <header class="hero">
+        <div class="kicker">Article 02 · System Architecture &amp; Boundaries</div>
+        <h1 id="article-title">Whiteboard Theater vs. Real Backends</h1>
+        <p class="lede">
+          What 9 famous system-design prompts actually teach about plug-in backend seams, horizontal scale physics, and knowing where a framework must stop.
+        </p>
+        <div class="byline">
+          <span><strong>Author:</strong> Fernando Camargo</span>
+          <span><strong>Baseline:</strong> <code>mtc@v0.18.0</code> · Go 1.27.5 · PostgreSQL 17</span>
+          <span><strong>Reading time:</strong> 8 min</span>
+        </div>
+
+        <div class="kpi-strip" aria-label="Key architectural receipts">
+          <div class="kpi">
+            <div class="kpi-val">4 seams</div>
+            <div class="kpi-lbl">10 Circle 2 Satellites</div>
+            <div class="kpi-sub">Zero new core kinds; zero vendor SDKs in core</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val">&gt;50×</div>
+            <div class="kpi-lbl">Fewer PG 17 Txns</div>
+            <div class="kpi-sub">4,001 concurrent writes coalesced under <code>FORCE RLS</code></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val">0 ms</div>
+            <div class="kpi-lbl">DB Pool Hold on LLM</div>
+            <div class="kpi-sub">Compile-time enforced via <code>Prepare</code> → <code>Process</code></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val signal">0 bytes</div>
+            <div class="kpi-lbl">Feature Diff on Plug-In</div>
+            <div class="kpi-sub">Adding <code>mtc-coalesce</code> + <code>mtc-grpc</code> on 231 endpoints</div>
+          </div>
+        </div>
+      </header>
+
+      <section id="hook" class="section">
+        <p class="section-label">00 / Anti-Gatekeeping</p>
+        <h2>Burying LeetCode and whiteboard theater</h2>
+        <div class="prose">
+          <p>
+            Let's be honest about what LeetCode and "design Instagram in 45 minutes" interviews actually are.
+          </p>
+          <p>
+            They were never an accurate measure of who can ship reliable software. Memorizing how to invert a binary tree or recite rehearsed hyperscale boxes-and-arrows diagrams is a <strong>privilege filter</strong> — it rewards whoever has 200 spare evening hours and zero family or life load to grind an elitist tradition, while penalizing working engineers who spend their days keeping real production systems alive.
+          </p>
+          <p>
+            The sooner that entire interview-industrial complex decays into irrelevance, the healthier software engineering becomes.
+          </p>
+          <p>
+            Even worse, those viral "9 System Design Problems Every Engineer Must Know" infographics — WhatsApp Read Receipts, Netflix Continue Watching, Airbnb Reservations, Instagram Like Counts, ChatGPT Stop Generating, Uber Live Location, Dropbox File Sync, Google Autocomplete, and YouTube Adaptive Bitrate — quietly teach the wrong reflex. They train engineers to jump straight to imaginary whiteboard boxes while real backends die every week at endpoint #80 from:
+          </p>
+          <ul>
+            <li>holding a PostgreSQL connection open across a 2.5-second external HTTP or LLM call,</li>
+            <li>forgetting <code>WHERE tenant_id = $1</code> on a secondary join,</li>
+            <li>letting 4,000 concurrent counter increments serialize on one database row lock,</li>
+            <li>letting one noisy tenant starve <code>pgxpool</code> for every unrelated customer, or</li>
+            <li>bolting so much magic into a "God Framework" that nobody can upgrade or reason about it six months later.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="boundaries" class="section alt">
+        <p class="section-label">01 / Scale Physics, Not Whiteboard Hype</p>
+        <h2>How real systems actually scale from 1 pod to 100+ pods</h2>
+        <div class="prose">
+          <p>
+            No single binary on earth breaks the laws of physics. Even Meta, Airbnb, Uber, and OpenAI do <strong>not</strong> solve these nine problems inside one single-primary database row or inside one bloated API framework. They solve them by composing <strong>strict, boring transactional control planes</strong> with <strong>horizontally scalable, specialized data planes</strong>.
+          </p>
+          <p>
+            When we stress-tested <strong>Mechanization Takes Command (<code>mtc</code>, Apache-2.0)</strong> against all nine prompts, we didn't shrink our ambition into a toy safe zone — and we didn't pretend a Go + PG 17 core replaces Meta's TAO, FFmpeg, or a GPU scheduler. Instead, we proved that the exact architectures hyperscalers actually run map cleanly onto our <strong>Three-Circle Architecture</strong>:
+          </p>
+          <ul>
+            <li><strong>Regional reservation sharding (Airbnb):</strong> Global active-active 2PC across continents doesn't exist in production; real booking systems shard by region/property to one authoritative primary — which is literally <code>mtc</code>'s native <code>tenants.region</code> + PG 17 <code>EXCLUDE USING gist</code> + <code>mtc-guard</code> AIMD pool protection.</li>
+            <li><strong>End-to-end LLM cancellation (ChatGPT Stop Generating):</strong> Real inference engines (vLLM, SGLang, TensorRT-LLM) evict GPU KV-cache the moment the upstream HTTP/2 stream disconnects — which <code>mtc-realtime</code>'s cross-replica <code>CancelBus</code> + <code>WatchCancel</code> triggers deterministically while keeping <strong>0 ms DB pool hold</strong>.</li>
+            <li><strong>Hot counters &amp; checkpoints (Instagram / WhatsApp / Netflix):</strong> <code>mtc-coalesce</code> folds bursts outside the transaction wall (&gt;50× fewer PG 17 txns), explicitly trading a bounded 250ms volatile window (never for financial ledgers) — and when one celebrity key saturates a single Postgres row across 50 pods, its pluggable <code>Flush</code> seam switches cleanly to sharded buckets or <code>mtc-kafka</code> with zero feature rewrites.</li>
+            <li><strong>Control-plane vs. data-plane splits (Uber / Dropbox / Google / YouTube):</strong> Even Google and Dropbox don't run video encoders, CDN edge caches, or 5 GB client Rabin chunkers inside their API pods. <code>mtc</code> owns the transactional control plane (<code>flow</code> + <code>mtc-blob</code> presigned URLs + TLA+-verified outbox) and hands off cleanly to Circle 3 engines.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="ecosystem" class="section">
+        <p class="section-label">02 / The Plug-In Ecosystem</p>
+        <h2>Plug in protocols, load-shedders, and queues — without touching core</h2>
+        <div class="prose">
+          <p>
+            Most backend frameworks fail at scale for one simple reason: every time a new requirement appears (GraphQL, gRPC, OIDC BFF cookies, WebSockets, write coalescing, adaptive load shedding), the framework absorbs it into core until core becomes an unmaintainable God Object.
+          </p>
+          <p>
+            <code>mtc</code> prevents that structurally. Circle 1 Core stays zero-reflection and zero-vendor-SDK, exposing exactly <strong>four narrow seams</strong> where <strong>10 live, independently versioned Circle 2 satellites</strong> attach via <code>go tool mtc add &lt;name&gt;</code>:
+          </p>
+        </div>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 01 · Three-Circle Architecture &amp; 4 Narrow Seams</span>
+            <span>0 Core Changes Across 10 Satellites</span>
+          </div>
+          <div class="diagram-body">
+            <svg role="img" aria-label="Three-Circle Architecture diagram: Circle 1 Core connects through 4 narrow seams (WrapHandler, OnPool and RegisterMetrics, OpenFiles/OpenQueue/OpenTopicSink, and Adapter/Compiler IR) to 10 live Circle 2 satellites (guard, coalesce, auth, approvals, realtime, graphql, grpc, blob, kafka, pubsub), and hands off via transactional outbox and presigned URLs to Circle 3 external infrastructure (Meilisearch, Redis, FFmpeg/CDN, vLLM, client SDKs)." viewBox="0 0 920 360" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--accent)"/>
+                </marker>
+                <marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--ink)"/>
+                </marker>
+              </defs>
+
+              <!-- Circle 1: Core -->
+              <rect x="16" y="24" width="212" height="312" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <rect x="16" y="24" width="212" height="34" fill="var(--accent-soft)" stroke="var(--rule)" stroke-width="1"/>
+              <text x="122" y="46" fill="var(--accent)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">CIRCLE 1 · CORE (MTC)</text>
+              <text x="32" y="84" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">6 Orthogonal Kinds</text>
+              <text x="32" y="102" fill="var(--muted)" font-family="var(--body)" font-size="12.5">http · saga · flow · consumer</text>
+              <text x="32" y="118" fill="var(--muted)" font-family="var(--body)" font-size="12.5">projection · schedule</text>
+              <line x1="32" y1="136" x2="212" y2="136" stroke="var(--line)"/>
+              <text x="32" y="158" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">Hard Walls</text>
+              <text x="32" y="176" fill="var(--muted)" font-family="var(--body)" font-size="12.5">Compile-time tx wall (Env)</text>
+              <text x="32" y="194" fill="var(--muted)" font-family="var(--body)" font-size="12.5">PG 17 FORCE RLS audit</text>
+              <text x="32" y="212" fill="var(--muted)" font-family="var(--body)" font-size="12.5">TLA+ outbox &amp; flow proofs</text>
+              <text x="32" y="230" fill="var(--muted)" font-family="var(--body)" font-size="12.5">Zero reflection (44 allocs/op)</text>
+              <line x1="32" y1="248" x2="212" y2="248" stroke="var(--line)"/>
+              <text x="32" y="270" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">Compiler IR</text>
+              <text x="32" y="288" fill="var(--muted)" font-family="var(--mono)" font-size="11.5">openapi.json · anatomy.json</text>
+              <text x="32" y="306" fill="var(--muted)" font-family="var(--mono)" font-size="11.5">client.ts · fuzz targets</text>
+
+              <!-- 4 Narrow Seams -->
+              <rect x="270" y="24" width="194" height="312" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="5 3"/>
+              <text x="367" y="48" fill="var(--accent)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">4 NARROW SEAMS</text>
+
+              <rect x="284" y="64" width="166" height="54" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="367" y="84" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">1. WrapHandler</text>
+              <text x="367" y="104" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">HTTP, WS/SSE, GraphQL, gRPC</text>
+
+              <rect x="284" y="130" width="166" height="54" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="367" y="150" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">2. OnPool + Metrics</text>
+              <text x="367" y="170" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">pgxpool.Stat() + OTel export</text>
+
+              <rect x="284" y="196" width="166" height="54" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="367" y="216" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">3. OpenFiles / Sink</text>
+              <text x="367" y="236" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">Blob, Kafka, Pub/Sub, Hub</text>
+
+              <rect x="284" y="262" width="166" height="58" fill="var(--surface)" stroke="var(--line)"/>
+              <text x="367" y="283" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">4. Adapter + IR</text>
+              <text x="367" y="303" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">Prepare/Ask + proto3/SDL</text>
+
+              <!-- Circle 2: 10 Satellites -->
+              <rect x="506" y="24" width="210" height="312" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <rect x="506" y="24" width="210" height="34" fill="var(--paper)" stroke="var(--rule)" stroke-width="1"/>
+              <text x="611" y="46" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">CIRCLE 2 · 10 SATELLITES</text>
+              <text x="522" y="82" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-guard</text>
+              <text x="610" y="82" fill="var(--muted)" font-family="var(--body)" font-size="11.5">AIMD load shed</text>
+              <text x="522" y="106" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-coalesce</text>
+              <text x="610" y="106" fill="var(--muted)" font-family="var(--body)" font-size="11.5">write batching</text>
+              <text x="522" y="130" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-auth</text>
+              <text x="610" y="130" fill="var(--muted)" font-family="var(--body)" font-size="11.5">OIDC BFF + MFA</text>
+              <text x="522" y="154" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-approvals</text>
+              <text x="618" y="154" fill="var(--muted)" font-family="var(--body)" font-size="11.5">quorum chains</text>
+              <text x="522" y="178" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-realtime</text>
+              <text x="610" y="178" fill="var(--muted)" font-family="var(--body)" font-size="11.5">WS/SSE + cancel</text>
+              <text x="522" y="202" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-graphql</text>
+              <text x="610" y="202" fill="var(--muted)" font-family="var(--body)" font-size="11.5">SDL + gateway</text>
+              <text x="522" y="226" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-grpc</text>
+              <text x="610" y="226" fill="var(--muted)" font-family="var(--body)" font-size="11.5">proto3 + Connect</text>
+              <text x="522" y="250" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-blob</text>
+              <text x="610" y="250" fill="var(--muted)" font-family="var(--body)" font-size="11.5">S3/GCS signed</text>
+              <text x="522" y="274" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-kafka</text>
+              <text x="610" y="274" fill="var(--muted)" font-family="var(--body)" font-size="11.5">outbox broker</text>
+              <text x="522" y="298" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700">mtc-pubsub</text>
+              <text x="610" y="298" fill="var(--muted)" font-family="var(--body)" font-size="11.5">GCP Pub/Sub</text>
+              <text x="611" y="324" fill="var(--muted)" font-family="var(--mono)" font-size="11" text-anchor="middle">go tool mtc add &lt;name&gt;</text>
+
+              <!-- Circle 3: External Infra -->
+              <rect x="756" y="24" width="148" height="312" fill="var(--signal-soft)" stroke="var(--signal)" stroke-width="1.5"/>
+              <text x="830" y="48" fill="var(--signal)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">CIRCLE 3 · INFRA</text>
+              <text x="830" y="88" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600" text-anchor="middle">Search Tries</text>
+              <text x="830" y="106" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">Meilisearch / Redis</text>
+              <line x1="772" y1="126" x2="888" y2="126" stroke="var(--line)"/>
+              <text x="830" y="150" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600" text-anchor="middle">Video / CDN</text>
+              <text x="830" y="168" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">FFmpeg + HLS/DASH</text>
+              <line x1="772" y1="188" x2="888" y2="188" stroke="var(--line)"/>
+              <text x="830" y="212" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600" text-anchor="middle">GPU Inference</text>
+              <text x="830" y="230" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">vLLM / Ollama / API</text>
+              <line x1="772" y1="250" x2="888" y2="250" stroke="var(--line)"/>
+              <text x="830" y="274" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600" text-anchor="middle">Edge / Client</text>
+              <text x="830" y="292" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">Rabin CDC · 3s GPS</text>
+
+              <!-- Arrows -->
+              <line x1="228" y1="180" x2="266" y2="180" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-accent)"/>
+              <line x1="464" y1="180" x2="502" y2="180" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-accent)"/>
+              <line x1="716" y1="180" x2="752" y2="180" stroke="var(--ink)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-ink)"/>
+            </svg>
+          </div>
+          <figcaption>Figure 01: Core stays small and deterministic while 10 independent Circle 2 satellites attach through 4 narrow seams — and specialized Circle 3 engines stay decoupled behind the transactional outbox or presigned URLs.</figcaption>
+        </figure>
+
+        <div class="prose">
+          <p>
+            <strong>The live receipt:</strong> On our 231-endpoint, 82-table reference service (<code>hotel-twin</code>), we plugged in <code>mtc-coalesce@v0.1.0</code>, <code>mtc-grpc@v0.1.0</code> (241 generated proto3 RPCs + Connect/gRPC binary Protobuf gateway alongside 238+ GraphQL operations from the exact same Compiler IR), and an env-switchable open-weight LLM adapter — with <strong>0 bytes of diff across all existing generated features</strong> and <strong>0 edits to Circle 1 runtime core</strong>.
+          </p>
+        </div>
+      </section>
+
+      <section id="matrix" class="section alt">
+        <p class="section-label">03 / The 9-Pattern Matrix</p>
+        <h2>Recurring primitives, live PG 17 receipts, and exact scaling paths</h2>
+        <div class="prose">
+          <p>
+            Here is what happens when you strip away interview theater and map all nine classic prompts onto real primitives, verified tests, and explicit scaling envelopes:
+          </p>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="matrix-caption" class="table-wrapper">
+          <table>
+            <caption id="matrix-caption">9 Classic System Design Prompts Evaluated Against mtc v0.18.0</caption>
+            <thead>
+              <tr>
+                <th scope="col">Prompt</th>
+                <th scope="col">Recurring Primitive</th>
+                <th scope="col">Where It Lives</th>
+                <th scope="col">Verified PG 17 Receipt</th>
+                <th scope="col">Trade-Off &amp; Horizontal Scaling Path</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">1. Instagram Like Count</th>
+                <td data-label="Recurring Primitive">Folding hot-key counter bursts outside the DB transaction before flushing batched deltas.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce@v0.1.0</code>) + <code>work: "ask"</code></td>
+                <td data-label="Verified PG 17 Receipt"><code>hotel-twin@6bbecfa</code>: 4,001 concurrent increments across 2 tenants &rarr; <strong>&gt;50× fewer PG 17 txns</strong> via single-RTT <code>UNNEST</code> under <code>FORCE RLS</code>.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Explicit 250ms volatile window (never for financial ledgers). Above one PG row's write ceiling across N pods, stripe the key <code>(tenant, id, shard)</code> or point <code>Config.Flush</code> at <code>mtc-kafka</code>.</td>
+              </tr>
+              <tr>
+                <th scope="row">2. WhatsApp Read Receipts</th>
+                <td data-label="Recurring Primitive">Monotonic read cursors (<code>GREATEST</code>) + ack batching + multi-device replay.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> <code>MaxInt64</code> + <code>mtc-realtime</code>)</td>
+                <td data-label="Verified PG 17 Receipt"><code>mtc-coalesce@v0.1.0</code> (<code>6123c3b</code>): <code>MaxInt64</code> combiner + failure re-merge with zero lost updates + <code>Last-Event-ID</code> replay.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Covers app-scale messaging/collaboration cleanly; regional sharding or Kafka fan-out scales beyond single-primary PG. Does not replace an E2EE Erlang/BEAM edge mesh.</td>
+              </tr>
+              <tr>
+                <th scope="row">3. Netflix Continue Watching</th>
+                <td data-label="Recurring Primitive">Periodic playback checkpoints with write coalescing &amp; conflict resolution.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> <code>Latest</code> / <code>MaxInt64</code>)</td>
+                <td data-label="Verified PG 17 Receipt">Bounded per-tenant folding with <code>FlushOnFull</code> / <code>RejectOnFull</code> backpressure and graceful drain on <code>Close(ctx)</code>.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Acceptable bounded crash-loss window for 5s playback checkpoints; switch <code>Flush</code> to <code>mtc-kafka</code> for multi-region consumer aggregation.</td>
+              </tr>
+              <tr>
+                <th scope="row">4. Airbnb Reservations</th>
+                <td data-label="Recurring Primitive">Overlap exclusion + temporary holds + protecting <code>pgxpool</code> under flash contention.</td>
+                <td data-label="Where It Lives"><strong>Circle 1</strong> (PG 17) + <strong>Circle 2</strong> (<code>mtc-guard@v0.1.1</code>)</td>
+                <td data-label="Verified PG 17 Receipt">PG 17 <code>EXCLUDE USING gist</code> + <code>If-Match</code> (<code>428</code>/<code>412</code>) + auto <code>40001</code> retry + <code>flow</code> hold expiry + AIMD pool shedding.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Native regional tenant placement (<code>tenants.region</code>) — the exact regional-primary sharding architecture real booking platforms use instead of global 2PC.</td>
+              </tr>
+              <tr>
+                <th scope="row">5. ChatGPT Stop Generating</th>
+                <td data-label="Recurring Primitive">0 ms DB pool hold during LLM inference + cross-replica cancel closing the upstream stream.</td>
+                <td data-label="Where It Lives"><strong>Circle 1</strong> (<code>Prepare</code> &rarr; <code>Process</code>) + <strong>Circle 2</strong> (<code>mtc-realtime</code>)</td>
+                <td data-label="Verified PG 17 Receipt"><code>hotel-twin@6bbecfa</code>: OpenAI-compatible open-weight inference outside tx + <code>TestShowcaseRealtimeLLMStreamStopGenerating</code> (<code>0.03s</code> <code>-race</code>).</td>
+                <td data-label="Trade-Off &amp; Scale Path"><code>WatchCancel</code> + <code>CancelBus</code> closes the upstream HTTP/2 inference stream immediately so vLLM/SGLang aborts generation and evicts KV-cache. GPU scheduling stays in Circle 3.</td>
+              </tr>
+              <tr>
+                <th scope="row">6. Uber Live Location</th>
+                <td data-label="Recurring Primitive">Transactional geospatial dispatch state vs. raw 3-second GPS telemetry firehose.</td>
+                <td data-label="Where It Lives"><strong>Split:</strong> Control plane in <code>mtc</code> (PostGIS 3.5 + <code>mtc-realtime</code>); raw ring buffer in <strong>Circle 3</strong>.</td>
+                <td data-label="Verified PG 17 Receipt">PostGIS 3.5 native on PG 17 + <code>mtc-coalesce</code> <code>Latest</code> for matched checkpoints.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Never hammer relational ACID tables with raw multi-million-driver 3s GPS pings; keep ephemeral telemetry in an edge ring buffer.</td>
+              </tr>
+              <tr>
+                <th scope="row">7. Dropbox File Sync</th>
+                <td data-label="Recurring Primitive">Presigned object-storage uploads + durable async verification state machine.</td>
+                <td data-label="Where It Lives"><strong>Split:</strong> Control plane in <code>mtc-blob</code> + <code>flow</code>; client Rabin CDC in <strong>Circle 3</strong>.</td>
+                <td data-label="Verified PG 17 Receipt"><code>mtc-blob</code> signed URLs + <code>hotel-twin</code> multipart/presigned storage workflows.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Never stream 5 GB files through Go API pods; keep content-defined chunking and delta hashing in the client SDK.</td>
+              </tr>
+              <tr>
+                <th scope="row">8. Google Autocomplete</th>
+                <td data-label="Recurring Primitive">Sub-10ms global prefix Trie ranking.</td>
+                <td data-label="Where It Lives"><strong>Circle 3</strong> (fed via <code>mtc</code> transactional outbox).</td>
+                <td data-label="Verified PG 17 Receipt">TLA+-verified outbox delivers index updates asynchronously to <code>pg_trgm</code> / Meilisearch / Redis.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: embedding a custom prefix Trie in every API pod fractures RAM and cache coherence.</td>
+              </tr>
+              <tr>
+                <th scope="row">9. YouTube Video Quality</th>
+                <td data-label="Recurring Primitive">HLS/DASH adaptive bitrate transcoding &amp; CDN segment delivery.</td>
+                <td data-label="Where It Lives"><strong>Circle 3</strong> (orchestrated by <code>mtc</code> <code>flow</code> + <code>mtc-blob</code>).</td>
+                <td data-label="Verified PG 17 Receipt">Durable <code>flow</code> state machine tracks transcoding jobs; FFmpeg workers + CDN serve segments.</td>
+                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: an HTTP API framework has no business running video codecs or CDN delivery.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="walls" class="section">
+        <p class="section-label">04 / Compile-Time Scale Walls in Action</p>
+        <h2>Zero DB hold during LLM inference, and &gt;50× fewer write transactions</h2>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 02 · Outside-Tx Open-Weight LLM + Cross-Replica Stop Generating</span>
+            <span>0 ms PG 17 Pool Hold During Inference</span>
+          </div>
+          <div class="diagram-body">
+            <svg role="img" aria-label="Diagram comparing compile-time outside-transaction LLM inference in Prepare with 0 ms DB hold followed by sub-millisecond Process commit under PG 17 FORCE RLS, alongside mtc-realtime WatchCancel and CancelBus aborting an upstream HTTP/2 inference stream across pods." viewBox="0 0 920 270" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr-a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--accent)"/>
+                </marker>
+                <marker id="arr-s2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--signal)"/>
+                </marker>
+              </defs>
+
+              <!-- Track A: Sync Triage -->
+              <text x="20" y="26" fill="var(--accent)" font-family="var(--mono)" font-size="12" font-weight="700">A. SYNC LLM TRIAGE (POST /guest-reviews/triage &rarr; 202 TRACKED)</text>
+              <rect x="20" y="40" width="230" height="82" fill="var(--surface)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="135" y="64" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="700" text-anchor="middle">Prepare(ctx, services, in)</text>
+              <text x="135" y="84" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Calls open-weight model (1.5–3s)</text>
+              <text x="135" y="106" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">0 ms PG 17 pool hold</text>
+
+              <line x1="250" y1="81" x2="310" y2="81" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-a2)"/>
+              <text x="280" y="72" fill="var(--muted)" font-family="var(--mono)" font-size="10.5" text-anchor="middle">Prepared</text>
+
+              <rect x="314" y="40" width="266" height="82" fill="var(--paper)" stroke="var(--rule)" stroke-width="1.5"/>
+              <text x="447" y="64" fill="var(--ink)" font-family="var(--mono)" font-size="12.5" font-weight="700" text-anchor="middle">Process(ctx, env, in, prep)</text>
+              <text x="447" y="84" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">env.Tx has NO service clients (compile wall)</text>
+              <text x="447" y="106" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" text-anchor="middle">Sub-ms commit under PG 17 FORCE RLS</text>
+
+              <rect x="612" y="40" width="288" height="82" fill="var(--signal-soft)" stroke="var(--signal)" stroke-width="1.5" stroke-dasharray="4 3"/>
+              <text x="756" y="66" fill="var(--signal)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">ILLEGAL: services.* inside Process</text>
+              <text x="756" y="88" fill="var(--ink)" font-family="var(--body)" font-size="12" text-anchor="middle">Rejected by Go compiler + AST call-graph</text>
+              <text x="756" y="108" fill="var(--muted)" font-family="var(--mono)" font-size="11" text-anchor="middle">Zero code-review folklore needed</text>
+
+              <!-- Track B: Streaming Cancel -->
+              <text x="20" y="158" fill="var(--signal)" font-family="var(--mono)" font-size="12" font-weight="700">B. CROSS-REPLICA "STOP GENERATING" (MTC-REALTIME)</text>
+              <rect x="20" y="172" width="230" height="78" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <text x="135" y="196" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">Pod A · POST /realtime/cancel</text>
+              <text x="135" y="216" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Verifies caller tenant == stream tenant</text>
+              <text x="135" y="236" fill="var(--signal)" font-family="var(--mono)" font-size="11" text-anchor="middle">Tenant B cannot cancel Tenant A</text>
+
+              <line x1="250" y1="211" x2="310" y2="211" stroke="var(--signal)" stroke-width="2" marker-end="url(#arr-s2)"/>
+              <text x="280" y="202" fill="var(--muted)" font-family="var(--mono)" font-size="10.5" text-anchor="middle">CancelBus</text>
+
+              <rect x="314" y="172" width="266" height="78" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="447" y="196" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">Pod B · hub.WatchCancel(ctx)</text>
+              <text x="447" y="216" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Cancels upstream HTTP/2 request ctx</text>
+              <text x="447" y="236" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" text-anchor="middle">Halts token stream immediately</text>
+
+              <line x1="580" y1="211" x2="610" y2="211" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-a2)"/>
+
+              <rect x="614" y="172" width="286" height="78" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <text x="757" y="196" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">Circle 3 · vLLM / SGLang / API</text>
+              <text x="757" y="216" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Detects HTTP/2 stream disconnect</text>
+              <text x="757" y="236" fill="var(--muted)" font-family="var(--mono)" font-size="11" text-anchor="middle">Aborts decode &amp; frees GPU KV-cache</text>
+            </svg>
+          </div>
+          <figcaption>Figure 02: Compile-time separation keeps slow LLM inference strictly outside PostgreSQL 17 transactions, while cross-replica cancellation terminates upstream streams cleanly.</figcaption>
+        </figure>
+
+        <figure class="diagram">
+          <div class="diagram-head">
+            <span>Figure 03 · High-Frequency Write Coalescing (mtc-coalesce@v0.1.0)</span>
+            <span>4,001 Ops &rarr; &gt;50× Fewer PG 17 Txns</span>
+          </div>
+          <div class="diagram-body">
+            <svg role="img" aria-label="Diagram showing 4,001 concurrent tenant impression increments entering work ask with 0 DB transactions, folding in bounded per-tenant memory inside mtc-coalesce, and flushing via a single-RTT BEGIN plus set_config plus UNNEST transaction under PG 17 FORCE RLS or horizontally to mtc-kafka." viewBox="0 0 920 220" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr-a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0 1 L9 5 L0 9 z" fill="var(--accent)"/>
+                </marker>
+              </defs>
+
+              <rect x="20" y="34" width="210" height="148" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <text x="125" y="60" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">POST /impressions</text>
+              <text x="125" y="82" fill="var(--accent)" font-family="var(--mono)" font-size="11.5" font-weight="700" text-anchor="middle">work: "ask" (0 DB tx)</text>
+              <text x="125" y="106" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Full JWT auth + tenant check</text>
+              <text x="125" y="126" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">4,001 concurrent bursts</text>
+              <text x="125" y="150" fill="var(--muted)" font-family="var(--mono)" font-size="11" text-anchor="middle">Zero row locks on request path</text>
+
+              <line x1="230" y1="108" x2="278" y2="108" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-a3)"/>
+
+              <rect x="282" y="34" width="276" height="148" fill="var(--paper)" stroke="var(--accent)" stroke-width="1.5"/>
+              <text x="420" y="60" fill="var(--accent)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">mtc-coalesce (Bounded Fold)</text>
+              <text x="420" y="84" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" text-anchor="middle">AddInt64 · MaxInt64 · Latest</text>
+              <text x="420" y="106" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Per-tenant key cap + failure re-merge</text>
+              <text x="420" y="126" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">Graceful Close(ctx) drain + OTel metrics</text>
+              <rect x="298" y="142" width="244" height="26" fill="var(--signal-soft)" stroke="var(--signal)" stroke-width="1"/>
+              <text x="420" y="159" fill="var(--signal)" font-family="var(--mono)" font-size="10.5" font-weight="700" text-anchor="middle">250ms volatile window — never for money</text>
+
+              <line x1="558" y1="108" x2="606" y2="108" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr-a3)"/>
+
+              <rect x="610" y="34" width="290" height="148" fill="var(--surface)" stroke="var(--rule)" stroke-width="1.5"/>
+              <text x="755" y="60" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700" text-anchor="middle">Pluggable Flush Seam</text>
+              <text x="755" y="86" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" text-anchor="middle">PG 17: BEGIN + set_config + UNNEST</text>
+              <text x="755" y="106" fill="var(--muted)" font-family="var(--body)" font-size="12" text-anchor="middle">1 tx / tenant / window under FORCE RLS</text>
+              <line x1="630" y1="124" x2="880" y2="124" stroke="var(--line)"/>
+              <text x="755" y="146" fill="var(--accent)" font-family="var(--mono)" font-size="11" font-weight="700" text-anchor="middle">Celebrity scale: shard key or mtc-kafka</text>
+              <text x="755" y="166" fill="var(--muted)" font-family="var(--body)" font-size="11.5" text-anchor="middle">Same feature contract · 0 handler rewrites</text>
+            </svg>
+          </div>
+          <figcaption>Figure 03: High-frequency non-financial writes fold in bounded memory before flushing atomically into PostgreSQL 17 (or Kafka at celebrity scale) without touching feature contracts.</figcaption>
+        </figure>
+      </section>
+
+      <section id="bugs" class="section alt">
+        <p class="section-label">05 / Real Production Receipts</p>
+        <h2>Three real bugs caught building this (not whiteboard theory)</h2>
+        <div class="prose">
+          <p>
+            Whiteboard boxes never fail. Real Go + PostgreSQL 17 integration suites do. Here are three real bugs our tests and compiler caught while shipping these patterns:
+          </p>
+        </div>
+
+        <div class="walls">
+          <div class="wall-card">
+            <div class="wall-num signal">Bug 01 · PG 17 FORCE RLS</div>
+            <h3>Bare <code>pool.SendBatch</code> breaks <code>set_config(..., true)</code></h3>
+            <p>
+              Queuing <code>SELECT set_config('app.tenant', $1, true)</code> and an <code>UNNEST</code> upsert on bare <code>pool.SendBatch</code> auto-commits statement #1 immediately, leaving statement #2 with an empty tenant and failing <code>FORCE RLS</code>. Fix: always wrap per-tenant flushes in explicit <code>pool.Begin</code> &rarr; <code>tx.SendBatch</code> &rarr; <code>tx.Commit</code>.
+            </p>
+          </div>
+          <div class="wall-card">
+            <div class="wall-num">Bug 02 · Pool Starvation</div>
+            <h3>LLM calls inside <code>Process</code> fail at compile time</h3>
+            <p>
+              A single 2.5s open-weight inference call inside a DB transaction kills a 32-connection pool at 40 concurrent users. Because <code>factory.Env</code> physically carries zero service clients, putting <code>services.ConciergeLlm</code> inside <code>Process</code> is a Go compile error — forcing inference into <code>Prepare</code> (0 ms DB hold).
+            </p>
+          </div>
+          <div class="wall-card">
+            <div class="wall-num signal">Bug 03 · Graceful Shutdown</div>
+            <h3>Closing HTTP before <code>hub.Close</code> hangs SSE</h3>
+            <p>
+              In <code>TestShowcaseRealtimeLLMStreamStopGenerating</code>, closing the HTTP server before <code>hub.Close(ctx)</code> stalled waiting on live SSE subscribers. Ordering <code>hub.Close</code> first (and draining <code>impressions.Close(flushCtx)</code> on host exit) dropped the test to <strong>0.03s under <code>-race</code></strong>.
+            </p>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>Why this matters beyond benchmarks:</strong> Good engineering tools should lower the barrier to entry, not erect elitist interview walls. When transaction boundaries, <code>FORCE RLS</code>, adaptive pool protection, write coalescing, and multi-protocol contracts (REST, GraphQL, Connect/gRPC) live inside inspectable Apache-2.0 building blocks, a working developer who never spent six months memorizing binary-tree trivia can ship production backends with real architectural rigor.
+        </div>
+      </section>
+
+      <section id="try-it" class="section">
+        <p class="section-label">06 / Inspect or Break It Live</p>
+        <h2>Verify every contract, X-Ray, and live PG 17 metric yourself</h2>
+        <div class="live-cta">
+          <div class="live-cta-main">
+            <h3>231 Endpoints · 4 Zero-Drift Protocols · 1 Compiler IR</h3>
+            <p class="prose">
+              Inspect the live 231-endpoint, 82-table reference service (<code>hotel-twin</code>) — auto-publishing zero-drift <code>openapi.json</code>, <code>client.ts</code>, <code>schema.graphql</code>, and 241-RPC <code>service.proto</code> on every push — or deploy a fresh PostgreSQL 17 + <code>FORCE RLS</code> starter in one click.
+            </p>
+            <div class="cta-actions">
+              <a class="btn primary" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Open 231-Endpoint X-Ray ↗</a>
+              <a class="btn" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy 1-Click Starter ↗</a>
+              <a class="btn" href="../../#ecosystem">Read Ecosystem Guide</a>
+            </div>
+          </div>
+          <div class="live-cta-side">
+            <ul class="live-links">
+              <li>
+                <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener">241-RPC Zero-Drift <code>service.proto</code> ↗</a>
+                <small>Generated by <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.0</code></a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code></a></small>
+              </li>
+              <li>
+                <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Operations Dashboard ↗</a>
+                <small>Real-time <code>db_pool_*</code>, <code>mtc_guard_*</code>, and <code>mtc_coalesce_*</code> telemetry</small>
+              </li>
+              <li>
+                <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>everything-dies/mtc-coalesce</code> ↗</a>
+                <small>Bounded per-tenant write coalescer (&gt;50× fewer PG 17 txns)</small>
+              </li>
+              <li>
+                <a href="../hard-harness/">Read Article 01: Hard Harness Beats Prompt Engineering &rarr;</a>
+                <small>16.7% &rarr; 95.8% pass rate (+79.2 pts) &amp; 1,637-token card vs. QLoRA</small>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </article>
+
+    <footer class="site-footer">
+      <span>Mechanization Takes Command (<code>mtc@v0.18.0</code>) · Apache-2.0</span>
+      <span><a href="../../">Architecture Guide</a> · <a href="../hard-harness/">Article 01</a> · <a href="../../changelog/">Changelog</a> · <a href="../../llms.txt"><code>llms.txt</code></a></span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(() => {
+  const key = 'mtc-guide-scheme';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const btn = document.getElementById('theme-toggle');
+  if (meta && btn) {
+    const systemScheme = () => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    const apply = (val) => {
+      meta.content = (val === 'light' || val === 'dark') ? val : 'light dark';
+    };
+    btn.addEventListener('click', () => {
+      let stored = null;
+      try { stored = localStorage.getItem(key); } catch {}
+      const rendered = (stored === 'light' || stored === 'dark') ? stored : systemScheme();
+      const target = rendered === 'dark' ? 'light' : 'dark';
+      if (target === systemScheme()) {
+        try { localStorage.removeItem(key); } catch {}
+        apply(null);
+      } else {
+        try { localStorage.setItem(key, target); } catch {}
+        apply(target);
+      }
+    });
+    window.addEventListener('storage', (e) => {
+      if (e.key === key) apply(e.newValue);
+    });
+  }
+
+  const links = [...document.querySelectorAll('.rail a[href^="#"]')];
+  const sections = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          for (const a of links) a.removeAttribute('aria-current');
+          const active = links.find(a => a.getAttribute('href') === '#' + entry.target.id);
+          if (active) active.setAttribute('aria-current', 'location');
+        }
+      }
+    }, { rootMargin: '-18% 0px -68% 0px' });
+    sections.forEach(s => io.observe(s));
+  }
+})();
+</script>
+</body>
+</html>

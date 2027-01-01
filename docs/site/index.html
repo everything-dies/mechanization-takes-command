@@ -775,6 +775,54 @@ td.num {
   html { scroll-behavior: auto; }
   .panel.revealing .panel-inner { animation: none; }
 }
+
+/* Table styles */
+.table-wrapper {
+  overflow-x: auto;
+  container-type: inline-size;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  margin: 1.5rem 0;
+}
+.responsive-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font: 14px var(--body);
+}
+.responsive-table th, .responsive-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.responsive-table thead th {
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+  color: var(--ink);
+  z-index: 10;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0;
+}
+@container (width < 680px) {
+  .responsive-table thead { display: none; }
+  .responsive-table tr { display: block; border-bottom: 2px solid var(--line); }
+  .responsive-table th, .responsive-table td { display: block; text-align: right; border-bottom: 1px solid var(--line); position: relative; padding-left: 50%; }
+  .responsive-table th[scope="row"] { text-align: left; background: var(--surface); padding-left: 16px; }
+  .responsive-table td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 16px;
+    width: calc(50% - 32px);
+    white-space: nowrap;
+    text-align: left;
+    font-weight: 600;
+    color: var(--muted);
+  }
+}
+
 </style>
 <style id="anatomy-kit">
 .iso{
@@ -1632,8 +1680,9 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       <span class="brand-tag">v0.18.0 · Go 1.27.5 · PG 17</span>
     </div>
     <div class="top-actions">
-      <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 10</span>
+      <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 11</span>
       <a class="top-link" href="./articles/hard-harness/">Article 01</a>
+      <a class="top-link" href="./articles/whiteboard-theater/">Article 02</a>
       <a class="top-link" href="./changelog/">Changelog</a>
       <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mtc Repo ↗</a>
@@ -1657,19 +1706,20 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       <li><a href="#data"><span>04</span> Store &amp; Forced RLS</a></li>
       <li><a href="#durability"><span>05</span> Crash &amp; Outbox Proof</a></li>
       <li><a href="#pipeline"><span>06</span> Tooling &amp; Scale PRs</a></li>
-      <li><a href="#benchmarks"><span>07</span> Numbers &amp; Trade-offs</a></li>
-      <li><a href="#faq"><span>08</span> Skeptic FAQ</a></li>
-      <li data-house><a href="#merzbow"><span>09</span> Merzbow &amp; the Animals</a></li>
+      <li><a href="#ecosystem"><span>07</span> Ecosystem &amp; Plug-Ins</a></li>
+      <li><a href="#benchmarks"><span>08</span> Numbers &amp; Trade-offs</a></li>
+      <li><a href="#faq"><span>09</span> Skeptic FAQ</a></li>
+      <li data-house><a href="#merzbow"><span>10</span> Merzbow &amp; the Animals</a></li>
     </ol>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
       Release: <code>mtc@v0.18.0</code> (<a href="./changelog/">Changelog</a>)<br>
-      Core: zero vendor SDKs · 9 official Circle 2 satellites<br>
+      Core: zero vendor SDKs · 10 official Circle 2 satellites<br>
       Linux CI: green (PG 17) · 0 <code>nolint</code><br>
       Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
       Consumer: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin X-Ray ↗</a><br>
       Telemetry: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a><br>
-      Essays: <a href="./articles/hard-harness/">Article 01 →</a>
+      Essays: <a href="./articles/hard-harness/">Article 01</a> · <a href="./articles/whiteboard-theater/">Article 02 →</a>
     </div>
   </aside>
 
@@ -1689,7 +1739,8 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
           </div>
           <div class="live-strip" aria-label="Live demos and primary reading">
             <a class="live-pill primary" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy 1-Click Starter ↗</a>
-            <a class="live-pill" href="./articles/hard-harness/">Article 01: Hard Harness →</a>
+            <a class="live-pill" href="./articles/hard-harness/">Article 01: Hard Harness</a>
+            <a class="live-pill" href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater →</a>
             <a class="live-pill" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live 229-Endpoint X-Ray ↗</a>
             <a class="live-pill" href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Ops ↗</a>
             <a class="live-pill" href="https://api.hotel-twin.everything-dies.org/readyz" target="_blank" rel="noopener">Live PG 17 API ↗</a>
@@ -2813,8 +2864,118 @@ mtc architecture &amp; invariant audit
       </div>
     </section>
 
-        <section id="benchmarks" class="band">
-      <div class="kicker">07 / Measured Performance &amp; Honest Trade-offs</div>
+    <section id="ecosystem" class="band">
+      <div class="kicker">07 / Three-Circle Ecosystem &amp; Plug-In Seams</div>
+      <h2>Plug in protocols, load-shedders, and queues — without touching core.</h2>
+      <p class="muted">
+        Frameworks rot when every protocol, cloud SDK, and scale pattern gets bolted into core. <code>mtc</code> stays small and zero-reflection by enforcing a strict <strong>Three-Circle Architecture</strong>: Circle 1 (this repository) owns the contract compiler, compile-time transaction wall, PostgreSQL 17 <code>FORCE RLS</code> checks, and transactional outbox. Everything else plugs in as an independent Circle 2 Go module through exactly <strong>four narrow seams</strong> — or stays in specialized Circle 3 infrastructure fed by the outbox.
+      </p>
+
+      <div class="codebox" style="margin-top:16px">
+        <div class="codebox-head"><span>cmd/host/main.go — Composing Circle 2 satellites with 0 bytes of feature diff</span><span>Real host wiring (hotel-twin)</span></div>
+<pre><code><span class="c-muted">// 1. Install any official satellite: go tool mtc add guard | coalesce | grpc</span>
+guard := mtcguard.New(mtcguard.Config{InitialLimit: 64, MaxTenantShare: 0.40, PoolSaturation: poolSat})
+impressions, _ := mtccoalesce.New(mtccoalesce.Config[int64]{MaxKeys: 10_000, FlushInterval: 250 * time.Millisecond, Merge: mtccoalesce.AddInt64, Flush: flushTenantUNNEST})
+
+settings.OnPool = func(pool *pgxpool.Pool) { dbPool.Store(pool) }
+settings.RegisterMetrics = registerBoth(guard, impressions) <span class="c-muted">// exports mtc_guard_* + mtc_coalesce_* on /metrics</span>
+settings.WrapHandler = guard.Wrap                           <span class="c-muted">// or compose mtc-auth, mtc-realtime, mtc-graphql, mtc-grpc</span>
+
+err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPolicies(), func(deps platform.Dependencies) (app.Services, error) {
+    services, err := app.ConfiguredServices(deps)
+    services.ConciergeLlm = app.NewConciergeLlm(conciergellm.NewFromEnv())
+    services.ListingImpressions = app.NewListingImpressions(listingimpressions.New(impressions))
+    return services, err
+}, postgres.WithMigrations(migrations.Files))</code></pre>
+      </div>
+
+      <p class="muted" style="margin-top:14px">
+        <strong>The 4 Narrow Seams:</strong> (1) <code>host.Settings.WrapHandler</code> for transport/auth/load-shedding wrappers; (2) <code>host.Settings.OnPool</code> + <code>RegisterMetrics</code> for live <code>pgxpool.Stat()</code> feedback and OTel metrics; (3) <code>OpenFiles</code> / <code>OpenQueue</code> / <code>OpenTopicSink</code> for storage and messaging backends; and (4) <code>protocol: "adapter"</code> / <code>"grpc"</code> + the deterministic Compiler IR (<code>openapi.json</code> + <code>anatomy.json</code>) for zero-drift GraphQL, Connect/gRPC, and external model clients.
+      </p>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="table-caption-sat">
+        <table>
+          <caption id="table-caption-sat" class="sr-only">10 Official Circle 2 Satellites</caption>
+          <thead>
+            <tr>
+              <th scope="col">Satellite</th>
+              <th scope="col">Plug-In Seam</th>
+              <th scope="col">Capability</th>
+              <th scope="col">Install Command</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-guard" target="_blank" rel="noopener">mtc-guard ↗</a></th>
+              <td><code>WrapHandler</code> + <code>OnPool</code> + <code>RegisterMetrics</code></td>
+              <td>AIMD adaptive concurrency load-shedding and per-tenant bulkheads fed by live <code>pgxpool.Stat()</code></td>
+              <td><code>go tool mtc add guard</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener">mtc-coalesce ↗</a></th>
+              <td><code>RegisterMetrics</code> + <code>protocol: "adapter"</code> + <code>pgx.Tx</code></td>
+              <td>Bounded per-tenant write coalescing (<code>AddInt64</code>, <code>MaxInt64</code>, <code>Latest</code>) with atomic PG 17 <code>UNNEST</code> or Kafka flushes</td>
+              <td><code>go tool mtc add coalesce</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-auth" target="_blank" rel="noopener">mtc-auth ↗</a></th>
+              <td><code>WrapHandler</code></td>
+              <td>OIDC/OAuth 2.1 PKCE BFF with <code>__Host-</code> <code>HttpOnly</code> cookies, PG 17 single-flight refresh rotation, and Step-Up MFA</td>
+              <td><code>go tool mtc add auth</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-approvals" target="_blank" rel="noopener">mtc-approvals ↗</a></th>
+              <td><code>platform.Tx</code> / <code>pgx.Tx</code></td>
+              <td>Per-tenant dynamic quorum approval chains and mechanical anti-self-approval enforcement</td>
+              <td><code>go tool mtc add approvals</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-realtime" target="_blank" rel="noopener">mtc-realtime ↗</a></th>
+              <td><code>WrapHandler</code> + <code>platform.Sink</code></td>
+              <td>Tenant-isolated WebSockets/SSE with <code>Last-Event-ID</code> replay and cross-replica stream cancellation (<code>WatchCancel</code> / <code>CancelBus</code>)</td>
+              <td><code>go tool mtc add realtime</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-graphql" target="_blank" rel="noopener">mtc-graphql ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code> + <code>anatomy.json</code>) + <code>WrapHandler</code></td>
+              <td>Zero-drift GraphQL SDL compiler and in-process gateway inheriting auth, Step-Up MFA, and <code>FORCE RLS</code></td>
+              <td><code>go tool mtc add graphql</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener">mtc-grpc ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code> + <code>anatomy.json</code>) + <code>WrapHandler</code></td>
+              <td>Zero-drift <code>proto3</code> compiler (<code>-check</code>) and Connect/gRPC/gRPC-Web binary Protobuf gateway with RFC 9457 error mapping</td>
+              <td><code>go tool mtc add grpc</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-blob" target="_blank" rel="noopener">mtc-blob ↗</a></th>
+              <td><code>OpenFiles</code></td>
+              <td>Object storage buckets (S3, GCS, Azure, file, memory) and presigned URLs via <code>gocloud.dev/blob</code></td>
+              <td><code>go tool mtc add blob</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-kafka" target="_blank" rel="noopener">mtc-kafka ↗</a></th>
+              <td><code>OpenTopicSink</code></td>
+              <td>Apache Kafka transactional outbox topic sink</td>
+              <td><code>go tool mtc add kafka</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-pubsub" target="_blank" rel="noopener">mtc-pubsub ↗</a></th>
+              <td><code>OpenQueue</code> + <code>OpenTopicSink</code></td>
+              <td>Google Cloud Pub/Sub pull subscription runner and outbox topic sink</td>
+              <td><code>go tool mtc add pubsub</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>Multi-Protocol &amp; Scale Proof on <code>hotel-twin</code> (231 endpoints, 82 PG 17 tables):</strong>
+        Adding <code>mtc-coalesce@v0.1.0</code>, <code>mtc-grpc@v0.1.0</code> (241 generated RPCs in <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener"><code>service.proto</code> ↗</a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code> ↗</a>), and an outside-tx open-weight LLM adapter produced <strong>0 bytes of unintended diff across all existing features</strong> and <strong>0 changes to Circle 1 core</strong>. Read the full breakdown in <a href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater vs. Real Backends →</a>
+      </div>
+    </section>
+        <section id="benchmarks" class="band alt">
+      <div class="kicker">08 / Measured Performance &amp; Honest Trade-offs</div>
       <h2>Single-digit microseconds of framework tax. Real PostgreSQL ceilings.</h2>
       <p class="muted">
         Every number below is reproducible from <code>factory/bench_test.go</code> (<code>-count=3 -benchtime=2s</code> on local Apple Silicon + Docker PostgreSQL 17.5). These are single-container local measurements — not cloud production SLOs — designed to isolate framework dispatch overhead cleanly from database I/O.
@@ -2909,8 +3070,8 @@ mtc architecture &amp; invariant audit
       </div>
     </section>
 
-        <section id="faq" class="band alt">
-      <div class="kicker">08 / Backend Skeptic FAQ</div>
+        <section id="faq" class="band">
+      <div class="kicker">09 / Backend Skeptic FAQ</div>
       <div class="faq-head">
         <div>
           <h2>Questions every senior Go engineer asks first.</h2>
@@ -2971,8 +3132,8 @@ mtc architecture &amp; invariant audit
     </section>
 
 
-        <section id="merzbow" class="band" data-sheet>
-      <div class="kicker" data-house>09 / Merzbow &amp; the Animals</div>
+        <section id="merzbow" class="band alt" data-sheet>
+      <div class="kicker" data-house>10 / Merzbow &amp; the Animals</div>
       <h2 data-house>The noise is for the animals.</h2>
       <div class="mz-grid">
         <div class="mz-story" data-house>

@@ -1,0 +1,14 @@
+docs/site/articles/whiteboard-theater/index.html
+  h_c82b19fdcb9818 1141,1144,1147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5d84738faeff9a1596684b9789ecc14c87fa669f",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

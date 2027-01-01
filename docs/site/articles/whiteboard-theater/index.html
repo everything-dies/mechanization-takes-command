@@ -638,7 +638,9 @@ tbody th {
     </nav>
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
-      Core: <code>mtc@v0.18.0</code> · 10 satellites<br>
+      Core: <a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener"><code>mtc@v0.18.0</code></a> · 10 satellites<br>
+      Blueprints: <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener">9/9 Runnable CI ↗</a><br>
+      9-Design X-Ray: <a href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">Live WebGL2 ↗</a><br>
       Showcase: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin (231 ops)</a><br>
       Contracts: <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener">241 gRPC RPCs ↗</a><br>
       Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
@@ -662,6 +664,11 @@ tbody th {
 
         <div class="kpi-strip" aria-label="Key architectural receipts">
           <div class="kpi">
+            <div class="kpi-val">9 / 9</div>
+            <div class="kpi-lbl">Runnable Blueprints</div>
+            <div class="kpi-sub">Live CI on PostGIS 17, S3, Meilisearch &amp; FFmpeg</div>
+          </div>
+          <div class="kpi">
             <div class="kpi-val">4 seams</div>
             <div class="kpi-lbl">10 Circle 2 Satellites</div>
             <div class="kpi-sub">Zero new core kinds; zero vendor SDKs in core</div>
@@ -669,17 +676,12 @@ tbody th {
           <div class="kpi">
             <div class="kpi-val">&gt;50×</div>
             <div class="kpi-lbl">Fewer PG 17 Txns</div>
-            <div class="kpi-sub">4,001 concurrent writes coalesced under <code>FORCE RLS</code></div>
+            <div class="kpi-sub">16-bucket striping + <code>UNNEST</code> under <code>FORCE RLS</code></div>
           </div>
           <div class="kpi">
-            <div class="kpi-val">0 ms</div>
+            <div class="kpi-val signal">0 ms</div>
             <div class="kpi-lbl">DB Pool Hold on LLM</div>
             <div class="kpi-sub">Compile-time enforced via <code>Prepare</code> → <code>Process</code></div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-val signal">0 bytes</div>
-            <div class="kpi-lbl">Feature Diff on Plug-In</div>
-            <div class="kpi-sub">Adding <code>mtc-coalesce</code> + <code>mtc-grpc</code> on 231 endpoints</div>
           </div>
         </div>
       </header>
@@ -702,9 +704,9 @@ tbody th {
           </p>
           <ul>
             <li>holding a PostgreSQL connection open across a 2.5-second external HTTP or LLM call,</li>
-            <li>forgetting <code>WHERE tenant_id = $1</code> on a secondary join,</li>
+            <li>forgetting <code>WHERE tenant_id = $1</code> on a secondary join instead of enforcing <a href="https://www.postgresql.org/docs/17/ddl-rowsecurity.html" target="_blank" rel="noopener">PostgreSQL 17 <code>FORCE ROW LEVEL SECURITY</code></a>,</li>
             <li>letting 4,000 concurrent counter increments serialize on one database row lock,</li>
-            <li>letting one noisy tenant starve <code>pgxpool</code> for every unrelated customer, or</li>
+            <li>letting one noisy tenant starve <a href="https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool" target="_blank" rel="noopener"><code>pgxpool</code></a> for every unrelated customer, or</li>
             <li>bolting so much magic into a "God Framework" that nobody can upgrade or reason about it six months later.</li>
           </ul>
         </div>
@@ -718,14 +720,17 @@ tbody th {
             No single binary on earth breaks the laws of physics. Even Meta, Airbnb, Uber, and OpenAI do <strong>not</strong> solve these nine problems inside one single-primary database row or inside one bloated API framework. They solve them by composing <strong>strict, boring transactional control planes</strong> with <strong>horizontally scalable, specialized data planes</strong>.
           </p>
           <p>
-            When we stress-tested <strong>Mechanization Takes Command (<code>mtc</code>, Apache-2.0)</strong> against all nine prompts, we didn't shrink our ambition into a toy safe zone — and we didn't pretend a Go + PG 17 core replaces Meta's TAO, FFmpeg, or a GPU scheduler. Instead, we proved that the exact architectures hyperscalers actually run map cleanly onto our <strong>Three-Circle Architecture</strong>:
+            When we stress-tested <strong><a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">Mechanization Takes Command (<code>mtc</code>, Apache-2.0)</a></strong> against all nine prompts — and shipped all nine as real, CI-verified runnable stacks in <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener"><code>everything-dies/mtc-blueprints</code></a> — we didn't shrink our ambition into a toy safe zone, and we didn't pretend a Go + PG 17 core replaces Meta's TAO, FFmpeg, or a GPU scheduler. Instead, we proved that the exact architectures real production teams run map cleanly onto our <strong>Three-Circle Architecture</strong>:
           </p>
           <ul>
-            <li><strong>Regional reservation sharding (Airbnb):</strong> Global active-active 2PC across continents doesn't exist in production; real booking systems shard by region/property to one authoritative primary — which is literally <code>mtc</code>'s native <code>tenants.region</code> + PG 17 <code>EXCLUDE USING gist</code> + <code>mtc-guard</code> AIMD pool protection.</li>
-            <li><strong>End-to-end LLM cancellation (ChatGPT Stop Generating):</strong> Real inference engines (vLLM, SGLang, TensorRT-LLM) evict GPU KV-cache the moment the upstream HTTP/2 stream disconnects — which <code>mtc-realtime</code>'s cross-replica <code>CancelBus</code> + <code>WatchCancel</code> triggers deterministically while keeping <strong>0 ms DB pool hold</strong>.</li>
-            <li><strong>Hot counters &amp; checkpoints (Instagram / WhatsApp / Netflix):</strong> <code>mtc-coalesce</code> folds bursts outside the transaction wall (&gt;50× fewer PG 17 txns), explicitly trading a bounded 250ms volatile window (never for financial ledgers) — and when one celebrity key saturates a single Postgres row across 50 pods, its pluggable <code>Flush</code> seam switches cleanly to sharded buckets or <code>mtc-kafka</code> with zero feature rewrites.</li>
-            <li><strong>Control-plane vs. data-plane splits (Uber / Dropbox / Google / YouTube):</strong> Even Google and Dropbox don't run video encoders, CDN edge caches, or 5 GB client Rabin chunkers inside their API pods. <code>mtc</code> owns the transactional control plane (<code>flow</code> + <code>mtc-blob</code> presigned URLs + TLA+-verified outbox) and hands off cleanly to Circle 3 engines.</li>
+            <li><strong>Regional reservation sharding (Airbnb):</strong> Global active-active 2PC across continents hits the speed of light; real booking systems shard by region/property to one authoritative primary — which is literally <code>mtc</code>'s native <code>tenants.region</code> + PostgreSQL 17 <a href="https://www.postgresql.org/docs/17/ddl-constraints.html#DDL-CONSTRAINTS-EXCLUSION" target="_blank" rel="noopener"><code>EXCLUDE USING gist</code></a> (<a href="https://www.postgresql.org/docs/17/btree-gist.html" target="_blank" rel="noopener"><code>btree_gist</code></a>) + <a href="https://github.com/everything-dies/mtc-guard" target="_blank" rel="noopener"><code>mtc-guard</code></a> AIMD pool protection.</li>
+            <li><strong>End-to-end LLM cancellation (ChatGPT Stop Generating):</strong> Real inference engines (<a href="https://docs.vllm.ai/" target="_blank" rel="noopener">vLLM</a>, <a href="https://docs.sglang.ai/" target="_blank" rel="noopener">SGLang</a>, TensorRT-LLM) evict GPU KV-cache the moment the upstream HTTP/2 stream disconnects — which <a href="https://github.com/everything-dies/mtc-realtime" target="_blank" rel="noopener"><code>mtc-realtime@v0.2.0</code></a>'s zero-Redis <a href="https://www.postgresql.org/docs/17/sql-listen.html" target="_blank" rel="noopener">PostgreSQL <code>LISTEN/NOTIFY</code></a> <code>pgbus</code> + <code>WatchCancel</code> triggers across pods while keeping <strong>0 ms DB pool hold</strong>.</li>
+            <li><strong>Hot counters &amp; checkpoints (Instagram / WhatsApp / Netflix):</strong> <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a> folds bursts outside the transaction wall with <strong>16-bucket hot-key striping</strong> (<code>Config.Shards</code>, &gt;50× fewer PG 17 txns), explicitly trading a bounded 250ms volatile window (never for financial ledgers) — and its pluggable <code>Flush</code> seam switches cleanly to <a href="https://github.com/everything-dies/mtc-kafka" target="_blank" rel="noopener"><code>mtc-kafka</code></a> once a single primary isn't enough.</li>
+            <li><strong>Control-plane vs. data-plane splits (Uber / Dropbox / Google / YouTube):</strong> Even Google and Dropbox don't run <a href="https://ffmpeg.org/ffmpeg-formats.html#hls-2" target="_blank" rel="noopener">FFmpeg HLS</a> encoders, CDN edge caches, or 5 GB file proxies inside API pods. <code>mtc</code> owns the transactional control plane (<a href="https://github.com/everything-dies/mtc-blob" target="_blank" rel="noopener"><code>mtc-blob</code></a> / <a href="https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html" target="_blank" rel="noopener">S3 SigV4 presigned URLs</a> + <a href="https://lamport.azurewebsites.net/tla/tla.html" target="_blank" rel="noopener">TLA+</a>-verified transactional outbox) and allies cleanly with Circle 3 community giants (<a href="https://postgis.net/docs/ST_DWithin.html" target="_blank" rel="noopener">PostGIS 3.5</a>, <a href="https://www.meilisearch.com/docs" target="_blank" rel="noopener">Meilisearch</a>, RustFS/S3, FFmpeg).</li>
           </ul>
+          <div class="callout">
+            <strong>Physics vs. Boundaries vs. Language:</strong> Almost none of the ceilings below are Go language limitations — and none are design dead-ends. Single-primary row locks, the 250ms durability trade-off, and inter-continental speed-of-light RTT are laws of physics in Go, Rust, or C++ alike. Keeping video codecs, global search Tries, and 5 GB uploads in Circle 3 is deliberate discipline so the same contract architecture scales cleanly from <strong>1 to 1,000 to 1,000,000</strong> without mutating into a God Framework.
+          </div>
         </div>
       </section>
 
@@ -847,7 +852,7 @@ tbody th {
 
         <div class="prose">
           <p>
-            <strong>The live receipt:</strong> On our 231-endpoint, 82-table reference service (<code>hotel-twin</code>), we plugged in <code>mtc-coalesce@v0.1.0</code>, <code>mtc-grpc@v0.1.0</code> (241 generated proto3 RPCs + Connect/gRPC binary Protobuf gateway alongside 238+ GraphQL operations from the exact same Compiler IR), and an env-switchable open-weight LLM adapter — with <strong>0 bytes of diff across all existing generated features</strong> and <strong>0 edits to Circle 1 runtime core</strong>.
+            <strong>The live receipt:</strong> On our 231-endpoint, 82-table reference service (<a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener"><code>hotel-twin</code></a>), we plugged in <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a>, <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.0</code></a> (241 generated proto3 RPCs + <a href="https://connectrpc.com/" target="_blank" rel="noopener">Connect</a> / <a href="https://grpc.io/" target="_blank" rel="noopener">gRPC</a> binary Protobuf gateway with <a href="https://www.rfc-editor.org/rfc/rfc9457" target="_blank" rel="noopener">RFC 9457</a> error mapping alongside 238+ <a href="https://github.com/everything-dies/mtc-graphql" target="_blank" rel="noopener">GraphQL</a> operations from the exact same Compiler IR), and an env-switchable open-weight LLM adapter — with <strong>0 bytes of diff across all existing generated features</strong> and <strong>0 edits to Circle 1 runtime core</strong>. See the full <a href="../../#ecosystem">Three-Circle Ecosystem &amp; Plug-In Seams guide</a>.
           </p>
         </div>
       </section>
@@ -875,67 +880,67 @@ tbody th {
             </thead>
             <tbody>
               <tr>
-                <th scope="row">1. Instagram Like Count</th>
-                <td data-label="Recurring Primitive">Folding hot-key counter bursts outside the DB transaction before flushing batched deltas.</td>
-                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce@v0.1.0</code>) + <code>work: "ask"</code></td>
-                <td data-label="Verified PG 17 Receipt"><code>hotel-twin@6bbecfa</code>: 4,001 concurrent increments across 2 tenants &rarr; <strong>&gt;50× fewer PG 17 txns</strong> via single-RTT <code>UNNEST</code> under <code>FORCE RLS</code>.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Explicit 250ms volatile window (never for financial ledgers). Above one PG row's write ceiling across N pods, stripe the key <code>(tenant, id, shard)</code> or point <code>Config.Flush</code> at <code>mtc-kafka</code>.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/01-instagram-likes" target="_blank" rel="noopener">1. Instagram Like Count ↗</a></th>
+                <td data-label="Recurring Primitive">Folding hot-key counter bursts outside the DB transaction before flushing striped deltas.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a>, <code>Shards: 16</code>) + <code>work: "ask"</code></td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/01_instagram_likes_test.go" target="_blank" rel="noopener"><code>TestLikes01</code></a>: 2,000 concurrent likes across 2 tenants striped into 16 PG 17 buckets via <code>UNNEST</code> under <a href="https://www.postgresql.org/docs/17/ddl-rowsecurity.html" target="_blank" rel="noopener"><code>FORCE RLS</code></a> (<code>1.6s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path">Explicit 250ms volatile window (never for financial ledgers). Beyond one primary DB's write ceiling, point <code>Config.Flush</code> at <a href="https://github.com/everything-dies/mtc-kafka" target="_blank" rel="noopener"><code>mtc-kafka</code></a> with 0 handler edits.</td>
               </tr>
               <tr>
-                <th scope="row">2. WhatsApp Read Receipts</th>
-                <td data-label="Recurring Primitive">Monotonic read cursors (<code>GREATEST</code>) + ack batching + multi-device replay.</td>
-                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> <code>MaxInt64</code> + <code>mtc-realtime</code>)</td>
-                <td data-label="Verified PG 17 Receipt"><code>mtc-coalesce@v0.1.0</code> (<code>6123c3b</code>): <code>MaxInt64</code> combiner + failure re-merge with zero lost updates + <code>Last-Event-ID</code> replay.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Covers app-scale messaging/collaboration cleanly; regional sharding or Kafka fan-out scales beyond single-primary PG. Does not replace an E2EE Erlang/BEAM edge mesh.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/02-whatsapp-read-receipts" target="_blank" rel="noopener">2. WhatsApp Read Receipts ↗</a></th>
+                <td data-label="Recurring Primitive">Monotonic read cursors (<code>GREATEST</code>) + ack batching + cross-replica SSE fanout.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> <code>MaxInt64</code> + <a href="https://github.com/everything-dies/mtc-realtime" target="_blank" rel="noopener"><code>mtc-realtime@v0.2.0</code></a> <code>pgbus</code>)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/02_whatsapp_read_receipts_test.go" target="_blank" rel="noopener"><code>TestReceipts02</code></a>: out-of-order seqs <code>[5,12,7,20,14]</code> fold monotonically to <code>20</code> in PG 17 while Pod A fans out live via <a href="https://www.postgresql.org/docs/17/sql-listen.html" target="_blank" rel="noopener"><code>LISTEN/NOTIFY</code></a> to Pod B's SSE subscriber.</td>
+                <td data-label="Trade-Off &amp; Scale Path"><code>pgbus</code> carries &le;7.5 KB payloads up to ~5–10k msg/s on PG 17 alone; swap <code>EventBus</code> to NATS/Redis/Kafka at higher fanout. Does not replace an E2EE Erlang/BEAM edge mesh.</td>
               </tr>
               <tr>
-                <th scope="row">3. Netflix Continue Watching</th>
-                <td data-label="Recurring Primitive">Periodic playback checkpoints with write coalescing &amp; conflict resolution.</td>
-                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> <code>Latest</code> / <code>MaxInt64</code>)</td>
-                <td data-label="Verified PG 17 Receipt">Bounded per-tenant folding with <code>FlushOnFull</code> / <code>RejectOnFull</code> backpressure and graceful drain on <code>Close(ctx)</code>.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/03-netflix-continue-watching" target="_blank" rel="noopener">3. Netflix Continue Watching ↗</a></th>
+                <td data-label="Recurring Primitive">Periodic playback checkpoints with write coalescing &amp; stale-timestamp rejection.</td>
+                <td data-label="Where It Lives"><strong>Circle 2</strong> (<code>mtc-coalesce</code> monotonic <code>Merge</code> + graceful <code>Close</code> drain)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/03_netflix_continue_watching_test.go" target="_blank" rel="noopener"><code>TestPlayback03</code></a>: out-of-order timestamps fold in RAM and guard via <code>WHERE EXCLUDED.updated_ms &gt;= updated_ms</code> under <code>FORCE RLS</code> (<code>0.25s</code> CI).</td>
                 <td data-label="Trade-Off &amp; Scale Path">Acceptable bounded crash-loss window for 5s playback checkpoints; switch <code>Flush</code> to <code>mtc-kafka</code> for multi-region consumer aggregation.</td>
               </tr>
               <tr>
-                <th scope="row">4. Airbnb Reservations</th>
-                <td data-label="Recurring Primitive">Overlap exclusion + temporary holds + protecting <code>pgxpool</code> under flash contention.</td>
-                <td data-label="Where It Lives"><strong>Circle 1</strong> (PG 17) + <strong>Circle 2</strong> (<code>mtc-guard@v0.1.1</code>)</td>
-                <td data-label="Verified PG 17 Receipt">PG 17 <code>EXCLUDE USING gist</code> + <code>If-Match</code> (<code>428</code>/<code>412</code>) + auto <code>40001</code> retry + <code>flow</code> hold expiry + AIMD pool shedding.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/04-airbnb-reservations" target="_blank" rel="noopener">4. Airbnb Reservations ↗</a></th>
+                <td data-label="Recurring Primitive">Atomic date-range overlap exclusion + optimistic concurrency + AIMD pool shedding.</td>
+                <td data-label="Where It Lives"><strong>Circle 1</strong> (PG 17 <a href="https://www.postgresql.org/docs/17/btree-gist.html" target="_blank" rel="noopener"><code>btree_gist</code></a>) + <strong>Circle 2</strong> (<a href="https://github.com/everything-dies/mtc-guard" target="_blank" rel="noopener"><code>mtc-guard@v0.1.1</code></a>)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/04_airbnb_reservations_test.go" target="_blank" rel="noopener"><code>TestReservations04</code></a>: 10-way concurrent race &rarr; exactly 1 wins via <a href="https://www.postgresql.org/docs/17/ddl-constraints.html#DDL-CONSTRAINTS-EXCLUSION" target="_blank" rel="noopener"><code>EXCLUDE USING gist</code></a>, 9 rejected, stale version &rarr; <code>409</code>, tenant B books same dates cleanly (<code>0.29s</code> CI).</td>
                 <td data-label="Trade-Off &amp; Scale Path">Native regional tenant placement (<code>tenants.region</code>) — the exact regional-primary sharding architecture real booking platforms use instead of global 2PC.</td>
               </tr>
               <tr>
-                <th scope="row">5. ChatGPT Stop Generating</th>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/05-chatgpt-stop-generating" target="_blank" rel="noopener">5. ChatGPT Stop Generating ↗</a></th>
                 <td data-label="Recurring Primitive">0 ms DB pool hold during LLM inference + cross-replica cancel closing the upstream stream.</td>
-                <td data-label="Where It Lives"><strong>Circle 1</strong> (<code>Prepare</code> &rarr; <code>Process</code>) + <strong>Circle 2</strong> (<code>mtc-realtime</code>)</td>
-                <td data-label="Verified PG 17 Receipt"><code>hotel-twin@6bbecfa</code>: OpenAI-compatible open-weight inference outside tx + <code>TestShowcaseRealtimeLLMStreamStopGenerating</code> (<code>0.03s</code> <code>-race</code>).</td>
-                <td data-label="Trade-Off &amp; Scale Path"><code>WatchCancel</code> + <code>CancelBus</code> closes the upstream HTTP/2 inference stream immediately so vLLM/SGLang aborts generation and evicts KV-cache. GPU scheduling stays in Circle 3.</td>
+                <td data-label="Where It Lives"><strong>Circle 1</strong> (<code>Prepare</code> &rarr; <code>Process</code>) + <strong>Circle 2</strong> (<code>mtc-realtime@v0.2.0</code> <code>pgbus</code>)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/05_chatgpt_stop_generating_test.go" target="_blank" rel="noopener"><code>TestInference05</code></a>: tracked outside-tx LLM completion + Pod B canceling Pod A's SSE stream over PG 17 <code>LISTEN/NOTIFY</code>, proving upstream abort &amp; tenant isolation (<code>0.37s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path"><code>WatchCancel</code> + <code>CancelBus</code> closes the upstream HTTP/2 inference stream immediately so <a href="https://docs.vllm.ai/" target="_blank" rel="noopener">vLLM</a> / <a href="https://docs.sglang.ai/" target="_blank" rel="noopener">SGLang</a> aborts decode and evicts KV-cache. GPU scheduling stays in Circle 3.</td>
               </tr>
               <tr>
-                <th scope="row">6. Uber Live Location</th>
-                <td data-label="Recurring Primitive">Transactional geospatial dispatch state vs. raw 3-second GPS telemetry firehose.</td>
-                <td data-label="Where It Lives"><strong>Split:</strong> Control plane in <code>mtc</code> (PostGIS 3.5 + <code>mtc-realtime</code>); raw ring buffer in <strong>Circle 3</strong>.</td>
-                <td data-label="Verified PG 17 Receipt">PostGIS 3.5 native on PG 17 + <code>mtc-coalesce</code> <code>Latest</code> for matched checkpoints.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Never hammer relational ACID tables with raw multi-million-driver 3s GPS pings; keep ephemeral telemetry in an edge ring buffer.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/06-uber-live-location" target="_blank" rel="noopener">6. Uber Live Location ↗</a></th>
+                <td data-label="Recurring Primitive">Split-plane: coalesced telemetry pings vs. transactional geospatial radius dispatch.</td>
+                <td data-label="Where It Lives"><strong>Circle 1+2</strong> (<code>mtc-coalesce</code> <code>Latest</code>) + <strong>Circle 3</strong> (<a href="https://postgis.net/docs/ST_DWithin.html" target="_blank" rel="noopener">PostGIS 3.5</a>)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/06_uber_live_location_test.go" target="_blank" rel="noopener"><code>TestLocation06</code></a>: coalesced GPS coordinates flushed to <code>geography(Point,4326)</code> + GiST <code>ST_DWithin</code> 5 km query returning only nearby same-tenant drivers (<code>0.28s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path">Never hammer relational ACID tables with raw multi-million-driver 3s GPS pings; keep ephemeral telemetry in an edge ring buffer / Redis GEO at hyperscale.</td>
               </tr>
               <tr>
-                <th scope="row">7. Dropbox File Sync</th>
-                <td data-label="Recurring Primitive">Presigned object-storage uploads + durable async verification state machine.</td>
-                <td data-label="Where It Lives"><strong>Split:</strong> Control plane in <code>mtc-blob</code> + <code>flow</code>; client Rabin CDC in <strong>Circle 3</strong>.</td>
-                <td data-label="Verified PG 17 Receipt"><code>mtc-blob</code> signed URLs + <code>hotel-twin</code> multipart/presigned storage workflows.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Never stream 5 GB files through Go API pods; keep content-defined chunking and delta hashing in the client SDK.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/07-dropbox-file-sync" target="_blank" rel="noopener">7. Dropbox File Sync ↗</a></th>
+                <td data-label="Recurring Primitive">Direct-to-object-storage SigV4 uploads + outside-tx streaming SHA-256 verification.</td>
+                <td data-label="Where It Lives"><strong>Circle 1+2</strong> (<code>work: "ask"</code> + <code>work: "process"</code> + <a href="https://github.com/everything-dies/mtc-blob" target="_blank" rel="noopener"><code>mtc-blob</code></a>) + <strong>Circle 3</strong> (S3 / RustFS)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/07_dropbox_file_sync_test.go" target="_blank" rel="noopener"><code>TestFileSync07</code></a>: client PUTs 128 KB directly to live RustFS S3 via <a href="https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-query-string-auth.html" target="_blank" rel="noopener">SigV4 presigned URL</a> (0 bytes via Go); <code>Prepare</code> verifies SHA-256 &amp; rejects tampered bytes (<code>0.40s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path">Never stream 5 GB files through Go API pods; keep content-defined Rabin chunking and delta hashing in the client SDK.</td>
               </tr>
               <tr>
-                <th scope="row">8. Google Autocomplete</th>
-                <td data-label="Recurring Primitive">Sub-10ms global prefix Trie ranking.</td>
-                <td data-label="Where It Lives"><strong>Circle 3</strong> (fed via <code>mtc</code> transactional outbox).</td>
-                <td data-label="Verified PG 17 Receipt">TLA+-verified outbox delivers index updates asynchronously to <code>pg_trgm</code> / Meilisearch / Redis.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: embedding a custom prefix Trie in every API pod fractures RAM and cache coherence.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/08-google-autocomplete" target="_blank" rel="noopener">8. Google Autocomplete ↗</a></th>
+                <td data-label="Recurring Primitive">Same write contract + <a href="https://lamport.azurewebsites.net/tla/tla.html" target="_blank" rel="noopener">TLA+</a>-verified outbox: <a href="https://www.postgresql.org/docs/17/pgtrgm.html" target="_blank" rel="noopener"><code>pg_trgm</code></a> (1→10k) &rarr; <a href="https://www.meilisearch.com/docs" target="_blank" rel="noopener">Meilisearch</a> (10k→1M).</td>
+                <td data-label="Where It Lives"><strong>Circle 1</strong> (Outbox) + <strong>Circle 3</strong> (Meilisearch via <code>platform.Sink</code>)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/08_google_autocomplete_test.go" target="_blank" rel="noopener"><code>TestAutocomplete08</code></a>: Tier 1 PG 17 prefix search + Tier 2 live outbox sync to Meilisearch serving typo-tolerant <code>"postgrs"</code> with strict tenant filtering (<code>1.41s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: embedding a custom prefix Trie in API pods fractures RAM; outbox delivery adds ~50–200ms eventual indexing latency.</td>
               </tr>
               <tr>
-                <th scope="row">9. YouTube Video Quality</th>
-                <td data-label="Recurring Primitive">HLS/DASH adaptive bitrate transcoding &amp; CDN segment delivery.</td>
-                <td data-label="Where It Lives"><strong>Circle 3</strong> (orchestrated by <code>mtc</code> <code>flow</code> + <code>mtc-blob</code>).</td>
-                <td data-label="Verified PG 17 Receipt">Durable <code>flow</code> state machine tracks transcoding jobs; FFmpeg workers + CDN serve segments.</td>
-                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: an HTTP API framework has no business running video codecs or CDN delivery.</td>
+                <th scope="row"><a href="https://github.com/everything-dies/mtc-blueprints/tree/main/blueprints/09-youtube-abr" target="_blank" rel="noopener">9. YouTube Video Quality ↗</a></th>
+                <td data-label="Recurring Primitive">Presigned video ingest + outbox-dispatched <a href="https://ffmpeg.org/ffmpeg-formats.html#hls-2" target="_blank" rel="noopener">FFmpeg HLS</a> multi-bitrate transcoding.</td>
+                <td data-label="Where It Lives"><strong>Circle 1+2</strong> (Outbox + state transition) + <strong>Circle 3</strong> (FFmpeg + S3/CDN)</td>
+                <td data-label="Verified PG 17 Receipt"><a href="https://github.com/everything-dies/mtc-blueprints/blob/main/blueprints/09_youtube_abr_test.go" target="_blank" rel="noopener"><code>TestTranscode09</code></a>: outbox dispatches real FFmpeg worker transcoding MP4 into 360p + 720p HLS <code>master.m3u8</code> + <code>.ts</code> segments uploaded to live S3, then publishes atomically (<code>1.85s</code> CI).</td>
+                <td data-label="Trade-Off &amp; Scale Path">Deliberately rejected from core: an HTTP API framework has no business running video codecs or CDN delivery; scale via dedicated GPU/ASIC worker pools.</td>
               </tr>
             </tbody>
           </table>
@@ -1096,14 +1101,14 @@ tbody th {
         <h2>Verify every contract, X-Ray, and live PG 17 metric yourself</h2>
         <div class="live-cta">
           <div class="live-cta-main">
-            <h3>231 Endpoints · 4 Zero-Drift Protocols · 1 Compiler IR</h3>
+            <h3>9/9 Runnable System Designs · 231-Endpoint Showcase · 1 Compiler IR</h3>
             <p class="prose">
-              Inspect the live 231-endpoint, 82-table reference service (<code>hotel-twin</code>) — auto-publishing zero-drift <code>openapi.json</code>, <code>client.ts</code>, <code>schema.graphql</code>, and 241-RPC <code>service.proto</code> on every push — or deploy a fresh PostgreSQL 17 + <code>FORCE RLS</code> starter in one click.
+              Clone and run all nine classic system design blueprints against live PostGIS 17, RustFS S3, Meilisearch, and FFmpeg in <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener"><code>everything-dies/mtc-blueprints</code></a>, inspect its interactive WebGL2 Anatomy X-Ray, or explore our 231-endpoint <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener"><code>hotel-twin</code></a> showcase.
             </p>
             <div class="cta-actions">
-              <a class="btn primary" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Open 231-Endpoint X-Ray ↗</a>
+              <a class="btn primary" href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener">Explore 9/9 Blueprints Repo ↗</a>
+              <a class="btn" href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">Open 9-Design X-Ray ↗</a>
               <a class="btn" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy 1-Click Starter ↗</a>
-              <a class="btn" href="../../#ecosystem">Read Ecosystem Guide</a>
             </div>
           </div>
           <div class="live-cta-side">
@@ -1114,11 +1119,11 @@ tbody th {
               </li>
               <li>
                 <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Operations Dashboard ↗</a>
-                <small>Real-time <code>db_pool_*</code>, <code>mtc_guard_*</code>, and <code>mtc_coalesce_*</code> telemetry</small>
+                <small>Real-time <a href="https://opentelemetry.io/" target="_blank" rel="noopener">OpenTelemetry</a> <code>db_pool_*</code>, <code>mtc_guard_*</code>, and <code>mtc_coalesce_*</code> telemetry</small>
               </li>
               <li>
-                <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>everything-dies/mtc-coalesce</code> ↗</a>
-                <small>Bounded per-tenant write coalescer (&gt;50× fewer PG 17 txns)</small>
+                <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a> &amp; <a href="https://github.com/everything-dies/mtc-realtime" target="_blank" rel="noopener"><code>mtc-realtime@v0.2.0</code></a>
+                <small>16-bucket hot-key striping + zero-Redis PG 17 <code>LISTEN/NOTIFY</code> <code>pgbus</code></small>
               </li>
               <li>
                 <a href="../hard-harness/">Read Article 01: Hard Harness Beats Prompt Engineering &rarr;</a>

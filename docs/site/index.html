@@ -2914,7 +2914,7 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
             <tr>
               <th scope="row"><a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener">mtc-coalesce ↗</a></th>
               <td><code>RegisterMetrics</code> + <code>protocol: "adapter"</code> + <code>pgx.Tx</code></td>
-              <td>Bounded per-tenant write coalescing (<code>AddInt64</code>, <code>MaxInt64</code>, <code>Latest</code>) with atomic PG 17 <code>UNNEST</code> or Kafka flushes</td>
+              <td>Bounded per-tenant write coalescing (<code>AddInt64</code>, <code>MaxInt64</code>, <code>Latest</code>) with hot-key bucket striping (<code>Config.Shards</code>) and atomic PG 17 <code>UNNEST</code> or Kafka flushes</td>
               <td><code>go tool mtc add coalesce</code></td>
             </tr>
             <tr>
@@ -2931,8 +2931,8 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
             </tr>
             <tr>
               <th scope="row"><a href="https://github.com/everything-dies/mtc-realtime" target="_blank" rel="noopener">mtc-realtime ↗</a></th>
-              <td><code>WrapHandler</code> + <code>platform.Sink</code></td>
-              <td>Tenant-isolated WebSockets/SSE with <code>Last-Event-ID</code> replay and cross-replica stream cancellation (<code>WatchCancel</code> / <code>CancelBus</code>)</td>
+              <td><code>WrapHandler</code> + <code>platform.Sink</code> + <code>pgbus</code></td>
+              <td>Tenant-isolated WebSockets/SSE with <code>Last-Event-ID</code> replay, cross-replica stream cancellation (<code>WatchCancel</code> / <code>CancelBus</code>), and zero-Redis PG 17 <code>LISTEN/NOTIFY</code> fanout (<code>pgbus</code>)</td>
               <td><code>go tool mtc add realtime</code></td>
             </tr>
             <tr>
@@ -2970,8 +2970,8 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
       </div>
 
       <div class="callout">
-        <strong>Multi-Protocol &amp; Scale Proof on <code>hotel-twin</code> (231 endpoints, 82 PG 17 tables):</strong>
-        Adding <code>mtc-coalesce@v0.1.0</code>, <code>mtc-grpc@v0.1.0</code> (241 generated RPCs in <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener"><code>service.proto</code> ↗</a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code> ↗</a>), and an outside-tx open-weight LLM adapter produced <strong>0 bytes of unintended diff across all existing features</strong> and <strong>0 changes to Circle 1 core</strong>. Read the full breakdown in <a href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater vs. Real Backends →</a>
+        <strong>Multi-Protocol &amp; 9-Design Proof:</strong>
+        On <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener"><code>hotel-twin</code></a> (231 endpoints, 82 PG 17 tables), plugging in <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a>, <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.0</code></a> (241 generated RPCs in <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener"><code>service.proto</code> ↗</a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code> ↗</a>), and an outside-tx open-weight LLM adapter produced <strong>0 bytes of unintended diff across all existing features</strong> and <strong>0 changes to Circle 1 core</strong>. See all 9 classic system designs running live against PostGIS 17, RustFS S3, Meilisearch, and FFmpeg in <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener"><code>everything-dies/mtc-blueprints</code> ↗</a> (<a href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">WebGL2 X-Ray ↗</a>) and read <a href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater vs. Real Backends →</a>
       </div>
     </section>
         <section id="benchmarks" class="band alt">

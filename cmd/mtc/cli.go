@@ -123,6 +123,16 @@ settings.WrapHandler = gateway.Wrap`,
 		Snippet: `settings.OpenQueue = mtcpubsub.OpenQueue
 settings.OpenTopicSink = mtcpubsub.OpenTopicSink`,
 	},
+	{
+		Name:    "rag",
+		Module:  "github.com/everything-dies/mtc-rag",
+		Seam:    "pgx.Tx / pgxpool.Pool + RegisterMetrics",
+		Summary: "Zero-external-vector-DB PG 17 hybrid retrieval (tsvector + pg_trgm + pgvector RRF) under FORCE RLS",
+		Snippet: `ragMetrics, err := mtcrag.RegisterMetrics(meter)
+ragStore := mtcrag.NewStore(ragMetrics)
+// Compute query embeddings in Prepare (outside DB tx), then search inside the tenant transaction:
+results, err := ragStore.SearchTx(ctx, tx, mtcrag.SearchParams{Query: q, QueryEmbedding: vec, K: 60, Limit: 10})`,
+	},
 }
 
 var topLevelCommands = []string{

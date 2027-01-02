@@ -37,6 +37,12 @@ func (runtime *Runtime) registerRelays(workers map[string]int) error {
 	return runtime.registerOutboxUpkeep()
 }
 
+func isTransientRelayStoreError(err error) bool {
+	return errors.Is(err, platform.ErrRetryTransaction) ||
+		errors.Is(err, platform.ErrUnavailable) ||
+		errors.Is(err, platform.ErrTimeout)
+}
+
 func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platform.JobRef, id string, attempt, limit int, persistTimeout time.Duration) error {
 	var tenant string
 	lookup := (featureScope{everyTenant: true, readOnly: true}).context(ctx)
@@ -49,6 +55,9 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 		return platform.ErrRejected
 	}
 	if err != nil {
+		if isTransientRelayStoreError(err) {
+			return platform.ErrDeferJob
+		}
 		return err
 	}
 
@@ -62,6 +71,9 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 		return loadError
 	})
 	if err != nil {
+		if isTransientRelayStoreError(err) {
+			return platform.ErrDeferJob
+		}
 		return err
 	}
 	if state == "failed" {
@@ -93,6 +105,10 @@ func (runtime *Runtime) relay(ctx context.Context, sink platform.Sink, job platf
 		persist, cancel := context.WithTimeout(context.WithoutCancel(write), persistTimeout)
 		defer cancel()
 		if err := runtime.finishRelay(persist, tenant, job, id, attempt, event.Topic, code); err != nil {
+			if code == "" && isTransientRelayStoreError(err) {
+				// Sink delivery already succeeded; snooze so the completion write is not lost to attempt exhaustion.
+				return platform.ErrDeferJob
+			}
 			return platform.ErrUnavailable
 		}
 	}

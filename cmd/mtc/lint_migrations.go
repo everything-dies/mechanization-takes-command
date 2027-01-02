@@ -136,15 +136,89 @@ func migrationType(column *pgquery.ColumnDef) string {
 	return names[len(names)-1]
 }
 
+func viewHasSecurityInvoker(options []*pgquery.Node) bool {
+	for _, opt := range options {
+		def := opt.GetDefElem()
+		if def == nil || !strings.EqualFold(def.Defname, "security_invoker") {
+			continue
+		}
+		if def.Arg == nil {
+			return true
+		}
+		if b := def.Arg.GetBoolean(); b != nil {
+			return b.Boolval
+		}
+		if s := def.Arg.GetString_(); s != nil {
+			v := strings.ToLower(strings.TrimSpace(s.Sval))
+			return v == "true" || v == "on" || v == "1" || v == "yes"
+		}
+		if n := def.Arg.GetInteger(); n != nil {
+			return n.Ival != 0
+		}
+		if t := def.Arg.GetTypeName(); t != nil {
+			names := sqlNames(t.Names)
+			if len(names) > 0 {
+				v := strings.ToLower(names[len(names)-1])
+				return v == "true" || v == "on"
+			}
+		}
+	}
+	return false
+}
+
+func setsPositiveLockTimeout(v *pgquery.VariableSetStmt) bool {
+	if v == nil || !strings.EqualFold(v.Name, "lock_timeout") {
+		return false
+	}
+	if v.Kind != pgquery.VariableSetKind_VAR_SET_VALUE || len(v.Args) == 0 {
+		return false
+	}
+	arg := v.Args[0].GetAConst()
+	if arg == nil {
+		return true
+	}
+	if iv := arg.GetIval(); iv != nil {
+		return iv.Ival > 0
+	}
+	if sv := arg.GetSval(); sv != nil {
+		raw := strings.ToLower(strings.TrimSpace(sv.Sval))
+		return raw != "" && raw != "0" && raw != "0ms" && raw != "0s" && raw != "0min"
+	}
+	return true
+}
+
+func columnIsNotNull(col *pgquery.ColumnDef) bool {
+	if col.GetIsNotNull() {
+		return true
+	}
+	for _, n := range col.GetConstraints() {
+		ct := n.GetConstraint().GetContype()
+		if ct == pgquery.ConstrType_CONSTR_NOTNULL || ct == pgquery.ConstrType_CONSTR_PRIMARY {
+			return true
+		}
+	}
+	return false
+}
+
+type foreignKeyRef struct {
+	table string
+	cols  []string
+}
+
 type migrationState struct {
-	report  MigrationLintReport
-	prior   map[string]bool
-	indexes map[string]string
-	types   map[string]map[string]string
-	shared  []string
-	file    string
-	allowed map[string]bool
-	same    map[string]bool
+	report      MigrationLintReport
+	prior       map[string]bool
+	indexes     map[string]string
+	indexedCols map[string][][]string
+	types       map[string]map[string]string
+	notNull     map[string]map[string]bool
+	shared      []string
+	file        string
+	allowed     map[string]bool
+	same        map[string]bool
+	fileFKs     []foreignKeyRef
+	lockTimeout bool
+	lockFlagged bool
 }
 
 func (s *migrationState) add(severity, code, table, detail, suggestion string) {
@@ -161,18 +235,136 @@ func (s *migrationState) add(severity, code, table, detail, suggestion string) {
 }
 func (s *migrationState) old(table string) bool { return s.prior[table] && !s.same[table] }
 
+func (s *migrationState) noteBlockingDDL(table string) {
+	if s.lockTimeout || s.lockFlagged {
+		return
+	}
+	s.lockFlagged = true
+	s.add("WARN", "MISSING_LOCK_TIMEOUT", table, "Blocking DDL on an existing table runs without a lock_timeout guard.", "Add SET lock_timeout = '2s'; before blocking DDL on existing tables.")
+}
+
+func (s *migrationState) recordIndexed(table string, cols []string) {
+	if table == "" || len(cols) == 0 {
+		return
+	}
+	norm := make([]string, len(cols))
+	for i, c := range cols {
+		norm[i] = strings.ToLower(c)
+	}
+	s.indexedCols[table] = append(s.indexedCols[table], norm)
+}
+
+func (s *migrationState) hasSupportingIndex(table string, fkCols []string) bool {
+	if len(fkCols) == 0 {
+		return true
+	}
+	norm := make([]string, len(fkCols))
+	for i, c := range fkCols {
+		norm[i] = strings.ToLower(c)
+	}
+	matchesPrefix := func(idx, want []string) bool {
+		if len(idx) < len(want) {
+			return false
+		}
+		for i := range want {
+			if idx[i] != want[i] {
+				return false
+			}
+		}
+		return true
+	}
+	tenantPrefixed := append([]string{"tenant"}, norm...)
+	for _, idx := range s.indexedCols[table] {
+		if matchesPrefix(idx, norm) || matchesPrefix(idx, tenantPrefixed) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *migrationState) inspectForeignKey(table string, cols []string, c *pgquery.Constraint) {
+	if len(cols) > 0 {
+		s.fileFKs = append(s.fileFKs, foreignKeyRef{table: table, cols: cols})
+	}
+	if strings.EqualFold(c.GetFkDelAction(), "c") {
+		s.add("WARN", "ON_DELETE_CASCADE_AUDIT_RISK", table, "ON DELETE CASCADE silently removes child rows without application audit trails.", "Prefer ON DELETE RESTRICT or explicit transactional deletion.")
+	}
+}
+
+func (s *migrationState) inspectUniqueColumns(table string, cols []string, nullsNotDistinct bool) {
+	if nullsNotDistinct || len(cols) == 0 {
+		return
+	}
+	colNulls := s.notNull[table]
+	colTypes := s.types[table]
+	if colTypes == nil {
+		return
+	}
+	for _, col := range cols {
+		if _, known := colTypes[col]; known && !colNulls[col] {
+			s.add("WARN", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", table,
+				fmt.Sprintf("UNIQUE constraint or index on nullable column %q allows duplicate NULLs in PostgreSQL.", col),
+				"Use UNIQUE NULLS NOT DISTINCT, make the column NOT NULL, or add a partial WHERE ... IS NOT NULL index.")
+			return
+		}
+	}
+}
+
 func (s *migrationState) alter(alter *pgquery.AlterTableStmt) {
 	if !publicRelation(alter.Relation) {
 		return
 	}
 	table := alter.Relation.Relname
+	if s.old(table) {
+		needsLockTimeout := false
+		for _, node := range alter.Cmds {
+			sub := node.GetAlterTableCmd().GetSubtype()
+			if sub != pgquery.AlterTableType_AT_ValidateConstraint {
+				needsLockTimeout = true
+				break
+			}
+		}
+		if needsLockTimeout {
+			s.noteBlockingDDL(table)
+		}
+	}
 	for _, node := range alter.Cmds {
 		cmd := node.GetAlterTableCmd()
+		if (cmd.Subtype == pgquery.AlterTableType_AT_DropColumn || cmd.Subtype == pgquery.AlterTableType_AT_DropConstraint) &&
+			cmd.Behavior == pgquery.DropBehavior_DROP_CASCADE {
+			s.add("ERROR", "DROP_CASCADE_TRAP", table, "DROP ... CASCADE silently removes dependent views, constraints, and policies.", "Drop dependents explicitly instead of using CASCADE.")
+		}
 		if s.old(table) {
 			s.alterCommand(table, cmd)
 		}
 		switch cmd.Subtype {
-		case pgquery.AlterTableType_AT_AddColumn, pgquery.AlterTableType_AT_AlterColumnType:
+		case pgquery.AlterTableType_AT_AddColumn:
+			column := cmd.Def.GetColumnDef()
+			if column != nil {
+				name := column.Colname
+				if name == "" {
+					name = cmd.Name
+				}
+				if s.types[table] != nil {
+					s.types[table][name] = migrationType(column)
+				}
+				if s.notNull[table] != nil {
+					s.notNull[table][name] = columnIsNotNull(column)
+				}
+				for _, cn := range column.GetConstraints() {
+					c := cn.GetConstraint()
+					switch c.GetContype() {
+					case pgquery.ConstrType_CONSTR_PRIMARY:
+						s.recordIndexed(table, []string{name})
+					case pgquery.ConstrType_CONSTR_UNIQUE:
+						s.recordIndexed(table, []string{name})
+						s.inspectUniqueColumns(table, []string{name}, c.GetNullsNotDistinct())
+					case pgquery.ConstrType_CONSTR_FOREIGN:
+						s.inspectForeignKey(table, []string{name}, c)
+					}
+				}
+			}
+		case pgquery.AlterTableType_AT_AlterColumnType:
 			column := cmd.Def.GetColumnDef()
 			if column != nil && s.types[table] != nil {
 				name := column.Colname
@@ -181,8 +373,35 @@ func (s *migrationState) alter(alter *pgquery.AlterTableStmt) {
 				}
 				s.types[table][name] = migrationType(column)
 			}
+		case pgquery.AlterTableType_AT_AddConstraint:
+			c := cmd.Def.GetConstraint()
+			switch c.GetContype() {
+			case pgquery.ConstrType_CONSTR_PRIMARY:
+				keys := sqlNames(c.Keys)
+				s.recordIndexed(table, keys)
+				if s.notNull[table] != nil {
+					for _, k := range keys {
+						s.notNull[table][k] = true
+					}
+				}
+			case pgquery.ConstrType_CONSTR_UNIQUE:
+				keys := sqlNames(c.Keys)
+				s.recordIndexed(table, keys)
+				s.inspectUniqueColumns(table, keys, c.GetNullsNotDistinct())
+			case pgquery.ConstrType_CONSTR_FOREIGN:
+				s.inspectForeignKey(table, sqlNames(c.FkAttrs), c)
+			}
+		case pgquery.AlterTableType_AT_SetNotNull:
+			if s.notNull[table] != nil {
+				s.notNull[table][cmd.Name] = true
+			}
+		case pgquery.AlterTableType_AT_DropNotNull:
+			if s.notNull[table] != nil {
+				s.notNull[table][cmd.Name] = false
+			}
 		case pgquery.AlterTableType_AT_DropColumn:
 			delete(s.types[table], cmd.Name)
+			delete(s.notNull[table], cmd.Name)
 		}
 	}
 }
@@ -225,9 +444,18 @@ func (s *migrationState) alterCommand(table string, cmd *pgquery.AlterTableCmd) 
 }
 
 func lintMigrationFiles(files map[string]string, sharedTables []string) (MigrationLintReport, error) {
-	s := migrationState{report: MigrationLintReport{Findings: []MigrationFinding{}}, prior: map[string]bool{}, indexes: map[string]string{}, types: map[string]map[string]string{}, shared: sharedTables}
+	s := migrationState{
+		report:      MigrationLintReport{Findings: []MigrationFinding{}},
+		prior:       map[string]bool{},
+		indexes:     map[string]string{},
+		indexedCols: map[string][][]string{},
+		types:       map[string]map[string]string{},
+		notNull:     map[string]map[string]bool{},
+		shared:      sharedTables,
+	}
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		s.file, s.same, s.allowed = file, map[string]bool{}, map[string]bool{}
+		s.fileFKs, s.lockTimeout, s.lockFlagged = nil, false, false
 		for _, match := range migrationAllow.FindAllStringSubmatch(files[file], -1) {
 			s.allowed[strings.ToUpper(match[1])] = true
 		}
@@ -241,17 +469,54 @@ func lintMigrationFiles(files map[string]string, sharedTables []string) (Migrati
 			s.add("WARN", "MISSING_DOWN_MIGRATION", "", "Migration has no Down SQL section.", "Add a rollback migration.")
 		}
 		tenants, protected, enabled, forced := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+		// First pass over CREATE TABLE: record table columns, types, nullability, PKs, and constraints.
 		for _, raw := range tree.Stmts {
 			n := raw.Stmt
 			if c := n.GetCreateStmt(); c != nil && publicRelation(c.Relation) {
 				name := c.Relation.Relname
 				s.same[name] = true
 				s.types[name] = map[string]string{}
+				s.notNull[name] = map[string]bool{}
 				for _, elt := range c.TableElts {
 					if col := elt.GetColumnDef(); col != nil {
 						s.types[name][col.Colname] = migrationType(col)
+						s.notNull[name][col.Colname] = columnIsNotNull(col)
 						if col.Colname == "tenant" {
 							tenants[name] = true
+						}
+					}
+					if con := elt.GetConstraint(); con != nil && con.GetContype() == pgquery.ConstrType_CONSTR_PRIMARY {
+						keys := sqlNames(con.Keys)
+						s.recordIndexed(name, keys)
+						for _, k := range keys {
+							s.notNull[name][k] = true
+						}
+					}
+				}
+				// Inspect inline & table-level UNIQUE and FOREIGN KEY constraints after all columns/PKs are registered.
+				for _, elt := range c.TableElts {
+					if col := elt.GetColumnDef(); col != nil {
+						for _, cn := range col.GetConstraints() {
+							con := cn.GetConstraint()
+							switch con.GetContype() {
+							case pgquery.ConstrType_CONSTR_PRIMARY:
+								s.recordIndexed(name, []string{col.Colname})
+							case pgquery.ConstrType_CONSTR_UNIQUE:
+								s.recordIndexed(name, []string{col.Colname})
+								s.inspectUniqueColumns(name, []string{col.Colname}, con.GetNullsNotDistinct())
+							case pgquery.ConstrType_CONSTR_FOREIGN:
+								s.inspectForeignKey(name, []string{col.Colname}, con)
+							}
+						}
+					}
+					if con := elt.GetConstraint(); con != nil {
+						switch con.GetContype() {
+						case pgquery.ConstrType_CONSTR_UNIQUE:
+							keys := sqlNames(con.Keys)
+							s.recordIndexed(name, keys)
+							s.inspectUniqueColumns(name, keys, con.GetNullsNotDistinct())
+						case pgquery.ConstrType_CONSTR_FOREIGN:
+							s.inspectForeignKey(name, sqlNames(con.FkAttrs), con)
 						}
 					}
 				}
@@ -260,6 +525,17 @@ func lintMigrationFiles(files map[string]string, sharedTables []string) (Migrati
 		for _, raw := range tree.Stmts {
 			n := raw.Stmt
 			switch {
+			case n.GetVariableSetStmt() != nil:
+				if setsPositiveLockTimeout(n.GetVariableSetStmt()) {
+					s.lockTimeout = true
+				}
+			case n.GetViewStmt() != nil:
+				v := n.GetViewStmt()
+				if publicRelation(v.View) && !viewHasSecurityInvoker(v.Options) {
+					s.add("ERROR", "VIEW_MISSING_SECURITY_INVOKER", v.View.Relname,
+						"PostgreSQL views execute as the view owner by default and bypass FORCE ROW LEVEL SECURITY.",
+						"Define the view with WITH (security_invoker = true).")
+				}
 			case n.GetSelectStmt() != nil:
 				protected[tenantTableCall(n.GetSelectStmt())] = true
 			case n.GetAlterTableStmt() != nil:
@@ -284,14 +560,40 @@ func lintMigrationFiles(files map[string]string, sharedTables []string) (Migrati
 				if publicRelation(idx.Relation) {
 					table := idx.Relation.Relname
 					if !idx.Concurrent && s.old(table) {
+						s.noteBlockingDDL(table)
 						s.add("WARN", "REQUIRE_CONCURRENT_INDEX", table, "Creating an index blocks writes.", "Create the index CONCURRENTLY outside a transaction.")
 					}
 					if idx.Idxname != "" {
 						s.indexes[idx.Idxname] = table
 					}
+					var cols []string
+					for _, p := range idx.IndexParams {
+						colName := p.GetIndexElem().GetName()
+						if colName == "" {
+							break
+						}
+						cols = append(cols, colName)
+					}
+					if idx.WhereClause == nil && len(cols) > 0 {
+						s.recordIndexed(table, cols)
+						if idx.Unique {
+							s.inspectUniqueColumns(table, cols, idx.NullsNotDistinct)
+						}
+					}
 				}
 			case n.GetDropStmt() != nil:
 				d := n.GetDropStmt()
+				if d.Behavior == pgquery.DropBehavior_DROP_CASCADE {
+					target := ""
+					if len(d.Objects) > 0 {
+						if names := sqlNames(d.Objects[0].GetList().GetItems()); len(names) > 0 {
+							target = names[len(names)-1]
+						} else if str := d.Objects[0].GetString_(); str != nil {
+							target = str.Sval
+						}
+					}
+					s.add("ERROR", "DROP_CASCADE_TRAP", target, "DROP ... CASCADE silently removes dependent views, foreign keys, and policies.", "Drop dependents explicitly instead of using CASCADE.")
+				}
 				for _, obj := range d.Objects {
 					names := sqlNames(obj.GetList().GetItems())
 					if len(names) == 0 || (len(names) > 1 && names[len(names)-2] != "public") {
@@ -302,18 +604,29 @@ func lintMigrationFiles(files map[string]string, sharedTables []string) (Migrati
 					case pgquery.ObjectType_OBJECT_INDEX:
 						table := s.indexes[name]
 						if !d.Concurrent && s.old(table) {
+							s.noteBlockingDDL(table)
 							s.add("WARN", "REQUIRE_CONCURRENT_INDEX", table, "Dropping an index can block access.", "Drop the index CONCURRENTLY outside a transaction.")
 						}
 						delete(s.indexes, name)
 					case pgquery.ObjectType_OBJECT_TABLE:
 						if s.old(name) {
+							s.noteBlockingDDL(name)
 							s.add("WARN", "DESTRUCTIVE_DROP", name, "Dropping a table can break running clients.", "Remove client dependencies before dropping the table.")
 						}
 						delete(s.prior, name)
 						delete(s.same, name)
 						delete(s.types, name)
+						delete(s.notNull, name)
+						delete(s.indexedCols, name)
 					}
 				}
+			}
+		}
+		for _, fk := range s.fileFKs {
+			if !s.hasSupportingIndex(fk.table, fk.cols) {
+				s.add("WARN", "UNINDEXED_FOREIGN_KEY", fk.table,
+					fmt.Sprintf("Foreign key (%s) has no supporting index; parent DELETE/UPDATE will sequentially scan %s.", strings.Join(fk.cols, ", "), fk.table),
+					fmt.Sprintf("Add an index on %s (%s).", fk.table, strings.Join(fk.cols, ", ")))
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(tenants)) {

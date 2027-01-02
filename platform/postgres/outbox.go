@@ -212,6 +212,8 @@ func (worker *relayWorker) Work(ctx context.Context, job *river.Job[outboxJobArg
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, platform.ErrDeferJob):
+		return river.JobSnooze(10 * time.Second)
 	case errors.Is(err, platform.ErrRejected):
 		return river.JobCancel(platform.ErrRejected)
 	default:

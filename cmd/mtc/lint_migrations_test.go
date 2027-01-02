@@ -35,6 +35,25 @@ func TestLintMigrationsRules(t *testing.T) {
 		{"drop table", "DROP TABLE public.items;", "DESTRUCTIVE_DROP", 1},
 		{"tenant", "CREATE TABLE public.other (tenant text);", "MISSING_TENANT_RLS", 1},
 		{"tenant enabled", "CREATE TABLE public.other (tenant text); ALTER TABLE public.other ENABLE ROW LEVEL SECURITY; ALTER TABLE public.other FORCE ROW LEVEL SECURITY;", "MISSING_TENANT_RLS", 0},
+		{"view missing security invoker", "CREATE VIEW public.active_items AS SELECT n FROM public.items;", "VIEW_MISSING_SECURITY_INVOKER", 1},
+		{"view with security invoker", "CREATE VIEW public.active_items WITH (security_invoker = true) AS SELECT n FROM public.items;", "VIEW_MISSING_SECURITY_INVOKER", 0},
+		{"drop table cascade", "DROP TABLE public.items CASCADE;", "DROP_CASCADE_TRAP", 1},
+		{"drop column cascade", "ALTER TABLE public.items DROP COLUMN n CASCADE;", "DROP_CASCADE_TRAP", 1},
+		{"drop without cascade", "DROP TABLE public.items;", "DROP_CASCADE_TRAP", 0},
+		{"unindexed fk", "CREATE TABLE public.children (id text PRIMARY KEY, item_id varchar(10) REFERENCES public.items(n));", "UNINDEXED_FOREIGN_KEY", 1},
+		{"indexed fk same file", "CREATE TABLE public.children (id text PRIMARY KEY, item_id varchar(10) REFERENCES public.items(n)); CREATE INDEX children_item_idx ON public.children(item_id);", "UNINDEXED_FOREIGN_KEY", 0},
+		{"tenant prefixed indexed fk", "CREATE TABLE public.children (tenant text NOT NULL, id text NOT NULL, item_id varchar(10) REFERENCES public.items(n), PRIMARY KEY (tenant, id)); CREATE INDEX children_tenant_item_idx ON public.children(tenant, item_id); SELECT public.tenant_table('public.children');", "UNINDEXED_FOREIGN_KEY", 0},
+		{"missing lock timeout on alter", "ALTER TABLE public.items ADD COLUMN extra text;", "MISSING_LOCK_TIMEOUT", 1},
+		{"lock timeout set before alter", "SET lock_timeout = '2s'; ALTER TABLE public.items ADD COLUMN extra text;", "MISSING_LOCK_TIMEOUT", 0},
+		{"local lock timeout set before alter", "SET LOCAL lock_timeout = '2s'; ALTER TABLE public.items ADD COLUMN extra text;", "MISSING_LOCK_TIMEOUT", 0},
+		{"zero lock timeout still warns", "SET lock_timeout = '0'; ALTER TABLE public.items ADD COLUMN extra text;", "MISSING_LOCK_TIMEOUT", 1},
+		{"unique nullable without not distinct", "CREATE TABLE public.users (id text PRIMARY KEY, email text UNIQUE);", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", 1},
+		{"unique nullable with nulls not distinct", "CREATE TABLE public.users (id text PRIMARY KEY, email text UNIQUE NULLS NOT DISTINCT);", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", 0},
+		{"unique not null column", "CREATE TABLE public.users (id text PRIMARY KEY, email text NOT NULL UNIQUE);", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", 0},
+		{"unique index nullable without where", "CREATE TABLE public.users (id text PRIMARY KEY, email text); CREATE UNIQUE INDEX users_email_uidx ON public.users(email);", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", 1},
+		{"unique index nullable partial where", "CREATE TABLE public.users (id text PRIMARY KEY, email text); CREATE UNIQUE INDEX users_email_uidx ON public.users(email) WHERE email IS NOT NULL;", "UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT", 0},
+		{"on delete cascade audit risk", "CREATE TABLE public.children (id text PRIMARY KEY, item_id varchar(10) REFERENCES public.items(n) ON DELETE CASCADE); CREATE INDEX children_item_idx ON public.children(item_id);", "ON_DELETE_CASCADE_AUDIT_RISK", 1},
+		{"on delete restrict safe", "CREATE TABLE public.children (id text PRIMARY KEY, item_id varchar(10) REFERENCES public.items(n) ON DELETE RESTRICT); CREATE INDEX children_item_idx ON public.children(item_id);", "ON_DELETE_CASCADE_AUDIT_RISK", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,7 +80,7 @@ func TestLintMigrationsGenesisAndSuppression(t *testing.T) {
 	if err != nil || len(report.Findings) != 0 {
 		t.Fatalf("genesis: %+v, %v", report, err)
 	}
-	report, err = lintMigrationFiles(map[string]string{"01.sql": genesis, "02.sql": "ALTER TABLE items DROP COLUMN n; -- mtc:allow destructive_drop reason\n"}, nil)
+	report, err = lintMigrationFiles(map[string]string{"01.sql": genesis, "02.sql": "SET lock_timeout = '2s'; ALTER TABLE items DROP COLUMN n; -- mtc:allow destructive_drop reason\n"}, nil)
 	if err != nil || report.Suppressed != 1 || len(report.Findings) != 0 {
 		t.Fatalf("suppression: %+v, %v", report, err)
 	}

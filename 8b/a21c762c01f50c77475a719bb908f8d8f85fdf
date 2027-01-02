@@ -1,0 +1,26 @@
+.github/workflows/pages.yml
+  h_c82b19fdcb9818 31,58-60,67
+CHANGELOG.md
+  h_c82b19fdcb9818 6-39
+COMPATIBILITY.md
+  h_c82b19fdcb9818 12-25
+cmd/mtc/cli.go
+  h_c82b19fdcb9818 18
+docs/site/articles/formal-assurance/index.html
+  h_c82b19fdcb9818 1-130
+platform/repro/sanitize.go
+  h_c82b19fdcb9818 13,79-84,104,111,134,207-247,249
+platform/repro/sanitize_dos_test.go
+  h_c82b19fdcb9818 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "8ba21c762c01f50c77475a719bb908f8d8f85fdf",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

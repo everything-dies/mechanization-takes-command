@@ -3,7 +3,7 @@
   "specs": [
     {
       "spec": "specs/tla/DurableFlow.tla",
-      "spec_sha256": "6d8faec771c8b50742565afdd8e148bc40cea4a9ad61863f4238e61b8e6708ca",
+      "spec_sha256": "8d5b9939b0a55d0cbc45e3d30c2b4c938b23c30c1442bd22a00bb686f090d2fb",
       "cfg": "specs/tla/DurableFlow.cfg",
       "cfg_sha256": "8276dcaf45697923b7a2e6f64369ccacf535e8922dc59b65dd71cc6b98746b4c",
       "symbols": [

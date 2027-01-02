@@ -38,10 +38,19 @@ func TestCLIAddListAndDryRun(t *testing.T) {
 	if code := runCLI([]string{"add"}, strings.NewReader(""), &out, &errOut); code != 0 {
 		t.Fatalf("add list failed: code=%d err=%s", code, errOut.String())
 	}
-	for _, sat := range []string{"guard", "coalesce", "auth", "approvals", "realtime", "graphql", "grpc", "blob", "kafka", "pubsub"} {
+	for _, sat := range []string{"guard", "coalesce", "auth", "approvals", "realtime", "graphql", "grpc", "blob", "kafka", "pubsub", "rag", "sim"} {
 		if !strings.Contains(out.String(), "everything-dies/mtc-"+sat) {
 			t.Fatalf("add list missing satellite %s:\n%s", sat, out.String())
 		}
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := runCLI([]string{"add", "sim", "--dry-run"}, strings.NewReader(""), &out, &errOut); code != 0 {
+		t.Fatalf("add sim --dry-run failed: code=%d err=%s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "go get github.com/everything-dies/mtc-sim@latest") || !strings.Contains(out.String(), "sim.RunMatrix") {
+		t.Fatalf("unexpected add sim --dry-run output:\n%s", out.String())
 	}
 
 	out.Reset()

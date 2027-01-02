@@ -133,6 +133,19 @@ ragStore := mtcrag.NewStore(ragMetrics)
 // Compute query embeddings in Prepare (outside DB tx), then search inside the tenant transaction:
 results, err := ragStore.SearchTx(ctx, tx, mtcrag.SearchParams{Query: q, QueryEmbedding: vec, K: 60, Limit: 10})`,
 	},
+	{
+		Name:    "sim",
+		Module:  "github.com/everything-dies/mtc-sim",
+		Seam:    "platform.Store + platform.Clock + platform.Sink",
+		Summary: "TigerBeetle VOPR-style seeded Deterministic Simulation Testing (faults, virtual clock, swarm profiles, invariant verification)",
+		Snippet: `sim.RunMatrix(t, 50, func(t testing.TB, env *sim.Env) {
+	store := sim.NewMemoryStore(env.Clock)
+	faultStore := sim.NewFaultStore(store, env)
+	// Drive your Saga, FlowEndpoint, Outbox, Coalescer, or Auth BFF deterministically;
+	// reproduce any failure with: MTC_SIM_SEED=<seed> go test -v ./...
+	_ = faultStore
+})`,
+	},
 }
 
 var topLevelCommands = []string{
@@ -1090,6 +1103,8 @@ func installOfficialSatellite(name string, stdout, stderr io.Writer) error {
 	switch name {
 	case "guard":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-guard@latest")
+	case "coalesce":
+		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-coalesce@latest")
 	case "auth":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-auth@latest")
 	case "approvals":
@@ -1098,12 +1113,18 @@ func installOfficialSatellite(name string, stdout, stderr io.Writer) error {
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-realtime@latest")
 	case "graphql":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-graphql@latest")
+	case "grpc":
+		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-grpc@latest")
 	case "blob":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-blob@latest")
 	case "kafka":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-kafka@latest")
 	case "pubsub":
 		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-pubsub@latest")
+	case "rag":
+		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-rag@latest")
+	case "sim":
+		cmd = exec.CommandContext(ctx, "go", "get", "github.com/everything-dies/mtc-sim@latest")
 	default:
 		return fmt.Errorf("unknown satellite %q", name)
 	}

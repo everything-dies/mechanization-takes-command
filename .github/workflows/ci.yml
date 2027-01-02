@@ -68,9 +68,11 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
+            tools/proto/go.sum
             examples/parking/go.sum
       - run: |
           go mod download
+          go -C tools/proto tool buf --version
           go -C examples/parking mod download
           go -C examples/parking mod tidy -diff
       - run: ./examples/parking/verify.sh

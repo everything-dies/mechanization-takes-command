@@ -87,8 +87,8 @@ GuardReleasedOnTerminal == state \in Terminal => guardHeld = FALSE
 GuardHeldWhileActive == state \in Active => guardHeld = TRUE
 Inv == TypeOK /\ GuardReleasedOnTerminal /\ GuardHeldWhileActive
 
-TerminalAbsorbing == [][state \in Terminal => state' = state]_vars
-VersionGuardRejectsNewer == [][stateVersion > BuildVersion => state' = state /\ guardHeld' = guardHeld]_vars
+TerminalAbsorbing == [][(state \in Terminal => state' = state)]_vars
+VersionGuardRejectsNewer == [][(stateVersion > BuildVersion => (state' = state /\ guardHeld' = guardHeld))]_vars
 
 Spec == Init /\ [][Next]_vars
 =============================================================================

@@ -1,0 +1,32 @@
+.github/workflows/ci.yml
+  h_c82b19fdcb9818 11-14,16,18,41,46-75,77-87,92-106
+cmd/mtc/cli.go
+  h_c82b19fdcb9818 18
+factory/access.go
+  h_c82b19fdcb9818 59-74
+factory/ask.go
+  h_c82b19fdcb9818 86-91
+factory/auth_fresh_body_test.go
+  h_c82b19fdcb9818 1-350
+factory/bench_test.go
+  h_c82b19fdcb9818 41-51,53
+factory/endpoint.go
+  h_c82b19fdcb9818 347-352
+factory/flow.go
+  h_c82b19fdcb9818 250-255
+factory/transcription_test.go
+  h_c82b19fdcb9818 1-448
+specs/tla/transcription.lock
+  h_c82b19fdcb9818 1-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "20e7cb41fad3ddc3ead5af6f29c487d26058e905",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

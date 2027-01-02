@@ -1,19 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
-const cliVersion = "v0.19.1"
+const cliVersion = "v0.19.2"
 
 type satelliteSpec struct {
 	Name    string
@@ -330,8 +332,14 @@ func runGenCommand(args []string, stdout, stderr io.Writer) int {
 
 func runInitCommand(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "agent" {
-		fs := newFlagSet("init agent", "Usage: mtc init agent [--force]", stderr)
-		force := fs.Bool("force", false, "overwrite existing AGENTS.md and .mcp.json")
+		fs := newFlagSet("init agent", "Usage: mtc init agent [--detect] [--agent <csv>] [--uninstall] [--dry-run] [--force] [--json]", stderr)
+		detect := fs.Bool("detect", false, "detect installed local coding agents and print status table")
+		agents := fs.String("agent", "repo", "comma-separated list of targets (repo, claude, codex, cursor, opencode, gemini, all)")
+		uninstall := fs.Bool("uninstall", false, "cleanly remove mtc MCP server entry from configs")
+		dryRun := fs.Bool("dry-run", false, "preview actions without modifying files")
+		force := fs.Bool("force", false, "overwrite AGENTS.md / .mcp.json when targeting repo")
+		asJSON := fs.Bool("json", false, "emit deterministic JSON report")
+
 		if done, code := parseCommandFlags(fs, args[1:]); done {
 			if code == 0 {
 				fs.SetOutput(stdout)
@@ -339,17 +347,58 @@ func runInitCommand(args []string, stdout, stderr io.Writer) int {
 			}
 			return code
 		}
+
+		homeDir, err := os.UserHomeDir()
+		if err != nil {
+			homeDir = ""
+		}
+
+		if *detect {
+			detected := DetectLocalAgents(homeDir)
+			if *asJSON {
+				b, _ := json.MarshalIndent(detected, "", "  ")
+				_, _ = fmt.Fprintln(stdout, string(b))
+				return 0
+			}
+			var list []string
+			for k, v := range detected {
+				if v {
+					list = append(list, k)
+				}
+			}
+			_, _ = fmt.Fprintf(stdout, "Detected agents: %s\n", strings.Join(list, ", "))
+			return 0
+		}
+
 		root, err := os.Getwd()
-		var res InitAgentResult
-		if err == nil {
-			res, err = initAgentHarness(root, *force)
-		}
-		if err == nil {
-			err = writeInitAgentText(stdout, res)
-		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, err)
 			return 1
+		}
+
+		opts := InitAgentOptions{
+			Root:      root,
+			HomeDir:   homeDir,
+			Agents:    *agents,
+			Uninstall: *uninstall,
+			DryRun:    *dryRun,
+			Force:     *force,
+		}
+
+		res, err := ManageAgentHarness(opts)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+
+		if *asJSON {
+			b, _ := json.MarshalIndent(res, "", "  ")
+			_, _ = fmt.Fprintln(stdout, string(b))
+		} else {
+			if err := writeManageAgentText(stdout, res); err != nil {
+				_, _ = fmt.Fprintln(stderr, err)
+				return 1
+			}
 		}
 		return 0
 	}
@@ -392,10 +441,20 @@ type checkGateResult struct {
 	Findings int    `json:"findings,omitempty"`
 }
 
+type checkReceipt struct {
+	FeaturesAudited  int `json:"featuresAudited"`
+	GeneratedFiles   int `json:"generatedFiles"`
+	GeneratedLines   int `json:"generatedLines"`
+	MigrationFiles   int `json:"migrationFiles"`
+	TestFilesChecked int `json:"testFilesChecked"`
+	GatesPassed      int `json:"gatesPassed"`
+	GatesTotal       int `json:"gatesTotal"`
+}
 type checkReport struct {
-	FailOn string            `json:"failOn"`
-	Passed bool              `json:"passed"`
-	Gates  []checkGateResult `json:"gates"`
+	FailOn  string            `json:"failOn"`
+	Passed  bool              `json:"passed"`
+	Gates   []checkGateResult `json:"gates"`
+	Receipt *checkReceipt     `json:"receipt,omitempty"`
 }
 
 func runCheckCommand(args []string, stdout, stderr io.Writer) int {
@@ -427,6 +486,9 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 	}
 
 	report := checkReport{FailOn: sev, Passed: true}
+	receipt := &checkReceipt{}
+	report.Receipt = receipt
+	receipt.GeneratedFiles, receipt.GeneratedLines = countGeneratedBoilerplate(root)
 
 	// Gate 1: Generated-only import boundary.
 	if err := checkGeneratedImports(context.Background(), root); err != nil {
@@ -455,6 +517,7 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 		})
 	} else {
 		auditFails := countAuditFindingsAtOrAbove(auditRep, sev)
+		receipt.FeaturesAudited = auditRep.Features
 		status := "pass"
 		if auditFails > 0 {
 			status = "fail"
@@ -500,6 +563,7 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 				status = "fail"
 				report.Passed = false
 			}
+			receipt.MigrationFiles = migRep.FilesChecked
 			report.Gates = append(report.Gates, checkGateResult{
 				Gate:     "migrations",
 				Status:   status,
@@ -550,6 +614,37 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// Gate 5: Test Hygiene
+	thRep, thErr := checkTestHygiene(root)
+	receipt.TestFilesChecked = thRep.FilesChecked
+	if thErr != nil {
+		report.Passed = false
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "test-hygiene",
+			Status:  "fail",
+			Summary: thErr.Error(),
+		})
+	} else {
+		status := "pass"
+		if len(thRep.Findings) > 0 && (sev == "WARNING" || sev == "INFO") {
+			status = "fail"
+			report.Passed = false
+		}
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:     "test-hygiene",
+			Status:   status,
+			Summary:  fmt.Sprintf("%d test files checked, %d warnings, %d suppressed", thRep.FilesChecked, thRep.Warnings, thRep.Suppressed),
+			Findings: len(thRep.Findings),
+		})
+	}
+
+	receipt.GatesTotal = len(report.Gates)
+	for _, g := range report.Gates {
+		if g.Status == "pass" || g.Status == "skipped" {
+			receipt.GatesPassed++
+		}
+	}
+
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -567,7 +662,9 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 				mark = "SKIP"
 			}
 			_, _ = fmt.Fprintf(stdout, "[%s] %-11s %s\n", mark, g.Gate, g.Summary)
+
 		}
+		_, _ = fmt.Fprintf(stdout, "\nReceipt: %d features audited | %d generated boilerplate lines (%d files) | %d migrations | %d test files | %d/%d gates passed\n", receipt.FeaturesAudited, receipt.GeneratedLines, receipt.GeneratedFiles, receipt.MigrationFiles, receipt.TestFilesChecked, receipt.GatesPassed, receipt.GatesTotal)
 	}
 	if !report.Passed {
 		return 2
@@ -1195,4 +1292,42 @@ func levenshtein(a, b string) int {
 		prev, curr = curr, prev
 	}
 	return prev[len(b)]
+}
+
+func countGeneratedBoilerplate(root string) (files, lines int) {
+	var toRead []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if name == ".git" || name == "vendor" || name == "node_modules" {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		name := d.Name()
+		if name == "zz_generated.go" || strings.HasSuffix(name, "_gen.go") {
+			rel, _ := filepath.Rel(root, path)
+			toRead = append(toRead, rel)
+		}
+		return nil
+	})
+
+	rootHandle, err := os.OpenRoot(root)
+	if err == nil {
+		defer func() { _ = rootHandle.Close() }()
+		for _, rel := range toRead {
+			files++
+			b, rErr := rootHandle.ReadFile(filepath.Clean(rel))
+			if rErr == nil {
+				lines += bytes.Count(b, []byte{'\n'})
+				if len(b) > 0 && !bytes.HasSuffix(b, []byte{'\n'}) {
+					lines++
+				}
+			}
+		}
+	}
+	return
 }

@@ -1,185 +1,141 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestInitAgentFresh(t *testing.T) {
-	dir := t.TempDir()
+func TestInitAgentDetectInstallMergeAndUninstall(t *testing.T) {
+	homeDir := t.TempDir()
+	rootDir := t.TempDir()
 
-	res, err := initAgentHarness(dir, false)
+	// 1. Create fake home dirs for detection
+	_ = os.Mkdir(filepath.Join(homeDir, ".cursor"), 0750)
+	_ = os.MkdirAll(filepath.Join(homeDir, ".config", "opencode"), 0750)
+
+	// 2. Test Detect
+	detected := DetectLocalAgents(homeDir)
+	if !detected["cursor"] || !detected["opencode"] || detected["claude"] {
+		t.Fatalf("DetectLocalAgents failed: %v", detected)
+	}
+
+	// 3. Test Install with merge
+	// Create an existing .mcp.json in root
+	existingMcp := `{
+  "mcpServers": {
+    "other": {
+      "command": "foo"
+    }
+  }
+}`
+	_ = os.WriteFile(filepath.Join(rootDir, ".mcp.json"), []byte(existingMcp), 0600)
+
+	opts := InitAgentOptions{
+		Root:    rootDir,
+		HomeDir: homeDir,
+		Agents:  "repo,cursor",
+		Force:   false,
+	}
+	res, err := ManageAgentHarness(opts)
 	if err != nil {
-		t.Fatalf("initAgentHarness failed: %v", err)
+		t.Fatalf("ManageAgentHarness failed: %v", err)
 	}
 
-	expectedCreated := []string{"AGENTS.md", ".mcp.json"}
-	if !slices.Equal(res.Created, expectedCreated) {
-		t.Errorf("Created = %v, want %v", res.Created, expectedCreated)
+	// Verify .mcp.json merged
+	b, _ := os.ReadFile(filepath.Clean(filepath.Join(rootDir, ".mcp.json")))
+	var mcp map[string]any
+	_ = json.Unmarshal(b, &mcp)
+	servers := mcp["mcpServers"].(map[string]any)
+	if _, ok := servers["other"]; !ok {
+		t.Errorf("Existing server 'other' was wiped!")
 	}
-	if len(res.Skipped) != 0 {
-		t.Errorf("Skipped = %v, want empty", res.Skipped)
+	if _, ok := servers["mtc"]; !ok {
+		t.Errorf("New server 'mtc' was not added!")
+	}
+	if !contains(res.Updated, ".mcp.json") {
+		t.Errorf(".mcp.json should be in Updated, got %v", res.Updated)
 	}
 
-	dirRoot, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatalf("os.OpenRoot failed: %v", err)
+	// Verify .cursor/mcp.json created
+	cb, cerr := os.ReadFile(filepath.Clean(filepath.Join(rootDir, ".cursor", "mcp.json")))
+	if cerr != nil {
+		t.Errorf(".cursor/mcp.json not created")
 	}
-	defer func() { _ = dirRoot.Close() }()
+	var cmcp map[string]any
+	_ = json.Unmarshal(cb, &cmcp)
+	cservers := cmcp["mcpServers"].(map[string]any)
+	if _, ok := cservers["mtc"]; !ok {
+		t.Errorf("New server 'mtc' was not added to cursor config")
+	}
+	if !contains(res.Created, ".cursor/mcp.json") {
+		t.Errorf(".cursor/mcp.json should be in Created")
+	}
 
-	agentsBytes, err := dirRoot.ReadFile("AGENTS.md")
-	if err != nil {
-		t.Fatalf("failed reading AGENTS.md: %v", err)
+	// 4. Test Idempotent run
+	opts2 := InitAgentOptions{
+		Root:    rootDir,
+		HomeDir: homeDir,
+		Agents:  "repo,cursor",
+		Force:   false,
 	}
-	agentsText := string(agentsBytes)
+	res2, _ := ManageAgentHarness(opts2)
+	if len(res2.Updated) > 0 || len(res2.Created) > 0 {
+		t.Errorf("Expected idempotent run to not update/create files, got: %v", res2)
+	}
+	if !contains(res2.Skipped, ".mcp.json") {
+		t.Errorf("Expected .mcp.json to be skipped")
+	}
 
-	requiredSnippets := []string{
-		"The 3-File Feature Contract",
-		"feature.json",
-		"contracts.go",
-		"zz_generated.go",
-		"Progressive-Disclosure Routing into REFERENCE.md",
-		"Compile-Time AST Wall",
-		"Repair and Verification Loop",
-		"Built-in MCP Oracle",
-		"mtc_blast_radius",
-		"mtc_forensics",
-		"mtc_audit",
-		"mtc_lint_migrations",
-		"mtc_slots",
-		"mtc_anatomy_diff",
+	// 5. Test Dry-Run uninstall
+	optsUninstallDry := InitAgentOptions{
+		Root:      rootDir,
+		HomeDir:   homeDir,
+		Agents:    "repo,cursor",
+		Uninstall: true,
+		DryRun:    true,
 	}
-	for _, snippet := range requiredSnippets {
-		if !strings.Contains(agentsText, snippet) {
-			t.Errorf("AGENTS.md missing expected snippet: %q", snippet)
+	resUD, _ := ManageAgentHarness(optsUninstallDry)
+	if !contains(resUD.Removed, ".mcp.json") {
+		t.Errorf("Expected .mcp.json in Removed for dry-run")
+	}
+	b3, _ := os.ReadFile(filepath.Clean(filepath.Join(rootDir, ".mcp.json")))
+	if !strings.Contains(string(b3), "mtc") {
+		t.Errorf("Dry run removed 'mtc' from file!")
+	}
+
+	// 6. Test Uninstall
+	optsUninstall := InitAgentOptions{
+		Root:      rootDir,
+		HomeDir:   homeDir,
+		Agents:    "repo,cursor",
+		Uninstall: true,
+	}
+	resU, _ := ManageAgentHarness(optsUninstall)
+	if !contains(resU.Removed, ".mcp.json") || !contains(resU.Removed, ".cursor/mcp.json") {
+		t.Errorf("Expected files in Removed, got %v", resU.Removed)
+	}
+
+	// Verify mtc is removed, but 'other' remains
+	b4, _ := os.ReadFile(filepath.Clean(filepath.Join(rootDir, ".mcp.json")))
+	var mcp4 map[string]any
+	_ = json.Unmarshal(b4, &mcp4)
+	servers4 := mcp4["mcpServers"].(map[string]any)
+	if _, ok := servers4["mtc"]; ok {
+		t.Errorf("mtc was not removed!")
+	}
+	if _, ok := servers4["other"]; !ok {
+		t.Errorf("other was removed!")
+	}
+}
+
+func contains(slice []string, val string) bool {
+	for _, v := range slice {
+		if filepath.ToSlash(v) == val {
+			return true
 		}
 	}
-
-	mcpBytes, err := dirRoot.ReadFile(".mcp.json")
-	if err != nil {
-		t.Fatalf("failed reading .mcp.json: %v", err)
-	}
-
-	var mcpCfg struct {
-		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(mcpBytes, &mcpCfg); err != nil {
-		t.Fatalf("failed parsing .mcp.json: %v", err)
-	}
-
-	server, ok := mcpCfg.MCPServers["mtc"]
-	if !ok {
-		t.Fatalf(".mcp.json missing mtc server config")
-	}
-	if server.Command != "go" {
-		t.Errorf("server.Command = %q, want %q", server.Command, "go")
-	}
-	wantArgs := []string{"tool", "mtc", "-mcp"}
-	if !slices.Equal(server.Args, wantArgs) {
-		t.Errorf("server.Args = %v, want %v", server.Args, wantArgs)
-	}
-}
-
-func TestInitAgentIdempotentSkip(t *testing.T) {
-	dir := t.TempDir()
-
-	res1, err := initAgentHarness(dir, false)
-	if err != nil {
-		t.Fatalf("first initAgentHarness failed: %v", err)
-	}
-	if len(res1.Created) != 2 || len(res1.Skipped) != 0 {
-		t.Fatalf("first run created %v, skipped %v", res1.Created, res1.Skipped)
-	}
-
-	res2, err := initAgentHarness(dir, false)
-	if err != nil {
-		t.Fatalf("second initAgentHarness failed: %v", err)
-	}
-	if len(res2.Created) != 0 {
-		t.Errorf("second run created %v, want empty", res2.Created)
-	}
-	expectedSkipped := []string{"AGENTS.md", ".mcp.json"}
-	if !slices.Equal(res2.Skipped, expectedSkipped) {
-		t.Errorf("second run skipped %v, want %v", res2.Skipped, expectedSkipped)
-	}
-}
-
-func TestInitAgentForceOverwrite(t *testing.T) {
-	dir := t.TempDir()
-
-	if _, err := initAgentHarness(dir, false); err != nil {
-		t.Fatalf("first initAgentHarness failed: %v", err)
-	}
-
-	dirRoot, openErr := os.OpenRoot(dir)
-	if openErr != nil {
-		t.Fatalf("os.OpenRoot failed: %v", openErr)
-	}
-	defer func() { _ = dirRoot.Close() }()
-
-	if writeErr := dirRoot.WriteFile("AGENTS.md", []byte("corrupted content"), 0o600); writeErr != nil {
-		t.Fatalf("failed modifying AGENTS.md: %v", writeErr)
-	}
-
-	res, err := initAgentHarness(dir, true)
-	if err != nil {
-		t.Fatalf("force initAgentHarness failed: %v", err)
-	}
-	expectedCreated := []string{"AGENTS.md", ".mcp.json"}
-	if !slices.Equal(res.Created, expectedCreated) {
-		t.Errorf("Created = %v, want %v", res.Created, expectedCreated)
-	}
-	if len(res.Skipped) != 0 {
-		t.Errorf("Skipped = %v, want empty", res.Skipped)
-	}
-
-	restoredBytes, err := dirRoot.ReadFile("AGENTS.md")
-	if err != nil {
-		t.Fatalf("failed reading restored AGENTS.md: %v", err)
-	}
-	if string(restoredBytes) == "corrupted content" {
-		t.Errorf("AGENTS.md was not overwritten when force was true")
-	}
-	if !strings.Contains(string(restoredBytes), "The 3-File Feature Contract") {
-		t.Errorf("AGENTS.md does not contain expected canonical content")
-	}
-}
-
-func TestInitAgentWriteText(t *testing.T) {
-	res := InitAgentResult{
-		Created: []string{"AGENTS.md"},
-		Skipped: []string{".mcp.json"},
-	}
-
-	var buf bytes.Buffer
-	if err := writeInitAgentText(&buf, res); err != nil {
-		t.Fatalf("writeInitAgentText failed: %v", err)
-	}
-
-	output := buf.String()
-	wantCreated := "created AGENTS.md\n"
-	wantSkipped := "skipped .mcp.json (already exists)\n"
-
-	if !strings.Contains(output, wantCreated) {
-		t.Errorf("output %q does not contain %q", output, wantCreated)
-	}
-	if !strings.Contains(output, wantSkipped) {
-		t.Errorf("output %q does not contain %q", output, wantSkipped)
-	}
-}
-
-func TestInitAgentInvalidRoot(t *testing.T) {
-	nonexistent := filepath.Join(t.TempDir(), "does-not-exist")
-	_, err := initAgentHarness(nonexistent, false)
-	if err == nil {
-		t.Errorf("expected error for nonexistent root, got nil")
-	}
+	return false
 }

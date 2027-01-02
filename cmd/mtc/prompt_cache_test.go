@@ -50,7 +50,7 @@ func TestPromptCachePrefixDeterminism(t *testing.T) {
 			t.Fatalf("%s: timestamp at start of output", name)
 		}
 		if first != nil && !bytes.Equal(first, next) {
-			t.Fatalf("%s: output changed between runs", name)
+			t.Fatalf("%s: output changed between runs\nFirst:\n%s\nNext:\n%s", name, first, next)
 		}
 	}
 	for _, flag := range []string{"-slots", "-audit", "-audit-json", "-openapi", "-anatomy-json", "-journeys-json", "-journey-audit", "-ts-client", "-init-agent"} {

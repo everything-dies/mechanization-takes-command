@@ -110,8 +110,11 @@ func TestCLISubcommandsMatchLegacyFlagsOnParking(t *testing.T) {
 	if err := json.Unmarshal(checkOut.Bytes(), &rep); err != nil {
 		t.Fatalf("unmarshal check json: %v\n%s", err, checkOut.String())
 	}
-	if len(rep.Gates) != 4 || rep.Gates[0].Status != "pass" || rep.Gates[1].Status != "pass" || rep.Gates[3].Status != "skipped" {
+	if len(rep.Gates) != 5 || rep.Gates[0].Status != "pass" || rep.Gates[1].Status != "pass" || rep.Gates[3].Status != "skipped" {
 		t.Fatalf("unexpected check report: %+v", rep)
+	}
+	if rep.Receipt == nil || rep.Receipt.FeaturesAudited == 0 || rep.Receipt.GeneratedLines == 0 {
+		t.Fatalf("unexpected check receipt: %+v", rep.Receipt)
 	}
 
 	// 2. Subcommand outputs are byte-for-byte identical to legacy flat flags.

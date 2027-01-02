@@ -1,0 +1,24 @@
+README.md
+  h_c82b19fdcb9818 3,28-30
+cmd/mtc/cli.go
+  h_c82b19fdcb9818 18,488-491,493,1180-1340
+cmd/mtc/mcp.go
+  h_c82b19fdcb9818 62,98,114,130-131,173-182,212-220
+cmd/mtc/mcp_snapshot.go
+  h_c82b19fdcb9818 1-190
+cmd/mtc/mcp_test.go
+  h_c82b19fdcb9818 69,101,220-325
+docs/PRIOR_ART.md
+  h_c82b19fdcb9818 1-136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "03bab2fc5bc79becd94f4efcb66b81f27f6cedf2",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

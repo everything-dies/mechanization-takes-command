@@ -66,7 +66,7 @@ func TestMCP(t *testing.T) {
 		t.Fatal(responses[15])
 	}
 	tools := responses[3]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 9 {
+	if len(tools) != 10 {
 		t.Fatal(tools)
 	}
 	names := map[string]bool{}
@@ -98,7 +98,7 @@ func TestMCP(t *testing.T) {
 			}
 		}
 	}
-	if len(responses[12]["result"].(map[string]any)["resources"].([]any)) != 3 {
+	if len(responses[12]["result"].(map[string]any)["resources"].([]any)) != 4 {
 		t.Fatal(responses[12])
 	}
 	for _, id := range []int{13, 14} {
@@ -215,5 +215,111 @@ func TestMCPJourneyBlastAndDiff(t *testing.T) {
 	data, err = json.Marshal(result)
 	if err != nil || !bytes.Contains(data, []byte(`"code":"J006"`)) || !bytes.Contains(data, []byte(`"exceeded":true`)) {
 		t.Fatalf("diff: %s %v", data, err)
+	}
+}
+
+func TestMCPWorkspaceSnapshotToolAndResource(t *testing.T) {
+	root := "../../examples/parking"
+	features := filepath.Join(root, "features")
+	requests := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"resources/list"}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"mtc_workspace_snapshot"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mtc_workspace_snapshot"}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"mtc://workspace/snapshot"}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mtc_workspace_snapshot","arguments":{"maxFindings":1}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"mtc_workspace_snapshot","arguments":{"maxFindings":-1}}}`,
+	}
+	var out bytes.Buffer
+	fmt.Println("start serveMCP")
+	if err := serveMCP(root, features, strings.NewReader(strings.Join(requests, "\n")+"\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("end serveMCP")
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != len(requests) {
+		t.Fatalf("got %d responses, want %d", len(lines), len(requests))
+	}
+	responses := map[int]map[string]any{}
+	for _, line := range lines {
+		var res map[string]any
+		if err := json.Unmarshal([]byte(line), &res); err != nil {
+			t.Fatal(err)
+		}
+		id := int(res["id"].(float64))
+		responses[id] = res
+	}
+	res1 := responses[1]["result"].(map[string]any)
+	serverInfo := res1["serverInfo"].(map[string]any)
+	if serverInfo["version"] != strings.TrimPrefix(cliVersion, "v") {
+		t.Errorf("got version %v, want %s", serverInfo["version"], strings.TrimPrefix(cliVersion, "v"))
+	}
+
+	res2 := responses[2]["result"].(map[string]any)
+	tools := res2["tools"].([]any)
+	foundTool := false
+	for _, v := range tools {
+		tool := v.(map[string]any)
+		if tool["name"] == "mtc_workspace_snapshot" {
+			foundTool = true
+		}
+	}
+	if !foundTool {
+		t.Error("mtc_workspace_snapshot tool not found")
+	}
+
+	res3 := responses[3]["result"].(map[string]any)
+	resources := res3["resources"].([]any)
+	foundRes := false
+	for _, v := range resources {
+		res := v.(map[string]any)
+		if res["uri"] == "mtc://workspace/snapshot" {
+			foundRes = true
+		}
+	}
+	if !foundRes {
+		t.Error("mtc://workspace/snapshot resource not found")
+	}
+
+	res4 := responses[4]["result"].(map[string]any)
+	res5 := responses[5]["result"].(map[string]any)
+
+	text4 := res4["content"].([]any)[0].(map[string]any)["text"].(string)
+	text5 := res5["content"].([]any)[0].(map[string]any)["text"].(string)
+	if text4 != text5 {
+		t.Error("consecutive tool calls returned different JSON")
+	}
+
+	res6 := responses[6]["result"].(map[string]any)
+	text6 := res6["contents"].([]any)[0].(map[string]any)["text"].(string)
+	if text4 != text6 {
+		t.Error("resource read returned different JSON than tool call")
+	}
+
+	var snap workspaceSnapshot
+	if err := json.Unmarshal([]byte(text4), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Module == "" {
+		t.Error("expected module to be populated")
+	}
+
+	res7 := responses[7]["result"].(map[string]any)
+	text7 := res7["content"].([]any)[0].(map[string]any)["text"].(string)
+	var snap7 workspaceSnapshot
+	if err := json.Unmarshal([]byte(text7), &snap7); err != nil {
+		t.Fatal(err)
+	}
+	if len(snap7.OpenFindings) > 1 {
+		t.Errorf("expected maxFindings=1 to cap openFindings, got %d", len(snap7.OpenFindings))
+	}
+
+	res8 := responses[8]
+	if res8["error"] == nil {
+		res8Result := res8["result"].(map[string]any)
+		if res8Result["isError"] != true {
+			t.Error("expected error for maxFindings < 0")
+		}
 	}
 }

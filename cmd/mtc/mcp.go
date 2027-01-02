@@ -59,6 +59,7 @@ func mcpTools() []mcpTool {
 		{"mtc_forensics", "Static findings and contention hotspots", schema(map[string]any{"severity": severity, "limit": map[string]any{"type": "integer", "minimum": 0, "default": 10}})},
 		{"mtc_slots", "Contract vocabulary slots manifest", schema(map[string]any{"paths": map[string]any{"type": "array", "items": str}})},
 		{"mtc_anatomy_diff", "Compare anatomy snapshots", schema(map[string]any{"base": str, "head": str, "failOn": severity}, "base", "head")},
+		{"mtc_workspace_snapshot", "Compact deterministic architectural blackboard (routes, tables, satellites, and check gates)", schema(map[string]any{"features": str, "maxFindings": map[string]any{"type": "integer", "minimum": 0, "default": 20}})},
 	}
 }
 
@@ -94,7 +95,7 @@ func serveMCP(root, featuresDir string, in io.Reader, out io.Writer) error {
 func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any, *mcpError) {
 	switch method {
 	case "initialize":
-		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": "0.15.0"}}, nil
+		return map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{"tools": map[string]any{}, "resources": map[string]any{}}, "serverInfo": map[string]string{"name": "mtc", "version": strings.TrimPrefix(cliVersion, "v")}}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
@@ -110,7 +111,7 @@ func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any,
 		result, err := mcpCall(root, featuresDir, p.Name, p.Arguments)
 		return mcpToolResult(result, err), nil
 	case "resources/list":
-		return map[string]any{"resources": []map[string]string{{"uri": "mtc://journeys", "name": "Journeys", "mimeType": "application/json"}, {"uri": "mtc://audit", "name": "Architecture audit", "mimeType": "application/json"}, {"uri": "mtc://forensics", "name": "Static forensics", "mimeType": "application/json"}}}, nil
+		return map[string]any{"resources": []map[string]string{{"uri": "mtc://journeys", "name": "Journeys", "mimeType": "application/json"}, {"uri": "mtc://audit", "name": "Architecture audit", "mimeType": "application/json"}, {"uri": "mtc://forensics", "name": "Static forensics", "mimeType": "application/json"}, {"uri": "mtc://workspace/snapshot", "name": "Workspace blackboard snapshot", "mimeType": "application/json"}}}, nil
 	case "resources/read":
 		var p struct {
 			URI string `json:"uri"`
@@ -126,6 +127,8 @@ func mcpDispatch(root, featuresDir, method string, params json.RawMessage) (any,
 			name = "mtc_audit"
 		case "mtc://forensics":
 			name = "mtc_forensics"
+		case "mtc://workspace/snapshot":
+			name = "mtc_workspace_snapshot"
 		default:
 			return nil, &mcpError{-32602, "unknown resource"}
 		}
@@ -167,15 +170,16 @@ func mcpCall(root, featuresDir, name string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("arguments must be an object")
 	}
 	var args struct {
-		Features string   `json:"features"`
-		Target   string   `json:"target"`
-		Hops     *int     `json:"hops"`
-		Severity string   `json:"severity"`
-		Limit    *int     `json:"limit"`
-		Paths    []string `json:"paths"`
-		Base     string   `json:"base"`
-		Head     string   `json:"head"`
-		FailOn   string   `json:"failOn"`
+		Features    string   `json:"features"`
+		Target      string   `json:"target"`
+		Hops        *int     `json:"hops"`
+		Severity    string   `json:"severity"`
+		Limit       *int     `json:"limit"`
+		Paths       []string `json:"paths"`
+		Base        string   `json:"base"`
+		Head        string   `json:"head"`
+		FailOn      string   `json:"failOn"`
+		MaxFindings *int     `json:"maxFindings"`
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
@@ -205,6 +209,15 @@ func mcpCall(root, featuresDir, name string, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "mtc_workspace_snapshot":
+		if args.Features != "" {
+			featuresDir = args.Features
+		}
+		maxFindings := 20
+		if args.MaxFindings != nil {
+			maxFindings = *args.MaxFindings
+		}
+		return buildWorkspaceSnapshot(root, featuresDir, maxFindings)
 	case "mtc_journeys", "mtc_journey_audit":
 		if args.Features != "" {
 			featuresDir = args.Features

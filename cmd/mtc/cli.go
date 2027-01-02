@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const cliVersion = "v0.19.3"
+const cliVersion = "v0.19.4"
 
 type satelliteSpec struct {
 	Name    string
@@ -485,166 +485,12 @@ func runCheckCommand(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	report := checkReport{FailOn: sev, Passed: true}
-	receipt := &checkReceipt{}
-	report.Receipt = receipt
-	receipt.GeneratedFiles, receipt.GeneratedLines = countGeneratedBoilerplate(root)
-
-	// Gate 1: Generated-only import boundary.
-	if err := checkGeneratedImports(context.Background(), root); err != nil {
-		report.Passed = false
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "imports",
-			Status:  "fail",
-			Summary: err.Error(),
-		})
-	} else {
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "imports",
-			Status:  "pass",
-			Summary: "generated-only import boundaries clean",
-		})
+	report, err := evaluateCheckGates(root, features, sev)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
 	}
-
-	// Gate 2: Architecture, invariant, and Trusted-Base audit.
-	auditRep, _, auditErr := buildAuditReport(root, features)
-	if auditErr != nil {
-		report.Passed = false
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "audit",
-			Status:  "fail",
-			Summary: auditErr.Error(),
-		})
-	} else {
-		auditFails := countAuditFindingsAtOrAbove(auditRep, sev)
-		receipt.FeaturesAudited = auditRep.Features
-		status := "pass"
-		if auditFails > 0 {
-			status = "fail"
-			report.Passed = false
-		}
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:     "audit",
-			Status:   status,
-			Summary:  fmt.Sprintf("%d features audited, %d trusted-base entries (%d at >=%s)", auditRep.Features, len(auditRep.TrustedBase), auditFails, sev),
-			Findings: len(auditRep.TrustedBase),
-		})
-	}
-
-	// Gate 3: PostgreSQL 17 zero-downtime migration lint (optional if no store/migrations).
-	migDir := filepath.Join(root, "store", "migrations")
-	if info, statErr := os.Stat(migDir); statErr != nil || !info.IsDir() {
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "migrations",
-			Status:  "skipped",
-			Summary: "store/migrations not present",
-		})
-	} else {
-		migRep, migErr := lintMigrations(root)
-		if migErr != nil {
-			report.Passed = false
-			report.Gates = append(report.Gates, checkGateResult{
-				Gate:    "migrations",
-				Status:  "fail",
-				Summary: migErr.Error(),
-			})
-		} else {
-			migFailOn := sev
-			if migFailOn == "HIGH" {
-				migFailOn = "ERROR"
-			}
-			failed, failErr := migrationLintFails(migRep, migFailOn)
-			if failErr != nil {
-				_, _ = fmt.Fprintln(stderr, failErr)
-				return 1
-			}
-			status := "pass"
-			if failed {
-				status = "fail"
-				report.Passed = false
-			}
-			receipt.MigrationFiles = migRep.FilesChecked
-			report.Gates = append(report.Gates, checkGateResult{
-				Gate:     "migrations",
-				Status:   status,
-				Summary:  fmt.Sprintf("%d files checked, %d findings", migRep.FilesChecked, len(migRep.Findings)),
-				Findings: len(migRep.Findings),
-			})
-		}
-	}
-
-	// Gate 4: Opt-in Business Journeys audit (optional if no journeys/).
-	journeysDir := filepath.Join(root, "journeys")
-	if info, statErr := os.Stat(journeysDir); statErr != nil || !info.IsDir() {
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "journeys",
-			Status:  "skipped",
-			Summary: "journeys/ not present",
-		})
-	} else {
-		jRep, js, jErr := buildJourneyReport(root, features)
-		if jErr != nil {
-			report.Passed = false
-			report.Gates = append(report.Gates, checkGateResult{
-				Gate:    "journeys",
-				Status:  "fail",
-				Summary: jErr.Error(),
-			})
-		} else {
-			jFailOn := sev
-			if jFailOn == "HIGH" {
-				jFailOn = "ERROR"
-			}
-			failed, failErr := journeyAuditFails(jRep, jFailOn)
-			if failErr != nil {
-				_, _ = fmt.Fprintln(stderr, failErr)
-				return 1
-			}
-			status := "pass"
-			if failed {
-				status = "fail"
-				report.Passed = false
-			}
-			report.Gates = append(report.Gates, checkGateResult{
-				Gate:     "journeys",
-				Status:   status,
-				Summary:  fmt.Sprintf("%d journeys audited, %d diagnostics", len(js), len(jRep.Diagnostics)),
-				Findings: len(jRep.Diagnostics),
-			})
-		}
-	}
-
-	// Gate 5: Test Hygiene
-	thRep, thErr := checkTestHygiene(root)
-	receipt.TestFilesChecked = thRep.FilesChecked
-	if thErr != nil {
-		report.Passed = false
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:    "test-hygiene",
-			Status:  "fail",
-			Summary: thErr.Error(),
-		})
-	} else {
-		status := "pass"
-		if len(thRep.Findings) > 0 && (sev == "WARNING" || sev == "INFO") {
-			status = "fail"
-			report.Passed = false
-		}
-		report.Gates = append(report.Gates, checkGateResult{
-			Gate:     "test-hygiene",
-			Status:   status,
-			Summary:  fmt.Sprintf("%d test files checked, %d warnings, %d suppressed", thRep.FilesChecked, thRep.Warnings, thRep.Suppressed),
-			Findings: len(thRep.Findings),
-		})
-	}
-
-	receipt.GatesTotal = len(report.Gates)
-	for _, g := range report.Gates {
-		if g.Status == "pass" || g.Status == "skipped" {
-			receipt.GatesPassed++
-		}
-	}
-
+	receipt := report.Receipt
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -1330,4 +1176,165 @@ func countGeneratedBoilerplate(root string) (files, lines int) {
 		}
 	}
 	return
+}
+func evaluateCheckGates(root, features, sev string) (checkReport, error) {
+	report := checkReport{FailOn: sev, Passed: true}
+	receipt := &checkReceipt{}
+	report.Receipt = receipt
+	receipt.GeneratedFiles, receipt.GeneratedLines = countGeneratedBoilerplate(root)
+
+	// Gate 1: Generated-only import boundary.
+	if err := checkGeneratedImports(context.Background(), root); err != nil {
+		report.Passed = false
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "imports",
+			Status:  "fail",
+			Summary: err.Error(),
+		})
+	} else {
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "imports",
+			Status:  "pass",
+			Summary: "generated-only import boundaries clean",
+		})
+	}
+
+	// Gate 2: Architecture, invariant, and Trusted-Base audit.
+	auditRep, _, auditErr := buildAuditReport(root, features)
+	if auditErr != nil {
+		report.Passed = false
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "audit",
+			Status:  "fail",
+			Summary: auditErr.Error(),
+		})
+	} else {
+		auditFails := countAuditFindingsAtOrAbove(auditRep, sev)
+		receipt.FeaturesAudited = auditRep.Features
+		status := "pass"
+		if auditFails > 0 {
+			status = "fail"
+			report.Passed = false
+		}
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:     "audit",
+			Status:   status,
+			Summary:  fmt.Sprintf("%d features audited, %d trusted-base entries (%d at >=%s)", auditRep.Features, len(auditRep.TrustedBase), auditFails, sev),
+			Findings: len(auditRep.TrustedBase),
+		})
+	}
+
+	// Gate 3: PostgreSQL 17 zero-downtime migration lint (optional if no store/migrations).
+	migDir := filepath.Join(root, "store", "migrations")
+	if info, statErr := os.Stat(migDir); statErr != nil || !info.IsDir() {
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "migrations",
+			Status:  "skipped",
+			Summary: "store/migrations not present",
+		})
+	} else {
+		migRep, migErr := lintMigrations(root)
+		if migErr != nil {
+			report.Passed = false
+			report.Gates = append(report.Gates, checkGateResult{
+				Gate:    "migrations",
+				Status:  "fail",
+				Summary: migErr.Error(),
+			})
+		} else {
+			migFailOn := sev
+			if migFailOn == "HIGH" {
+				migFailOn = "ERROR"
+			}
+			failed, failErr := migrationLintFails(migRep, migFailOn)
+			if failErr != nil {
+				return report, failErr
+			}
+			status := "pass"
+			if failed {
+				status = "fail"
+				report.Passed = false
+			}
+			receipt.MigrationFiles = migRep.FilesChecked
+			report.Gates = append(report.Gates, checkGateResult{
+				Gate:     "migrations",
+				Status:   status,
+				Summary:  fmt.Sprintf("%d files checked, %d findings", migRep.FilesChecked, len(migRep.Findings)),
+				Findings: len(migRep.Findings),
+			})
+		}
+	}
+
+	// Gate 4: Opt-in Business Journeys audit (optional if no journeys/).
+	journeysDir := filepath.Join(root, "journeys")
+	if info, statErr := os.Stat(journeysDir); statErr != nil || !info.IsDir() {
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "journeys",
+			Status:  "skipped",
+			Summary: "journeys/ not present",
+		})
+	} else {
+		jRep, js, jErr := buildJourneyReport(root, features)
+		if jErr != nil {
+			report.Passed = false
+			report.Gates = append(report.Gates, checkGateResult{
+				Gate:    "journeys",
+				Status:  "fail",
+				Summary: jErr.Error(),
+			})
+		} else {
+			jFailOn := sev
+			if jFailOn == "HIGH" {
+				jFailOn = "ERROR"
+			}
+			failed, failErr := journeyAuditFails(jRep, jFailOn)
+			if failErr != nil {
+				return report, failErr
+			}
+			status := "pass"
+			if failed {
+				status = "fail"
+				report.Passed = false
+			}
+			report.Gates = append(report.Gates, checkGateResult{
+				Gate:     "journeys",
+				Status:   status,
+				Summary:  fmt.Sprintf("%d journeys audited, %d diagnostics", len(js), len(jRep.Diagnostics)),
+				Findings: len(jRep.Diagnostics),
+			})
+		}
+	}
+
+	// Gate 5: Test Hygiene
+	thRep, thErr := checkTestHygiene(root)
+	receipt.TestFilesChecked = thRep.FilesChecked
+	if thErr != nil {
+		report.Passed = false
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:    "test-hygiene",
+			Status:  "fail",
+			Summary: thErr.Error(),
+		})
+	} else {
+		status := "pass"
+		if len(thRep.Findings) > 0 && (sev == "WARNING" || sev == "INFO") {
+			status = "fail"
+			report.Passed = false
+		}
+		report.Gates = append(report.Gates, checkGateResult{
+			Gate:     "test-hygiene",
+			Status:   status,
+			Summary:  fmt.Sprintf("%d test files checked, %d warnings, %d suppressed", thRep.FilesChecked, thRep.Warnings, thRep.Suppressed),
+			Findings: len(thRep.Findings),
+		})
+	}
+
+	receipt.GatesTotal = len(report.Gates)
+	for _, g := range report.Gates {
+		if g.Status == "pass" || g.Status == "skipped" {
+			receipt.GatesPassed++
+		}
+	}
+
+	return report, nil
 }

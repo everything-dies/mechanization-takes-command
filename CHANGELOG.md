@@ -3,6 +3,40 @@
 All notable releases of **Mechanization Takes Command (`mtc`)** are documented here.
 See [COMPATIBILITY.md](COMPATIBILITY.md) for the `v0.x` versioning policy and `v1.0` graduation criteria.
 
+## v0.20.0
+*2027-01-02*
+
+- Hardened `platform/repro/sanitize.go` with linear-time `strings.NewReplacer` rewriting (`slices.SortFunc` longest-first deterministic order) and a `maxWalkDepth` recursion guard, verified by adversarial DoS tests (`platform/repro/sanitize_dos_test.go`).
+- Added a `v1.0.0` Graduation Readiness Checklist to [COMPATIBILITY.md](COMPATIBILITY.md), synced the architecture guide (`mtc.everything-dies.org`) to 12 satellites and 12 live blueprints, and published Article 03 (*Formal Assurance in Plain Go*).
+
+## v0.19.4
+*2027-01-02*
+
+- Added `mtc_workspace_snapshot` tool and `mtc://workspace/snapshot` resource to `mtc mcp` (byte-deterministic shared architectural blackboard), synced MCP `serverInfo.version` to `cliVersion`, and published [`docs/PRIOR_ART.md`](docs/PRIOR_ART.md).
+
+## v0.19.3
+*2027-01-02*
+
+- Added post-body-read `MaxAuthAge` freshness re-check across `Endpoint`, `FlowEndpoint`, and `AskEndpoint` (`factory/access.go`, `factory/auth_fresh_body_test.go`).
+- Added pure-Go AST Spec-to-Code Transcription Lock (`specs/tla/transcription.lock`, `factory/transcription_test.go`) covering `DurableFlow.tla` and `OutboxRelay.tla`.
+- Parallelized `.github/workflows/ci.yml` into 4 concurrent jobs (`lint`, `external-consumer`, `core-verify`, `parking-verify`), cutting CI wall time from ~21 min to ~11 min.
+
+## v0.19.2
+*2027-01-02*
+
+- Added Gate 5 (`test-hygiene`) AST `time.Sleep` detector (`cmd/mtc/check_tests.go`), quantified hard-harness receipts in `mtc check`, and multi-agent `mtc init agent --detect` / `--agent` / `--uninstall` / `--dry-run`.
+
+## v0.19.1
+*2027-01-02*
+
+- Added 6 PostgreSQL 17 AST migration lint rules (`VIEW_MISSING_SECURITY_INVOKER`, `DROP_CASCADE_TRAP`, `UNINDEXED_FOREIGN_KEY`, `MISSING_LOCK_TIMEOUT`, `UNIQUE_NULLABLE_WITHOUT_NOT_DISTINCT`, `ON_DELETE_CASCADE_AUDIT_RISK`).
+- Added `platform.ErrDeferJob` relay deferral (`factory/relay.go`, `platform/postgres/outbox.go`) closing transient DB exhaustion surfaced by `mtc-sim` seed `12415809975600700580`.
+
+## v0.19.0
+*2027-01-01*
+
+- Added first-class `go tool mtc export blood` OpenAPI 3.1 → Blood `0.0.30` client compiler (`cmd/mtc/export_blood.go`) and registered `grpc`, `rag`, and `sim` Circle 2 satellites in `mtc add`.
+
 ## v0.18.0
 *2027-01-01*
 

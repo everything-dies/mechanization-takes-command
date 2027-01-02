@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation — mtc</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f3ed, #141920);
+  --ink: light-dark(#141920, #e7eff3);
+  --muted: light-dark(#5a6972, #99acb7);
+  --line: light-dark(#d1ccc0, #2a343d);
+  --accent: light-dark(#2563eb, #60a5fa);
+  --ok: light-dark(#059669, #34d399);
+  --warn: light-dark(#dc2626, #f87171);
+}
+body {
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, sans-serif;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 40px 20px;
+  background: var(--bg);
+  color: var(--ink);
+}
+h1, h2, h3 { font-family: ui-serif, Georgia, serif; font-weight: 600; line-height: 1.2; }
+h1 { font-size: 2.25rem; margin-bottom: 0.5em; }
+h2 { font-size: 1.5rem; margin-top: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
+p { margin-bottom: 1.25em; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: light-dark(#eae6db, #1e252e); padding: 0.2em 0.4em; border-radius: 3px; }
+pre code { display: block; padding: 1em; overflow-x: auto; line-height: 1.4; border-radius: 6px; }
+.nav { margin-bottom: 40px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.9em; }
+.nav a { margin-right: 15px; }
+svg.diagram { display: block; margin: 2em auto; max-width: 100%; border: 1px solid var(--line); background: light-dark(#ffffff, #0d1115); border-radius: 6px; }
+.diagram-caption { text-align: center; font-size: 0.85em; color: var(--muted); margin-top: -1em; margin-bottom: 2em; }
+.hero-meta { color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.85rem; margin-bottom: 2em; }
+</style>
+</head>
+<body>
+  <div class="nav">
+    <a href="../../">← Back to Index</a>
+    <a href="../hard-harness/">Article 01</a>
+    <a href="../whiteboard-theater/">Article 02</a>
+    <span>Article 03</span>
+  </div>
+
+  <h1>Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation</h1>
+  <div class="hero-meta">By Fernando Camargo · January 2027 · mtc v0.20.0</div>
+
+  <h2>1. Why Specs Lie Without Mechanical Anchors</h2>
+  <p>The drift gap between hand-written TLA+ models and evolving production code is where formal methods usually go to die in product engineering. You write a beautiful spec that proves your distributed outbox is correct, but six months later, someone sneaks an early <code>return</code> into the Go implementation. The TLA+ model is still green, but production is broken.</p>
+  <p><code>mtc</code> keeps declarative specs tiny and human-owned, but it refuses to let them drift. Specs do not exist in a vacuum; they must be mechanically anchored to the code they describe.</p>
+
+  <h2>2. Pure-Go AST Spec-to-Code Transcription Locks (<code>specs/tla/transcription.lock</code>)</h2>
+  <p>We built a pure-Go AST Spec-to-Code Transcription Lock. Using <code>go/parser</code> and <code>go/printer</code>, the framework hashes comment/line-shift-invariant ASTs of <code>DurableFlow.tla</code> (tied to <code>factory/flow_state.go</code>) and <code>OutboxRelay.tla</code> (tied to <code>factory/relay.go</code>) plus transitive intra-package callees. This cross-checks TLA+ <code>States</code> and <code>Triggers</code> directly against Go constants with zero external tools.</p>
+  <p>If you change the state machine in Go, the AST hash changes, the lock breaks, and the build fails until you prove the TLA+ model still reflects the code.</p>
+
+  <svg class="diagram" viewBox="0 0 600 250" xmlns="http://www.w3.org/2000/svg">
+    <rect width="600" height="250" fill="none"/>
+    
+    <rect x="40" y="40" width="140" height="60" rx="4" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <text x="110" y="65" fill="#f8fafc" font-family="monospace" font-size="12" text-anchor="middle">OutboxRelay.tla</text>
+    <text x="110" y="85" fill="#94a3b8" font-family="monospace" font-size="10" text-anchor="middle">(TLA+ Spec)</text>
+    
+    <rect x="420" y="40" width="140" height="60" rx="4" fill="#0f172a" stroke="#3b82f6" stroke-width="2"/>
+    <text x="490" y="65" fill="#f8fafc" font-family="monospace" font-size="12" text-anchor="middle">factory/relay.go</text>
+    <text x="490" y="85" fill="#94a3b8" font-family="monospace" font-size="10" text-anchor="middle">(Go Implementation)</text>
+    
+    <rect x="200" y="140" width="200" height="70" rx="4" fill="#1e293b" stroke="#10b981" stroke-width="2"/>
+    <text x="300" y="165" fill="#f8fafc" font-family="monospace" font-size="13" font-weight="bold" text-anchor="middle">transcription.lock</text>
+    <text x="300" y="185" fill="#34d399" font-family="monospace" font-size="10" text-anchor="middle">Invariant AST Hashing</text>
+    <text x="300" y="200" fill="#94a3b8" font-family="monospace" font-size="10" text-anchor="middle">TLA+ ↔ Go ↔ mtc-sim</text>
+
+    <!-- Arrows -->
+    <path d="M 110 100 L 110 175 L 200 175" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#arrow)"/>
+    <path d="M 490 100 L 490 175 L 400 175" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#arrow)"/>
+
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+      </marker>
+    </defs>
+  </svg>
+  <div class="diagram-caption">Figure 1: Spec-to-Code Transcription Lock &amp; TLA+ ↔ Go ↔ mtc-sim verification loop</div>
+
+  <h2>3. The Real Bug Seed <code>12415809975600700580</code> Caught (<code>mtc-sim</code> VOPR)</h2>
+  <p>Theoretical correctness is nice, but deterministic simulation finds the bugs that actually take down production. During our TigerBeetle-style VOPR (Viewstamped Operation Replication simulator) run — 4,886+ simulated hours, 6,972 faults, and 85,307 invariant checks in 1.07s — a specific seed, <code>12415809975600700580</code>, exposed a pre-send/post-send transient DB exhaustion in <code>factory/relay.go</code>.</p>
+  <p>The fix? We introduced <code>platform.ErrDeferJob</code> (backed by <code>river.JobSnooze</code>) and locked it down with zero-pending invariants. No flakes, no logs-spelunking, just an exact seed to replay the exact failure.</p>
+
+  <h2>4. Missing Waits &amp; Real-Code BFS</h2>
+  <p>How do slow request bodies interact with mid-operation expiry windows? We use <code>recheckAuthFreshness</code> across <code>Endpoint</code>, <code>FlowEndpoint</code>, and <code>AskEndpoint</code>. By hooking mid-I/O yield points (<code>SetBeforeTxHook</code>, <code>SetAfterCommitHook</code>, <code>SetMidSendHook</code>), our real-code BFS (<code>sim.Explore</code>) uncovers state-space interleavings directly over live Go code.</p>
+  <p>When a slow upload crosses a <code>MaxAuthAge</code> boundary, the post-body-read check ensures a fail-closed <code>403 step_up_required</code> before processing the payload.</p>
+
+  <svg class="diagram" viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg">
+    <rect width="700" height="200" fill="none"/>
+    
+    <!-- Timeline Line -->
+    <line x1="50" y1="120" x2="650" y2="120" stroke="#475569" stroke-width="3"/>
+    
+    <!-- MaxAuthAge Boundary -->
+    <line x1="450" y1="60" x2="450" y2="170" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,5"/>
+    <text x="450" y="50" fill="#ef4444" font-family="monospace" font-size="12" text-anchor="middle" font-weight="bold">MaxAuthAge Expiry</text>
+    
+    <!-- Pre-Check -->
+    <circle cx="100" cy="120" r="6" fill="#3b82f6"/>
+    <text x="100" y="100" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">Header Pre-Check (OK)</text>
+    
+    <!-- Slow Upload Span -->
+    <rect x="120" y="116" width="300" height="8" fill="#1e293b"/>
+    <text x="270" y="145" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">Slow Body Upload...</text>
+    
+    <!-- Post-Check / Reject -->
+    <circle cx="500" cy="120" r="6" fill="#f59e0b"/>
+    <text x="500" y="100" fill="#f59e0b" font-family="monospace" font-size="11" text-anchor="middle">Post-Body Re-Check</text>
+    
+    <rect x="530" y="105" width="100" height="30" rx="4" fill="#7f1d1d" stroke="#dc2626" stroke-width="1"/>
+    <text x="580" y="125" fill="#fca5a5" font-family="monospace" font-size="11" text-anchor="middle">403 step_up</text>
+  </svg>
+  <div class="diagram-caption">Figure 2: Mid-Body-Read MaxAuthAge wait-boundary timeline showing pre-check vs. slow upload vs. fail-closed 403 step_up_required re-check</div>
+
+  <h2>5. Who Tests the Checker? (5/5 Planted-Bug Verification + $O(N)$ DoS Bounds)</h2>
+  <p>We intentionally inject 5 deliberate mutant bugs in <code>mtc-sim/suites/mutation_test.go</code> to prove the checker can find them. We also enforce algorithmic linear-time bounds. For example, <code>mtc-rag</code> handles a 64 KiB adversarial WordPiece string in 25.1 ms, and <code>platform/repro</code> uses <code>strings.NewReplacer</code> to scrub 500 overlapping PII values in $O(N)$ time.</p>
+
+  <h2>6. Empirical Harness Receipts &amp; Standing on Shoulders of Giants</h2>
+  <p>A rigorous 126-run benchmark proves the value: strict harness constraints improved success rates from 16.7% to 95.8% (p = 0.00001). We stand on the shoulders of giants. We credit Lamport, TigerBeetle, Groce, Lemire, Mamano, Miren, Read, MinishLab, and Letta in our <a href="../../PRIOR_ART.md">Prior Art &amp; Credits</a> ledger.</p>
+</body>
+</html>

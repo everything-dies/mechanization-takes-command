@@ -9,3 +9,17 @@ Rolling upgrades use expand-and-contract migrations. Run `go tool mtc -lint-migr
 The supported floor is Go 1.27+, PostgreSQL 17+, and PostGIS 3.5+.
 
 Report suspected vulnerabilities privately through the repository's security advisory reporting facility. Include affected versions, impact, and reproduction steps; do not publish secrets or an exploit in a public issue. If private reporting is unavailable, contact the repository maintainers privately before disclosure.
+
+## `v1.0.0` Graduation Readiness Checklist
+
+| Verified Item / Gate | Status |
+|---|---|
+| Compile-time AST walls & Trusted-Base Ledger | ✅ |
+| Startup PG 17 `FORCE RLS` + 1-RTT fused scoping | ✅ |
+| TLA+ models + pure-Go AST `transcription.lock` | ✅ |
+| Live PG 17 expand-and-contract rolling-upgrade soak | ✅ |
+| 12 Circle 2 satellites with zero cloud/broker SDKs in core | ✅ |
+| `mtc-sim` VOPR + real-code BFS + planted-bug verification | ✅ |
+| 4-job parallel CI | ✅ |
+| Public `platform`/`factory`/`store` Go API freeze sign-off | ⏳ Pending |
+| External production soak | ⏳ Pending |

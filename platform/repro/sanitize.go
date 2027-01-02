@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -75,8 +76,12 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 		pseudonyms[s] = result
 		return result
 	}
-	var walk func(any) any
-	walk = func(value any) any {
+	const maxWalkDepth = 128
+	var walk func(any, int) any
+	walk = func(value any, depth int) any {
+		if depth > maxWalkDepth {
+			return "<redacted:depth>"
+		}
 		switch v := value.(type) {
 		case map[string]any:
 			result := make(map[string]any, len(v))
@@ -96,14 +101,14 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 						result[key] = "<redacted>"
 					}
 				default:
-					result[key] = walk(item)
+					result[key] = walk(item, depth+1)
 				}
 			}
 			return result
 		case []any:
 			result := make([]any, len(v))
 			for i, item := range v {
-				result[i] = walk(item)
+				result[i] = walk(item, depth+1)
 			}
 			return result
 		case string:
@@ -126,7 +131,7 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 		if !json.Valid(raw) {
 			return nil, errors.New("invalid JSON")
 		}
-		return json.Marshal(walk(value))
+		return json.Marshal(walk(value, 0))
 	}
 	var err error
 	if bundle.Request.Body, err = cleanJSON(bundle.Request.Body); err != nil {
@@ -199,13 +204,50 @@ func Sanitize(bundle Bundle, policy Policy) (Bundle, error) {
 		}
 		bundle.Query = cleanQuery
 	}
-	segments := strings.Split(bundle.Path, "/")
-	for i, segment := range segments {
-		if replacement, ok := pseudonyms[segment]; ok {
-			segments[i] = replacement
+	if len(pseudonyms) > 0 {
+		type pair struct{ k, v string }
+		pairs := make([]pair, 0, len(pseudonyms))
+		for k, v := range pseudonyms {
+			if k == "" {
+				continue
+			}
+			pairs = append(pairs, pair{k, v})
 		}
+		slices.SortFunc(pairs, func(a, b pair) int {
+			if len(a.k) != len(b.k) {
+				if len(a.k) > len(b.k) {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.k, b.k)
+		})
+		replacerArgs := make([]string, 0, len(pairs)*2)
+		for _, p := range pairs {
+			replacerArgs = append(replacerArgs, p.k, p.v)
+		}
+		replacer := strings.NewReplacer(replacerArgs...)
+		replaceRaw := func(raw json.RawMessage) json.RawMessage {
+			if len(raw) == 0 {
+				return raw
+			}
+			return []byte(replacer.Replace(string(raw)))
+		}
+
+		bundle.Path = replacer.Replace(bundle.Path)
+		if bundle.Query != nil {
+			for k, v := range bundle.Query {
+				bundle.Query[k] = replacer.Replace(v)
+			}
+		}
+		bundle.Request.Body = replaceRaw(bundle.Request.Body)
+		bundle.Response.Body = replaceRaw(bundle.Response.Body)
+		for i := range bundle.ServiceCalls {
+			bundle.ServiceCalls[i].Request = replaceRaw(bundle.ServiceCalls[i].Request)
+			bundle.ServiceCalls[i].Response = replaceRaw(bundle.ServiceCalls[i].Response)
+		}
+		bundle.FlowState = replaceRaw(bundle.FlowState)
 	}
-	bundle.Path = strings.Join(segments, "/")
 	bundle.Sanitized = true
 	bundle.SanitizerVersion = "v1"
 	return bundle, nil

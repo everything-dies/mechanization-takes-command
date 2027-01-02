@@ -1683,6 +1683,8 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 11</span>
       <a class="top-link" href="./articles/hard-harness/">Article 01</a>
       <a class="top-link" href="./articles/whiteboard-theater/">Article 02</a>
+      <a class="top-link" href="./articles/formal-assurance/">Article 03</a>
+      <a class="top-link" href="./PRIOR_ART.md">Prior Art</a>
       <a class="top-link" href="./changelog/">Changelog</a>
       <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mtc Repo ↗</a>
@@ -1714,12 +1716,12 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     <div class="rail-meta">
       <strong>Verified Baseline</strong>
       Release: <code>mtc@v0.18.0</code> (<a href="./changelog/">Changelog</a>)<br>
-      Core: zero vendor SDKs · 10 official Circle 2 satellites<br>
+      Core: zero vendor SDKs · 12 official Circle 2 satellites<br>
       Linux CI: green (PG 17) · 0 <code>nolint</code><br>
       Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
       Consumer: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin X-Ray ↗</a><br>
       Telemetry: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a><br>
-      Essays: <a href="./articles/hard-harness/">Article 01</a> · <a href="./articles/whiteboard-theater/">Article 02 →</a>
+      Essays: <a href="./articles/hard-harness/">Article 01</a> · <a href="./articles/whiteboard-theater/">Article 02</a> · <a href="./articles/formal-assurance/">Article 03 →</a>
     </div>
   </aside>
 
@@ -1740,7 +1742,8 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
           <div class="live-strip" aria-label="Live demos and primary reading">
             <a class="live-pill primary" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy 1-Click Starter ↗</a>
             <a class="live-pill" href="./articles/hard-harness/">Article 01: Hard Harness</a>
-            <a class="live-pill" href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater →</a>
+            <a class="live-pill" href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater</a>
+            <a class="live-pill" href="./articles/formal-assurance/">Article 03: Formal Assurance →</a>
             <a class="live-pill" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live 229-Endpoint X-Ray ↗</a>
             <a class="live-pill" href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana Ops ↗</a>
             <a class="live-pill" href="https://api.hotel-twin.everything-dies.org/readyz" target="_blank" rel="noopener">Live PG 17 API ↗</a>
@@ -2119,6 +2122,18 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
               <td>Any other Go <code>error</code></td>
               <td><span class="status-chip s5">500</span></td>
               <td>Returns opaque <code>"internal error"</code> (zero SQL/stack leak), rolls back the transaction, and discards staged <code>env.Publish</code> events.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
             </tr>
           </tbody>
         </table>
@@ -2650,6 +2665,18 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
               <td><code>TestOTelHTTPAndTransactionSpansPropagateW3CTraceparent</code>, <code>TestOTelFlowGuardConflictCounterAndErrorSpan</code>, <code>TestOTelSagaStepAndUndoSpans</code></td>
               <td>Verified with real OTel SDK <code>tracetest.SpanRecorder</code> &amp; <code>sdkmetric.ManualReader</code>: W3C <code>traceparent</code> inheritance (<code>mtc.http</code> → <code>mtc.tx</code> → <code>mtc.saga.step/undo</code>) and <code>flow_guard_conflicts_total</code>.</td>
             </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -2809,6 +2836,18 @@ mtc architecture &amp; invariant audit
               <td><code>4/4</code> (<code>46/46</code>)<br><strong>0.42M–1.06M tokens</strong><br><strong>4.6–5.2 min</strong> · <strong>$0.92–$2.20</strong></td>
               <td>Same pass rate; <strong>2.4–3.5× fewer tokens</strong>, up to <strong>5× faster</strong>, up to <strong>4.4× cheaper</strong>. Sub-everyday commercial tiers were not benchmarked.</td>
             </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -2852,6 +2891,18 @@ mtc architecture &amp; invariant audit
               <td><code>feat(workflows)</code> · Sagas, flows, regional fan-out &amp; replays</td>
               <td>Final 25 workflow endpoints; <strong>12,362</strong> lines of <code>contracts.go</code> (<strong>54.0</strong> avg/endpoint) + <strong>2,240</strong> lines JSON (<strong>9.8</strong> avg/endpoint)</td>
               <td class="num">229 / 229 PASS</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
             </tr>
           </tbody>
         </table>
@@ -2965,13 +3016,25 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
               <td>Google Cloud Pub/Sub pull subscription runner and outbox topic sink</td>
               <td><code>go tool mtc add pubsub</code></td>
             </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
+            </tr>
           </tbody>
         </table>
       </div>
 
       <div class="callout">
-        <strong>Multi-Protocol &amp; 9-Design Proof:</strong>
-        On <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener"><code>hotel-twin</code></a> (231 endpoints, 82 PG 17 tables), plugging in <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a>, <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.0</code></a> (241 generated RPCs in <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener"><code>service.proto</code> ↗</a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code> ↗</a>), and an outside-tx open-weight LLM adapter produced <strong>0 bytes of unintended diff across all existing features</strong> and <strong>0 changes to Circle 1 core</strong>. See all 9 classic system designs running live against PostGIS 17, RustFS S3, Meilisearch, and FFmpeg in <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener"><code>everything-dies/mtc-blueprints</code> ↗</a> (<a href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">WebGL2 X-Ray ↗</a>) and read <a href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater vs. Real Backends →</a>
+        <strong>Multi-Protocol &amp; 12-Design Proof:</strong>
+        On <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener"><code>hotel-twin</code></a> (231 endpoints, 82 PG 17 tables), plugging in <a href="https://github.com/everything-dies/mtc-coalesce" target="_blank" rel="noopener"><code>mtc-coalesce@v0.2.0</code></a>, <a href="https://github.com/everything-dies/mtc-grpc" target="_blank" rel="noopener"><code>mtc-grpc@v0.1.0</code></a> (241 generated RPCs in <a href="https://hotel-twin.everything-dies.org/service.proto" target="_blank" rel="noopener"><code>service.proto</code> ↗</a> alongside <a href="https://hotel-twin.everything-dies.org/schema.graphql" target="_blank" rel="noopener"><code>schema.graphql</code> ↗</a>), and an outside-tx open-weight LLM adapter produced <strong>0 bytes of unintended diff across all existing features</strong> and <strong>0 changes to Circle 1 core</strong>. See all 12 live blueprints running live against PostGIS 17, RustFS S3, Meilisearch, and FFmpeg in <a href="https://github.com/everything-dies/mtc-blueprints" target="_blank" rel="noopener"><code>everything-dies/mtc-blueprints</code> ↗</a> (<a href="https://everything-dies.github.io/mtc-blueprints/" target="_blank" rel="noopener">WebGL2 X-Ray ↗</a>) and read <a href="./articles/whiteboard-theater/">Article 02: Whiteboard Theater vs. Real Backends →</a>
       </div>
     </section>
         <section id="benchmarks" class="band alt">
@@ -3044,6 +3107,18 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
               <td class="num">229 / 229 PASS</td>
               <td class="num">70.3s (go test -race)</td>
               <td>80 blueprint tables, zero local <code>replace</code>, <a href="https://github.com/fernandocamargo/hotel-twin" target="_blank" rel="noopener">public GitHub repo</a> + green Linux CI (<code>52678272618</code>), <a href="https://fernandocamargo.github.io/hotel-twin/" target="_blank" rel="noopener">live Pages X-ray</a>, zero-diff <code>anatomy.html</code>/<code>openapi.json</code>/<code>client.ts</code>, 0 lint / 0 <code>nolint</code>.</td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
             </tr>
           </tbody>
         </table>
@@ -3168,6 +3243,18 @@ err = host.Run(ctx, settings, service.NewServiceWithServices, service.OutboxPoli
             <tr><td class="num">2009–10</td><td><a href="https://en.wikipedia.org/wiki/Masami_Akita_discography" target="_blank" rel="noopener"><cite>13 Japanese Birds</cite></a><span>Important Records</span></td><td>Thirteen birds of Japan. Each one has a record of its own.</td><td>The last of them is Chabo, the bantam.</td></tr>
             <tr><td class="num">2016</td><td><a href="https://decibelmagazine.com/2016/09/27/merzbow-records-noise-surprise-to-benefit-endangered-bird-surprise/" target="_blank" rel="noopener"><cite>Kakapo</cite></a><span>Oaken Palace</span></td><td>The kakapo, a parrot that cannot fly and is close to extinction.</td><td>The label’s profits go to the Kakapo Recovery Trust.</td></tr>
             <tr><td class="num">2022</td><td><a href="https://coldspring.co.uk/news/22/240522.html" target="_blank" rel="noopener"><cite>Animal Liberation – Until Every Cage Is Empty</cite></a><span>Cold Spring</span></td><td>Every animal in a cage.</td><td>The proceeds go to animal rights charities.</td></tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-rag" target="_blank" rel="noopener">mtc-rag ↗</a></th>
+              <td>Compiler IR (<code>openapi.json</code>) + <code>platform.LLM</code></td>
+              <td>Outside-tx open-weight LLM adapter and adversarial WordPiece tokenizer bounds</td>
+              <td><code>go tool mtc add rag</code></td>
+            </tr>
+            <tr>
+              <th scope="row"><a href="https://github.com/everything-dies/mtc-sim" target="_blank" rel="noopener">mtc-sim ↗</a></th>
+              <td><code>factory</code> / AST models</td>
+              <td>TigerBeetle-style deterministic simulation (VOPR), exhaustive real-code BFS, and TLA+ model checks</td>
+              <td><code>go tool mtc add sim</code></td>
+            </tr>
           </tbody>
         </table>
       </div>

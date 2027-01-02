@@ -1,0 +1,14 @@
+specs/tla/DurableFlow.tla
+  h_c82b19fdcb9818 90-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "5d194e683a87fa1fad38407c1d0f35849cfd99b5",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

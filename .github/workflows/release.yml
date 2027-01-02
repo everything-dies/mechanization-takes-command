@@ -12,51 +12,81 @@ permissions:
   attestations: write
 
 jobs:
-  build-and-release:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+          - os: macos-15
+            goos: darwin
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: 'go.mod'
-          
-      - name: Build binaries
+
+      - name: Build native mtc CLI binary
+        env:
+          CGO_ENABLED: '1'
         run: |
           mkdir -p dist
-          
-          echo "Building linux/amd64..."
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o dist/mtc-linux-amd64 ./cmd/mtc
-          
-          echo "Building linux/arm64..."
-          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o dist/mtc-linux-arm64 ./cmd/mtc
-          
-          echo "Building darwin/arm64..."
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o dist/mtc-darwin-arm64 ./cmd/mtc
-          
+          go build -trimpath -ldflags="-s -w" -o "dist/mtc-${{ matrix.goos }}-${{ matrix.goarch }}" ./cmd/mtc
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mtc-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/mtc-${{ matrix.goos }}-${{ matrix.goarch }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: mtc-*
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
           cd dist
-          sha256sum * > checksums.txt
-          
-      - name: Generate SBOM
+          sha256sum mtc-* > checksums.txt
+          cat checksums.txt
+
+      - name: Generate SPDX SBOM
         id: sbom
         uses: anchore/sbom-action@v0
         with:
           format: spdx-json
           output-file: dist/sbom.spdx.json
-          
+
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: 'dist/mtc-*'
-          
+
       - name: Attest SBOM
         uses: actions/attest-sbom@v2
         with:
           subject-path: 'dist/mtc-*'
           sbom-path: 'dist/sbom.spdx.json'
-          
-      - name: Create Release
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:

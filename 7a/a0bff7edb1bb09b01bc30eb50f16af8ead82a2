@@ -1,0 +1,19 @@
+docs/PRIOR_ART.md
+  s_ce46cef429482f::t_1fd19b33aa61b2 13-14,16-19,23,30-43,53,55,58,65-69,105-107,117-123,127,137-144,159,163-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7aa0bff7edb1bb09b01bc30eb50f16af8ead82a2",
+  "prompts": {},
+  "sessions": {
+    "s_ce46cef429482f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "61521e8b-622c-4380-b066-83cc5d12c091",
+        "model": "unknown"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

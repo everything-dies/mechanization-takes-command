@@ -1,0 +1,24 @@
+.github/workflows/pages.yml
+  h_c82b19fdcb9818 24,35,61
+README.md
+  h_c82b19fdcb9818 3,16
+docs/site/articles/formal-assurance/index.html
+  h_c82b19fdcb9818 48
+docs/site/render_changelog.py
+  h_c82b19fdcb9818 504-506
+docs/site/render_prior_art.py
+  h_c82b19fdcb9818 1-796
+llms.txt
+  h_c82b19fdcb9818 8-9,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7344da1c8b64569c2ea1193f3f5bddcfb82bf9e9",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

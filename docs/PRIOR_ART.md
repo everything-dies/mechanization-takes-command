@@ -10,7 +10,7 @@ This ledger records where each idea came from, where our implementation lives, a
 
 | Area | Primary Influences |
 | --- | --- |
-| [1. Philosophy, Naming & Lineage](#1-philosophy-naming--lineage) | Sigfried Giedion (*Mechanization Takes Command*), Merzbow, `fernandocamargo/uniform`, Gergely Orosz (*Exact / Contract*) |
+| [1. Philosophy, Naming & Lineage](#1-philosophy-naming--lineage) | Sigfried Giedion (*Mechanization Takes Command*), Merzbow, `death-by-a-thousand-cuts` (`@everything-dies/dbatc`), Gergely Orosz (*Exact / Contract*) |
 | [2. Formal Methods & Verification](#2-formal-methods--verification) | Leslie Lamport (TLA+), Daniel Lemire (`simdutf`), Nil Mamano (`Isomux`), Nick Ethier (`vergo`), `mirendev/proof`, Kashiwa et al. (`Unute`) |
 | [3. Deterministic Simulation & CI Discipline](#3-deterministic-simulation--ci-discipline) | TigerBeetle (`VOPR`), Alex Groce et al. (*Swarm Testing*), Max Desalle |
 | [4. PostgreSQL 17, Multi-Tenancy & Migration Safety](#4-postgresql-17-multi-tenancy--migration-safety) | Ollie Read, `dbdeslop`, PostgreSQL 17, PostGIS, River, `sqlc` |
@@ -32,10 +32,10 @@ This ledger records where each idea came from, where our implementation lives, a
   - **Where it lives:** [`docs/site/index.html`](../docs/site/index.html) (hero SVG rack illustration + Sheet 10 *Merzbow & the Animals*), [`docs/site/og.png`](../docs/site/og.png), and [`README.md`](../README.md).
   - **What we adapted:** Used as cultural lineage and visual identity without interfering with technical clarity or accessibility.
 
-- **Predecessor Compile-Time Macro PoC — [`fernandocamargo/uniform`](https://github.com/fernandocamargo/uniform)**
-  - **Idea borrowed:** Eliminating repetitive form/transport boilerplate through compile-time AST transformation rather than runtime reflection or higher-order wrappers.
-  - **Where it lives:** Conceptual predecessor to `cmd/mtc`'s contract-to-wiring compiler (`feature.json` + `contracts.go` → `zz_generated.go`).
-  - **What we adapted:** Extended the compile-time code-generation discipline from frontend Babel macros into multi-tenant Go + PostgreSQL 17 backend services.
+- **Direct Architectural Sibling & Predecessor — [`everything-dies/death-by-a-thousand-cuts`](https://github.com/everything-dies/death-by-a-thousand-cuts) ([`@everything-dies/dbatc`](https://www.npmjs.com/package/@everything-dies/dbatc))**
+  - **Idea borrowed:** Treating the feature folder as a compile-time contract with named slots (`async.ts`, `state.ts`, `props.ts`, `render.tsx`), mechanically rejecting misplaced side effects through AST checks, compiling typed bindings instead of relying on runtime glue, and documenting the mental model through a sheet-by-sheet interactive explainer.
+  - **Where it lives:** Directly shaped `mtc`'s 3-file feature contract (`feature.json` + `contracts.go` → `zz_generated.go`), the compile-time transaction wall (`app.Services` vs. `factory.Env`), and the interactive Architecture Guide ([`docs/site/index.html`](../docs/site/index.html)).
+  - **What we adapted:** Translated the frontend folder-as-contract discipline into Go 1.27+ and PostgreSQL 17 `FORCE ROW LEVEL SECURITY` backend services.
 
 - **Gergely Orosz (*The Pragmatic Engineer*) — [*Exact & Contract Deep Dive*](https://newsletter.pragmaticengineer.com/p/exact-deepdive)**
   - **Idea borrowed:** Sharp architectural framing comparing custom agent-oriented languages (*Contract*) against hardening an existing mainstream language and runtime.

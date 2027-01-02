@@ -1,0 +1,14 @@
+specs/tla/transcription.lock
+  h_c82b19fdcb9818 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a300d0214c680f2c35fc48f9b325cd5b7471ff56",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

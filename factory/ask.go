@@ -83,6 +83,12 @@ func Ask[I, O any](runtime *Runtime, service *Service, endpoint AskEndpoint[I, O
 							return Fail(writer, err)
 						}
 					}
+					if endpoint.MaxAuthAge > 0 {
+						if freshErr := runtime.recheckAuthFreshness(ctx, caller, endpoint.Name, tracedRequest, false, endpoint.MaxAuthAge); freshErr != nil {
+							return Fail(writer, freshErr)
+						}
+					}
+
 					if endpoint.Bind != nil {
 						if err := endpoint.Bind(&input, tracedRequest); err != nil {
 							return Fail(writer, err)

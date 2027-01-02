@@ -247,6 +247,12 @@ func (endpoint FlowEndpoint[I, S, R]) submit(runtime *Runtime, limiter *Limiter,
 	if _, err := DecodeLimit(request, &input, limit); err != nil {
 		return Fail(writer, err)
 	}
+	if endpoint.MaxAuthAge > 0 {
+		if freshErr := runtime.recheckAuthFreshness(ctx, *caller, endpoint.Name, request, endpoint.AccessAuditMandatory, endpoint.MaxAuthAge); freshErr != nil {
+			return Fail(writer, freshErr)
+		}
+	}
+
 	if endpoint.Bind != nil {
 		if err := endpoint.Bind(&input, request); err != nil {
 			return Fail(writer, err)

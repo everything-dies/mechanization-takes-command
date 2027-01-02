@@ -56,6 +56,22 @@ func (runtime *Runtime) recordAccessAudit(ctx context.Context, caller platform.I
 	return nil
 }
 
+func (runtime *Runtime) recheckAuthFreshness(ctx context.Context, caller platform.Identity, feature string, request *http.Request, mandatory bool, maxAuthAge time.Duration) error {
+	if maxAuthAge <= 0 {
+		return nil
+	}
+	now := trackedNow(runtime)
+	if caller.AuthFresh(now, maxAuthAge) {
+		return nil
+	}
+	req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: now}
+	decision := AccessDecision{Allowed: false, Policy: "mfa", ReasonCode: "step_up_required"}
+	if err := runtime.recordAccessAudit(ctx, caller, feature, req, decision, mandatory || caller.IsDelegated()); err != nil {
+		return err
+	}
+	return ProblemError{Status: http.StatusForbidden, Code: "step_up_required", Message: "fresh multi-factor authentication is required", NextAction: "step_up_mfa"}
+}
+
 func (runtime *Runtime) enforceAccess(ctx context.Context, caller platform.Identity, feature string, request *http.Request, denyAgents, denyDelegated bool, check CheckAccessFunc, audit, mandatory bool, requireMFA bool, maxAuthAge time.Duration) error {
 	req := AccessRequest{Action: request.Method, Target: request.URL.Path, Purpose: request.Header.Get("Purpose"), At: trackedNow(runtime)}
 	decision := AccessDecision{Allowed: true}

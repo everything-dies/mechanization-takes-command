@@ -344,6 +344,12 @@ func (endpoint *Endpoint[I, R, O]) serve(ctx context.Context, scope featureScope
 		if decodeError != nil {
 			return Fail(writer, decodeError)
 		}
+		if endpoint.MaxAuthAge > 0 {
+			if freshErr := runtime.recheckAuthFreshness(ctx, *identity, endpoint.Name, request, endpoint.AccessAuditMandatory, endpoint.MaxAuthAge); freshErr != nil {
+				return Fail(writer, freshErr)
+			}
+		}
+
 	}
 	if endpoint.Bind != nil {
 		if bindError := endpoint.Bind(&input, request); bindError != nil {

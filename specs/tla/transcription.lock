@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "specs": [
+    {
+      "spec": "specs/tla/DurableFlow.tla",
+      "spec_sha256": "6d8faec771c8b50742565afdd8e148bc40cea4a9ad61863f4238e61b8e6708ca",
+      "cfg": "specs/tla/DurableFlow.cfg",
+      "cfg_sha256": "8276dcaf45697923b7a2e6f64369ccacf535e8922dc59b65dd71cc6b98746b4c",
+      "symbols": [
+        {
+          "name": "ErrNewerStateVersion",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> checkFlowVersion -> ErrNewerStateVersion",
+          "ast_sha256": "9a57fd61ef03db147319f06cc3b694b6d317fd638abd4d2b0dd46e8406906f26"
+        },
+        {
+          "name": "FlowEndpoint",
+          "file": "flow.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.transitionFlow -> FlowEndpoint",
+          "ast_sha256": "3eabc2d49b1f884c7b65199f90b5d35c784e6e60fb4d12368fd8ad45574a05f5"
+        },
+        {
+          "name": "FlowEndpoint.auditTransition",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.fireFlow -> FlowEndpoint.auditTransition",
+          "ast_sha256": "195ed0c83a125b0055647bd2fbd4b9f61f23a4661b165f2b9fcbc659a17370b8"
+        },
+        {
+          "name": "FlowEndpoint.commitFlow",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.commitFlow",
+          "ast_sha256": "893d161a0eaf3bbc700570ba9ecb964154b335e2c4fae170f16c44e64e44be24"
+        },
+        {
+          "name": "FlowEndpoint.fireFlow",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.fireFlow",
+          "ast_sha256": "84ddb66a065374d3938f512bae5b8fbb56555ec143084bcd3315f48bcd3101ad"
+        },
+        {
+          "name": "FlowEndpoint.transitionFlow",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.transitionFlow",
+          "ast_sha256": "6b7a5ae3bfcb15c4429379a49347a6021069f832fd1b71733e3105d628728115"
+        },
+        {
+          "name": "checkFlowVersion",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> checkFlowVersion",
+          "ast_sha256": "b6975c37dd94886625abf5103d3296e179eae1bbeba1c0657509c2400d41d7d7"
+        },
+        {
+          "name": "errFlowStateDecode",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.fireFlow -> errFlowStateDecode",
+          "ast_sha256": "4015c14c0dda257c49f5fed60083acc2691e389327a55244f020e6b0f406a5de"
+        },
+        {
+          "name": "flowApplied",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowApplied",
+          "ast_sha256": "b22b081df3687e05cc644dcc304b2240e5c790455d6dc331f8f12c3a60ccf809"
+        },
+        {
+          "name": "flowApply",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowApply",
+          "ast_sha256": "0ac94accb4a3a6157f7866ef3419044074173a9ee9ca7b3621e2a77905d90436"
+        },
+        {
+          "name": "flowComplete",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowComplete",
+          "ast_sha256": "2432d512f2c9a72169931f26bc1c3bc8ff516834406acc87f42b6d68034acf44"
+        },
+        {
+          "name": "flowCompleteForReview",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowCompleteForReview",
+          "ast_sha256": "8da44c6626cb5cb215a8bee1747f0b5805e126c404ba483c29650b08dbea52d1"
+        },
+        {
+          "name": "flowCompleted",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowCompleted",
+          "ast_sha256": "ef92c704318eaaf2501f85a08028101cfe8f578914c89227de8fb00a7a14c3aa"
+        },
+        {
+          "name": "flowDecodeFailure",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowMachine -> flowDecodeFailure",
+          "ast_sha256": "8fc7aedfbb3941d04515ede13f5dc112aeae3b84cb8bcdf93c423fc84fc1c1f0"
+        },
+        {
+          "name": "flowDiscard",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowDiscard",
+          "ast_sha256": "5f006d00955e39bc0e9b7184c3d7160a35c584d214dd8b5f84dd08f4c4c1ee18"
+        },
+        {
+          "name": "flowDiscarded",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowDiscarded",
+          "ast_sha256": "18c69082cc40e771b6211d917e998d71d8bbb37ad640648ef25c6303bb6fde66"
+        },
+        {
+          "name": "flowDispatch",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowDispatch",
+          "ast_sha256": "8e6a71a443fe76846fe7bc998fc23c526da351147ada5e9f47ef74be49086eb6"
+        },
+        {
+          "name": "flowDispatchFailed",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowDispatchFailed",
+          "ast_sha256": "76b9eb8bd5467c27c6674c3c8880ac7a1620ff0ad66a54ec87be2d961bbd48d5"
+        },
+        {
+          "name": "flowExpire",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowExpire",
+          "ast_sha256": "760871f30e7c7191985822435527532737e4ff940dfb3cca466ffe674496dde3"
+        },
+        {
+          "name": "flowExpired",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowExpired",
+          "ast_sha256": "8a8f4e8153572627bbc61b0e812b9f1ee7d09b8b410c7b0f4cb1cad01a5c8cd2"
+        },
+        {
+          "name": "flowFailed",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowFailed",
+          "ast_sha256": "171702810fb63fcb447b528f2784fe09bebb48ca151d86f14e4f0d27763f76fa"
+        },
+        {
+          "name": "flowMachine",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowMachine",
+          "ast_sha256": "a063d1a53a28e69dc410e3335dbdccea55fc33a54d8606f2efb2ac1ed91e8e0a"
+        },
+        {
+          "name": "flowOutcome",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.commitFlow -> flowOutcome",
+          "ast_sha256": "3ddafee51576d69138103b92f0b17735df7e8516d3985ec849e4ec70dedc569d"
+        },
+        {
+          "name": "flowOutcome.count",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> FlowEndpoint.commitFlow -> flowOutcome.count",
+          "ast_sha256": "ed858f478840a5c5a71112c125af0ddcdb48acec590dddbed548c74ba8527e42"
+        },
+        {
+          "name": "flowOutsideFailure",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowOutsideFailure",
+          "ast_sha256": "b42456f2912d01768c838855b595ff45e474f0c3d35e460a103877105ad34192"
+        },
+        {
+          "name": "flowPending",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowPending",
+          "ast_sha256": "9389657f23378148506e7cbe013e61c17062d0bdce0309ce5838c70fef217995"
+        },
+        {
+          "name": "flowReady",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowReady",
+          "ast_sha256": "fcb2911b20cbeed0cdb319fcb521e32452ce56efe7b9189b101803d0d2ec6042"
+        },
+        {
+          "name": "flowRunning",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowRunning",
+          "ast_sha256": "ea6081d9a7b32056685c85929e73b3063cb80b96004b9485a47129e77f6f9b84"
+        },
+        {
+          "name": "flowTimedOut",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> flowTimedOut",
+          "ast_sha256": "921302b9899599906b4ca46004b8ea2ddd9607424d78a92fb990770d4356e453"
+        },
+        {
+          "name": "invalidFlowState",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> invalidFlowState",
+          "ast_sha256": "ed9a90374dc7db1c2cd6fdcd72028ece9e024e40e5a275caddafa415354941a0"
+        },
+        {
+          "name": "terminalFlowStates",
+          "file": "flow_state.go",
+          "provenance": "DurableFlow.tla -> terminalFlowStates",
+          "ast_sha256": "97b9da30712fc56e0919ab5ff38e8ade2582c582baf59132c622986c37ebabb4"
+        }
+      ]
+    },
+    {
+      "spec": "specs/tla/OutboxRelay.tla",
+      "spec_sha256": "ae68a69a0ec8d2b953299f82d3bbe219366efed4264042ae7b4c123fd55d6856",
+      "cfg": "specs/tla/OutboxRelay.cfg",
+      "cfg_sha256": "c675f51393a06e05b77bd6eef3044fb8fda9012289a7d59771924fd431d30aa0",
+      "symbols": [
+        {
+          "name": "Runtime.finishRelay",
+          "file": "relay.go",
+          "provenance": "OutboxRelay.tla -> Runtime.finishRelay",
+          "ast_sha256": "0dd16bdc6990448cbe9905abda6153e929b0d2e114a11787b5706b9cc7ff0fa3"
+        },
+        {
+          "name": "Runtime.relay",
+          "file": "relay.go",
+          "provenance": "OutboxRelay.tla -> Runtime.relay",
+          "ast_sha256": "de0bec74f0b6827423fa4fd724a16940138daccb55d8db49a5fc6d70199caf89"
+        },
+        {
+          "name": "Runtime.relayTransaction",
+          "file": "relay.go",
+          "provenance": "OutboxRelay.tla -> Runtime.relayTransaction",
+          "ast_sha256": "3e9b90e6fc226a01c0872d3d9829ef2370e26b75c596aa05621cbb25c3254632"
+        },
+        {
+          "name": "isTransientRelayStoreError",
+          "file": "relay.go",
+          "provenance": "OutboxRelay.tla -> isTransientRelayStoreError",
+          "ast_sha256": "e4818c834fd00220443af78ad37b85093d68336d0f49a7e3c6a79abdc1f25bf1"
+        }
+      ]
+    }
+  ]
+}

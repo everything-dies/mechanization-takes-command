@@ -38,8 +38,19 @@ type benchNoDBStore struct {
 	platform.Store
 }
 
+func (s *benchNoDBStore) Pending(context.Context) ([]string, error) { return nil, nil }
+
+type mockTx struct{ platform.Tx }
+
+func (m mockTx) Replay(feature, key string) (json.RawMessage, error) {
+	return nil, platform.ErrNotFound
+}
+func (m mockTx) Get(table string, key string, value any) (version int64, err error) {
+	return 0, platform.ErrNotFound
+}
+
 func (s *benchNoDBStore) Transaction(_ context.Context, _ platform.TxOptions, work func(platform.Tx) error) error {
-	return work(nil)
+	return work(mockTx{})
 }
 
 func startBenchService(b *testing.B, service Service) {

@@ -1,0 +1,19 @@
+cmd/mtc/dev.go
+  s_900eaee46d8ce8::t_8e551dd7795a96 1-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "56e45676601bf35dd165fc33f7d6a181df41c028",
+  "prompts": {},
+  "sessions": {
+    "s_900eaee46d8ce8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dc311432-1f9a-4ab9-a01f-c3f59b178888",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

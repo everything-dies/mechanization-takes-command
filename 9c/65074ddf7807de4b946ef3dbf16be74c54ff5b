@@ -1,0 +1,14 @@
+cmd/mtc/cli.go
+  h_c82b19fdcb9818 126-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "9c65074ddf7807de4b946ef3dbf16be74c54ff5b",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

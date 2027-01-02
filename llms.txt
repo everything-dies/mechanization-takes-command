@@ -5,7 +5,8 @@
 ## Start Here
 
 - [README.md](README.md): Framework overview, architectural philosophy, satellite ecosystem, quick start, and verification commands.
-- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.18.0`).
+- [CHANGELOG.md](CHANGELOG.md): Full release history (`v0.1.0` through `v0.20.0`).
+- [docs/PRIOR_ART.md](docs/PRIOR_ART.md): Living attribution ledger ([web view](https://mtc.everything-dies.org/prior-art/)) mapping papers, specifications, and open-source influences to exact implementation files.
 - [COMPATIBILITY.md](COMPATIBILITY.md): Versioning policy (`v0.x`), `v1.0` graduation criteria, and rolling-upgrade contract.
 - [REFERENCE.md](REFERENCE.md): Complete contract reference for all feature kinds, environment handles, and table operations.
 - [skills/mtc/SKILL.md](skills/mtc/SKILL.md): Practical agent skill for authoring, auditing, and verifying mtc features.
@@ -14,7 +15,7 @@
 
 ## Live Reference Consumer
 
-- [Architecture Guide](https://mtc.everything-dies.org/): Interactive architectural overview, [Article 01: Hard Harness Beats Prompt Engineering](https://mtc.everything-dies.org/articles/hard-harness/), and [web changelog](https://mtc.everything-dies.org/changelog/).
+- [Architecture Guide](https://mtc.everything-dies.org/): Interactive architectural overview, [Article 01: Hard Harness](https://mtc.everything-dies.org/articles/hard-harness/), [Article 02: Whiteboard Theater](https://mtc.everything-dies.org/articles/whiteboard-theater/), [Article 03: Formal Assurance](https://mtc.everything-dies.org/articles/formal-assurance/), [Prior Art & Credits](https://mtc.everything-dies.org/prior-art/), and [web changelog](https://mtc.everything-dies.org/changelog/).
 - [mtc-starter (1-Click Railway Template)](https://railway.com/deploy/mtc-starter): Self-contained PostgreSQL 17 + PostGIS 3.5 + `mtc-starter` deployment with zero manual SQL ([GitHub template](https://github.com/everything-dies/mtc-starter)).
 - [hotel-twin on GitHub](https://github.com/fernandocamargo/hotel-twin): External reference consumer built on the published module with zero `replace` directives (229 endpoints, 80 PostgreSQL 17 tables).
 - [hotel-twin WebGL2 System Anatomy X-Ray](https://hotel-twin.everything-dies.org/): Live compiler-emitted system constellation and blast-radius explorer.

@@ -501,10 +501,11 @@ h1 {{
     <nav class="top-actions" aria-label="Primary">
       <a class="top-link" href="../">Architecture Guide</a>
       <a class="top-link" href="../articles/hard-harness/">Article 01</a>
+      <a class="top-link" href="../articles/whiteboard-theater/">Article 02</a>
+      <a class="top-link" href="../articles/formal-assurance/">Article 03</a>
+      <a class="top-link" href="../prior-art/">Prior Art</a>
       <a class="top-link" href="./" aria-current="page">Changelog</a>
-      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="{REPO_URL}" target="_blank" rel="noopener">mtc Repo ↗</a>
-      <a class="top-link" href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">Live X-Ray ↗</a>
       <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
         <span class="label-dark">◐ Dark</span>
         <span class="label-light">◑ Light</span>

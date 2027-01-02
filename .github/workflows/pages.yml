@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Stage architecture guide, llms.txt, skill, and reference bundle
         run: |
-          mkdir -p _site/skills/mtc _site/agents _site/changelog _site/articles
+          mkdir -p _site/skills/mtc _site/agents _site/changelog _site/prior-art _site/articles
           cp docs/site/index.html docs/site/og.png _site/
           cp -R docs/site/articles/. _site/articles/
           cp llms.txt _site/llms.txt
@@ -32,6 +32,7 @@ jobs:
           cp REFERENCE.md _site/REFERENCE.md
           cp skills/mtc/SKILL.md _site/skills/mtc/SKILL.md
           python3 docs/site/render_changelog.py CHANGELOG.md _site/changelog/index.html
+          python3 docs/site/render_prior_art.py docs/PRIOR_ART.md _site/prior-art/index.html
           touch _site/.nojekyll
           cat > _site/agents/index.html <<'HTML'
           <!doctype html>
@@ -57,7 +58,7 @@ jobs:
               <li><a href="../articles/hard-harness/">Article 01: Hard Harness Beats Prompt Engineering</a> — 126-run benchmark &amp; QLoRA vs. retrieval card receipts</li>
               <li><a href="../articles/whiteboard-theater/">Article 02: Whiteboard Theater</a></li>
               <li><a href="../articles/formal-assurance/">Article 03: Formal Assurance in Plain Go</a></li>
-              <li><a href="../PRIOR_ART.md">Prior Art &amp; Credits</a></li>
+              <li><a href="../prior-art/">Prior Art &amp; Credits</a> (<a href="../PRIOR_ART.md"><code>PRIOR_ART.md</code></a>) — living attribution ledger</li>
               <li><a href="../changelog/">Changelog</a> (<a href="../CHANGELOG.md"><code>CHANGELOG.md</code></a>) — full release history</li>
               <li><a href="https://railway.com/deploy/mtc-starter">1-Click Railway Starter (<code>mtc-starter</code>) ↗</a> (<a href="https://github.com/everything-dies/mtc-starter">GitHub Template ↗</a>)</li>
               <li><a href="../llms.txt"><code>llms.txt</code></a> — one-URL agent onboarding index</li>

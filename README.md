@@ -1,6 +1,6 @@
 # Mechanization Takes Command
 
-**[Architecture Guide](https://mtc.everything-dies.org/) · [Article 01: Hard Harness](https://mtc.everything-dies.org/articles/hard-harness/) · [Article 02: Whiteboard Theater](https://mtc.everything-dies.org/articles/whiteboard-theater/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Live 231-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Prior Art & Credits](docs/PRIOR_ART.md) · [Changelog](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
+**[Architecture Guide](https://mtc.everything-dies.org/) · [Article 01: Hard Harness](https://mtc.everything-dies.org/articles/hard-harness/) · [Article 02: Whiteboard Theater](https://mtc.everything-dies.org/articles/whiteboard-theater/) · [Article 03: Formal Assurance](https://mtc.everything-dies.org/articles/formal-assurance/) · [Prior Art & Credits](https://mtc.everything-dies.org/prior-art/) · [1-Click Starter (`mtc-starter`)](https://github.com/everything-dies/mtc-starter) · [Live 231-Endpoint X-Ray](https://hotel-twin.everything-dies.org/) · [Live Grafana Ops Dashboard](https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9) · [Changelog](https://mtc.everything-dies.org/changelog/) · [Reference](REFERENCE.md)**
 
 **mtc** is a contract-first Go backend framework for PostgreSQL 17. Each feature has a `feature.json` declaration and a `contracts.go` file of ordinary Go functions. Run `go tool mtc` to check their signatures, enforce compile-time AST boundaries (no network clients inside transactions, forced tenant isolation), and generate typed wiring in `zz_generated.go`. A missing contract gets a stub. A mismatched signature fails generation. Dispatch uses direct Go calls with zero reflection.
 
@@ -13,7 +13,7 @@
 | `schedule` | Recurring work, sweeps and polling |
 | `flow` | Durable work that waits for callbacks, events or deadlines |
 
-> **Latest: [`v0.18.0`](CHANGELOG.md#v0180)** — adds `DurableFlow.tla` formal model + live PG 17 trace validation, `FuzzSanitizeNoRawPIILeak`, live zero-downtime rolling-upgrade soak harness, `mtc journey tla`, `mtc export fuzz`, Anatomy X-Ray signal-flow pulses, and the ninth official Circle 2 satellite `mtc-coalesce`. See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://mtc.everything-dies.org/changelog/)) for full release history.
+> **Latest: [`v0.20.0`](CHANGELOG.md#v0200)** — hardens `platform/repro` against quadratic PII-replacement and deep-JSON DoS (`strings.NewReplacer` + `maxWalkDepth = 128`), ships the `v1.0.0` Graduation Readiness Checklist in [`COMPATIBILITY.md`](COMPATIBILITY.md), pure-Go AST Spec-to-Code Transcription Locks (`specs/tla/transcription.lock`), post-body `MaxAuthAge` freshness re-checks, MCP `mtc_workspace_snapshot` blackboard, 12 official Circle 2 satellites, and the live **[Prior Art & Credits](https://mtc.everything-dies.org/prior-art/)** ledger. See **[CHANGELOG.md](CHANGELOG.md)** ([web view](https://mtc.everything-dies.org/changelog/)) for full release history.
 
 ## Official Satellite Ecosystem
 

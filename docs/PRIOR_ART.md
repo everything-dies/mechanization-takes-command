@@ -18,7 +18,7 @@ This ledger records where each idea came from, where our implementation lives, a
 | [4. PostgreSQL 17, Multi-Tenancy & Migration Safety](#4-postgresql-17-multi-tenancy--migration-safety) | Ollie Read, `dbdeslop`, PostgreSQL 17, PostGIS, River, `sqlc` |
 | [5. Load Shedding, Write Coalescing & Memory Hierarchy](#5-load-shedding-write-coalescing--memory-hierarchy) | Little's Law & Netflix `concurrency-limits` (AIMD), Karthik (SRAM/HBM tiling & decode physics), 9 Classic System-Design Patterns |
 | [6. Protocols, Auth, Polyglot & Companion Engines](#6-protocols-auth-polyglot--companion-engines) | IETF RFC 9457 / 9421 / OAuth 2.1 BFF, ConnectRPC, Blood, Mubarak Marafa (`vessel`), Heyang Zhou (`BEAM Islands`), `wazero`, RustFS, Meilisearch, FFmpeg |
-| [7. Retrieval, Multi-Agent Coordination & Harness Engineering](#7-retrieval-multi-agent-coordination--harness-engineering) | MinishLab (`Model2Vec` / `semble`), Letta (*Studying Swarm Architectures*), Google Research (`Harness²`), JAX *Scaling Book*, Prompt-Caching & Agent Onboarding (`LLMLingua`, Neon) |
+| [7. Retrieval, Multi-Agent Coordination & Harness Engineering](#7-retrieval-multi-agent-coordination--harness-engineering) | MinishLab (`Model2Vec` / `semble`), Letta (*Studying Swarm Architectures*), KAIST (*Cast*), Google Research (`Harness²`), JAX *Scaling Book*, Prompt-Caching & Agent Onboarding (`LLMLingua`, Neon) |
 
 ---
 
@@ -157,6 +157,11 @@ This ledger records where each idea came from, where our implementation lives, a
   - **Idea borrowed:** Empirical evidence that peer-to-peer message boards and structured fan-out workflows outperform isolated hierarchical relays—paired with concrete fixes for their failure modes (runaway chat/context bloat, silent dropped fan-out items, and offline trajectory consolidation into queryable memory).
   - **Where it lives:** `everything-dies/mtc-blueprints` Blueprint 12 (transactional `max_posts` board + `mtc-realtime/pgbus` fan-out, atomic `completed_count == expected_count` fan-out barrier, offline consolidation into `mtc-rag` Adaptive RRF) and `cmd/mtc/mcp_snapshot.go` (`mtc_workspace_snapshot` / `mtc://workspace/snapshot` compiler-truth blackboard).
   - **What we left out:** Zero orchestration runtime or prompt-routing SDK inside `mtc` core.
+
+- **KAIST — *Cast* (`arXiv:2612.46239`, via [`@ai_logos27`](https://x.com/ai_logos27/status/2139197280691650919))**
+  - **Idea borrowed:** Locality-aware co-location and KV-prefix preservation for role-specialized multi-agent workflows on Mixture-of-Experts (MoE) LLMs (up to 44% lower call latency by aligning prefix survival, decode interference, and MoE expert overlap).
+  - **Where it lives:** [`everything-dies/mtc-blueprints`](https://github.com/everything-dies/mtc-blueprints) Blueprint 12 (`internal/circle2/swarm.go`): tenant-salted `HMAC-SHA256` `ComputeLocalityHints` / `ApplyLocalityHeaders` (`X-Mtc-Locality-Key`, `X-Mtc-Agent-Role`, `X-Mtc-Workflow-Id`, `X-Mtc-Prefix-Hash`) and append-only frozen-prefix `RenderBoardContext` preserving byte-identical prefixes until explicit `ConsolidateBoard` phase resets.
+  - **What we adapted:** Salted every locality / `prompt_cache_key` with `tenant` so same-tenant role-specialized agents share co-location affinity while cross-tenant prefixes never collide (preventing cross-tenant KV-cache timing side-channels), and kept zero GPU/inference scheduling inside `mtc` core.
 
 - **Google Research — [*Harness²* (`arXiv:2610.14224`)](https://arxiv.org/pdf/2610.14224) ([`google-research/harness2`](https://github.com/google-research/harness2)) & JAX — [*How to Scale Your Model: A Systems View of LLMs*](https://jax-ml.github.io/scaling-book/)**
   - **Idea borrowed:** Separating frozen-weight harness invariants from soft prompts, and treating KV-cache prefix stability as a first-class engineering requirement.

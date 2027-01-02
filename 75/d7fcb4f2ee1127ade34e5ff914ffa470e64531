@@ -1,0 +1,34 @@
+.github/workflows/pages.yml
+  h_c82b19fdcb9818 34,59
+.github/workflows/release.yml
+  h_c82b19fdcb9818 1-69
+.github/workflows/tla.yml
+  h_c82b19fdcb9818 1-46
+docs/PRIOR_ART.md
+  h_c82b19fdcb9818 3-4,37
+docs/site/articles.json
+  h_c82b19fdcb9818 1-38
+docs/site/articles/formal-assurance/index.html
+  h_c82b19fdcb9818 1,5,7-22,26-40,42-44,46-77,79-340,342-345,348-639,643-662,664-690,692-707,709-710,714,746,750,781,784,786-846,848
+docs/site/articles/hard-harness/index.html
+  h_c82b19fdcb9818 624-640,654,1143-1150,1155
+docs/site/articles/whiteboard-theater/index.html
+  h_c82b19fdcb9818 666-682,696,1343-1353,1358
+docs/site/render_articles.py
+  h_c82b19fdcb9818 1-394
+docs/site/render_changelog.py
+  h_c82b19fdcb9818 503
+docs/site/render_prior_art.py
+  h_c82b19fdcb9818 667
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "75d7fcb4f2ee1127ade34e5ff914ffa470e64531",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

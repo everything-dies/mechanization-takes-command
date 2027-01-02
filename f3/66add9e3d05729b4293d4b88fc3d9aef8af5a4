@@ -1,0 +1,14 @@
+docs/PRIOR_ART.md
+  h_c82b19fdcb9818 21,161-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f366add9e3d05729b4293d4b88fc3d9aef8af5a4",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}

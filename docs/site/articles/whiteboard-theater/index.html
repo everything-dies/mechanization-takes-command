@@ -663,6 +663,23 @@ tbody th {
   .kpi:last-child { border-bottom: 0; }
 }
 </style>
+
+<style>
+.article-nav {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 20px;
+}
+.article-nav > div { flex: 1; min-width: 250px; }
+.nav-label { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px; }
+.article-nav a { font-weight: 600; text-decoration: none; }
+.nav-next { text-align: right; }
+.nav-all { flex-basis: 100%; text-align: center; margin-top: 20px; border-top: 1px dashed var(--line); padding-top: 20px; }
+</style>
 </head>
 <body>
 <a class="skip" href="#article-title">Skip to article</a>
@@ -676,8 +693,7 @@ tbody th {
     </a>
     <nav class="top-actions" aria-label="Primary">
       <a class="top-link" href="../../">Architecture Guide</a>
-      <a class="top-link" href="../hard-harness/">Article 01</a>
-      <a class="top-link" href="./" aria-current="page">Article 02</a>
+      <a class="top-link" href="../">Articles</a>
       <a class="top-link" href="../../changelog/">Changelog</a>
       <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
       <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">GitHub ↗</a>
@@ -1324,11 +1340,22 @@ tbody th {
           </div>
         </div>
       </section>
+      <div class="article-nav">
+        <div class="nav-prev">
+          <span class="nav-label">Previous Essay</span>
+          <a href="../hard-harness/">← 01 Hard Harness Beats Prompt Engineering</a>
+        </div>
+        <div class="nav-next">
+          <span class="nav-label">Next Essay</span>
+          <a href="../formal-assurance/">03 Formal Assurance in Plain Go →</a>
+        </div>
+        <div class="nav-all"><a href="../">Browse all articles</a></div>
+      </div>
     </article>
 
     <footer class="site-footer">
       <span>Mechanization Takes Command (<code>mtc@v0.18.0</code>) · Apache-2.0</span>
-      <span><a href="../../">Architecture Guide</a> · <a href="../hard-harness/">Article 01</a> · <a href="../../changelog/">Changelog</a> · <a href="../../llms.txt"><code>llms.txt</code></a></span>
+      <span><a href="../../">Architecture Guide</a> · <a href="../">Articles</a> · <a href="../../changelog/">Changelog</a> · <a href="../../llms.txt"><code>llms.txt</code></a></span>
     </footer>
   </main>
 </div>

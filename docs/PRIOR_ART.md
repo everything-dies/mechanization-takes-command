@@ -1,5 +1,7 @@
 # Prior Art, Influences & Credits
 
+*Ubuntu: "I am because we are."* Software does not emerge from a vacuum, and engineering stops being honest the moment we erase the humans behind the ideas. [Putting the human back at the center](https://fernandocamargo.github.io/framework-demo/manifesto/) means naming the engineers, researchers, standards authors, and artists whose work shaped every boundary in this repository — and, let's be honest, many of these people had to **dislike** fragile defaults first so I could **hate** them properly.
+
 `mechanization-takes-command` (`mtc`) did not invent its invariants from scratch. Every major mechanism in the compiler, runtime, PostgreSQL 17 boundary, and satellite ecosystem stands on specific papers, engineering blogs, specifications, and open-source systems.
 
 This ledger records where each idea came from, where our implementation lives, and what we deliberately adapted or left out to keep the core small and Go-native. When a new feature draws on outside work, its attribution belongs here in the same commit.
@@ -32,7 +34,7 @@ This ledger records where each idea came from, where our implementation lives, a
   - **Where it lives:** [`docs/site/index.html`](../docs/site/index.html) (hero SVG rack illustration + Sheet 10 *Merzbow & the Animals*), [`docs/site/og.png`](../docs/site/og.png), and [`README.md`](../README.md).
   - **What we adapted:** Used as cultural lineage and visual identity without interfering with technical clarity or accessibility.
 
-- **Direct Architectural Sibling & Predecessor — [`everything-dies/death-by-a-thousand-cuts`](https://github.com/everything-dies/death-by-a-thousand-cuts) ([`@everything-dies/dbatc`](https://www.npmjs.com/package/@everything-dies/dbatc))**
+- **Direct Architectural Sibling & Predecessor — [`everything-dies/death-by-a-thousand-cuts`](https://github.com/everything-dies/death-by-a-thousand-cuts) ([`@everything-dies/dbatc`](https://www.npmjs.com/package/@everything-dies/dbatc), [explainer](https://fernandocamargo.github.io/framework-demo/explainer/))**
   - **Idea borrowed:** Treating the feature folder as a compile-time contract with named slots (`async.ts`, `state.ts`, `props.ts`, `render.tsx`), mechanically rejecting misplaced side effects through AST checks, compiling typed bindings instead of relying on runtime glue, and documenting the mental model through a sheet-by-sheet interactive explainer.
   - **Where it lives:** Directly shaped `mtc`'s 3-file feature contract (`feature.json` + `contracts.go` → `zz_generated.go`), the compile-time transaction wall (`app.Services` vs. `factory.Env`), and the interactive Architecture Guide ([`docs/site/index.html`](../docs/site/index.html)).
   - **What we adapted:** Translated the frontend folder-as-contract discipline into Go 1.27+ and PostgreSQL 17 `FORCE ROW LEVEL SECURITY` backend services.

@@ -1681,9 +1681,7 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
     </div>
     <div class="top-actions">
       <span class="tb-sheet" data-chrome aria-hidden="true">Sheet <b id="tb-sheet-n">1</b> of 11</span>
-      <a class="top-link" href="./articles/hard-harness/">Article 01</a>
-      <a class="top-link" href="./articles/whiteboard-theater/">Article 02</a>
-      <a class="top-link" href="./articles/formal-assurance/">Article 03</a>
+      <a class="top-link" href="./articles/">Articles</a>
       <a class="top-link" href="./prior-art/">Prior Art</a>
       <a class="top-link" href="./changelog/">Changelog</a>
       <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
@@ -1721,7 +1719,11 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       Starter: <a href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">1-Click Railway ↗</a><br>
       Consumer: <a href="https://hotel-twin.everything-dies.org/" target="_blank" rel="noopener">hotel-twin X-Ray ↗</a><br>
       Telemetry: <a href="https://gigantickiwi470.grafana.net/public-dashboards/8a53cc365f2f4bb59703e37ed8bcdeb9" target="_blank" rel="noopener">Live Grafana ↗</a><br>
-      Essays: <a href="./articles/hard-harness/">Article 01</a> · <a href="./articles/whiteboard-theater/">Article 02</a> · <a href="./articles/formal-assurance/">Article 03</a><br>
+            <strong>Latest Essays</strong><br>
+      <a href="./articles/formal-assurance/">03 Formal Assurance in Go</a><br>
+      <a href="./articles/whiteboard-theater/">02 Whiteboard Theater</a><br>
+      <a href="./articles/hard-harness/">01 Hard Harness vs. Prompts</a><br>
+      <a href="./articles/">All articles →</a><br><br>
       Ledger: <a href="./prior-art/">Prior Art &amp; Credits →</a>
     </div>
   </aside>
@@ -1804,7 +1806,45 @@ p code, li code, .thesis-box code, .lede code, .rosetta strong, .rosetta-from, .
       </div>
     </section>
 
-        <section id="anatomy" class="band">
+        <section id="essays" class="band">
+      <div class="kicker">Field Notes &amp; Technical Essays</div>
+      <style>
+      .essay-grid { display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 20px; }
+      @media(min-width: 900px) { .essay-grid { grid-template-columns: repeat(3, 1fr); } }
+      .essay-card { background: var(--paper); padding: 20px; border: 1px solid var(--line); display: flex; flex-direction: column; }
+      .essay-card h3 { margin: 0 0 10px 0; font-size: 16px; line-height: 1.3; }
+      .essay-card p { font-size: 14px; margin: 0 0 15px 0; flex-grow: 1; color: var(--muted); }
+      .essay-pill { display: inline-block; padding: 4px 8px; background: var(--surface); border: 1px solid var(--line); font: 600 12px var(--mono); color: var(--accent); align-self: flex-start; margin-bottom: 14px; }
+      .essay-link { font-weight: 600; font-size: 14px; }
+      .essay-more { margin-top: 20px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font: 500 13px var(--mono); }
+      </style>
+      <div class="essay-grid">
+        <div class="essay-card">
+          <div class="essay-pill">4,886 sim hrs · 85,307 checks</div>
+          <h3>Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation</h3>
+          <p>Stopping TLA+ spec drift with pure-Go AST transcription locks, mid-body auth expiry re-checks, and TigerBeetle-style VOPR simulation that caught a real relay bug.</p>
+          <a class="essay-link" href="./articles/formal-assurance/">Read Essay →</a>
+        </div>
+        <div class="essay-card">
+          <div class="essay-pill">23.4× hot-key · 12 blueprints</div>
+          <h3>Whiteboard Theater vs. Real Backends</h3>
+          <p>Burying LeetCode gatekeeping: 9 classic system-design prompts built and benchmarked on Go + PG 17, plus Rust gRPC and Blood 0.0.30 Wasm compute kernels.</p>
+          <a class="essay-link" href="./articles/whiteboard-theater/">Read Essay →</a>
+        </div>
+        <div class="essay-card">
+          <div class="essay-pill">16.7% → 95.8% · 126 runs</div>
+          <h3>Hard Harness Beats Prompt Engineering</h3>
+          <p>Moving invariants from prompt prose into a zero-reflection Go compiler plus PG 17 FORCE RLS lifted mid-tier models by +79.2 pts (p = 0.00001) and cut review load 3.8–4.6×.</p>
+          <a class="essay-link" href="./articles/hard-harness/">Read Essay →</a>
+        </div>
+      </div>
+      <div class="essay-more">
+        <span>Living ledgers: <a href="./prior-art/">Prior Art &amp; Credits (26 sources)</a> · <a href="./changelog/">Changelog</a></span>
+        <a href="./articles/">Browse all articles →</a>
+      </div>
+    </section>
+
+    <section id="anatomy" class="band">
       <div class="kicker">01 / The 3-File Feature</div>
       <h2>One folder per capability — and the generated Go is 35 readable lines.</h2>
       <p class="muted">

@@ -1,0 +1,38 @@
+[
+  {
+    "number": "03",
+    "slug": "formal-assurance",
+    "title": "Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation",
+    "short_title": "03 Formal Assurance in Go",
+    "hook": "Stopping TLA+ spec drift with pure-Go AST transcription locks, mid-body auth expiry re-checks, and TigerBeetle-style VOPR simulation that caught a real relay bug.",
+    "receipt": "4,886 sim hrs · 85,307 checks",
+    "topic": "Formal Verification",
+    "date": "January 2027",
+    "read_time": "9 min",
+    "version": "mtc@v0.20.0"
+  },
+  {
+    "number": "02",
+    "slug": "whiteboard-theater",
+    "title": "Whiteboard Theater vs. Real Backends",
+    "short_title": "02 Whiteboard Theater",
+    "hook": "Burying LeetCode gatekeeping: 9 classic system-design prompts built and benchmarked on Go + PG 17, plus Rust gRPC and Blood 0.0.30 Wasm compute kernels.",
+    "receipt": "23.4× hot-key · 12 blueprints",
+    "topic": "Scale & Protocols",
+    "date": "December 2026",
+    "read_time": "8 min",
+    "version": "mtc@v0.19.0"
+  },
+  {
+    "number": "01",
+    "slug": "hard-harness",
+    "title": "Hard Harness Beats Prompt Engineering",
+    "short_title": "01 Hard Harness vs. Prompts",
+    "hook": "Moving invariants from prompt prose into a zero-reflection Go compiler plus PG 17 FORCE RLS lifted mid-tier models from 16.7% to 95.8% (p = 0.00001) and cut review load 3.8–4.6×.",
+    "receipt": "16.7% → 95.8% · 126 runs",
+    "topic": "Harness & Agents",
+    "date": "December 2026",
+    "read_time": "7 min",
+    "version": "mtc@v0.18.0"
+  }
+]

@@ -1,61 +1,717 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="light dark">
-<title>Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation — mtc</title>
+<script>
+try {
+  const saved = localStorage.getItem('mtc-guide-scheme');
+  if (saved === 'light' || saved === 'dark') {
+    document.querySelector('meta[name="color-scheme"]').content = saved;
+  }
+} catch {}
+</script>
+<title>Formal Assurance in Plain Go — Mechanization Takes Command (mtc)</title>
+<meta name="description" content="Moving backend invariants from prompt prose into a zero-reflection Go contract compiler and PostgreSQL 17 FORCE RLS lifted mid-tier coding models from 16.7% to 95.8% (p = 0.00001) while cutting human review load by 3.8–4.6x.">
+<link rel="canonical" href="https://mtc.everything-dies.org/articles/hard-harness/">
+<meta property="og:title" content="Formal Assurance in Plain Go — Mechanization Takes Command (mtc)">
+<meta property="og:description" content="Empirical receipts from 126 counted runs, a 34-feature QLoRA vs. retrieval card evaluation, prompt-cache determinism audits, and a 229-endpoint PostgreSQL 17 service.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://mtc.everything-dies.org/articles/formal-assurance/">
+<meta property="og:image" content="https://mtc.everything-dies.org/og.png">
 <style>
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f5f3ed, #141920);
-  --ink: light-dark(#141920, #e7eff3);
-  --muted: light-dark(#5a6972, #99acb7);
-  --line: light-dark(#d1ccc0, #2a343d);
-  --accent: light-dark(#2563eb, #60a5fa);
-  --ok: light-dark(#059669, #34d399);
-  --warn: light-dark(#dc2626, #f87171);
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+  --bg: light-dark(#f3f5f7, #0c1217);
+  --paper: light-dark(#ffffff, #131c23);
+  --surface: light-dark(#eaf0f3, #19252e);
+  --ink: light-dark(#0e171e, #e7eff3);
+  --muted: light-dark(#4d5e69, #99acb7);
+  --line: light-dark(#cbd5dc, #293944);
+  --rule: light-dark(#9eb0bc, #3d5260);
+  --accent: light-dark(#065f75, #72d2e0);
+  --accent-soft: light-dark(#d8eff3, #133742);
+  --signal: light-dark(#b3451f, #f09c72);
+  --signal-soft: light-dark(#f9e5dd, #3b1d14);
+  --body: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
 }
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 body {
-  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, sans-serif;
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 40px 20px;
+  margin: 0;
   background: var(--bg);
   color: var(--ink);
+  font: 16.5px/1.68 var(--body);
+  -webkit-font-smoothing: antialiased;
 }
-h1, h2, h3 { font-family: ui-serif, Georgia, serif; font-weight: 600; line-height: 1.2; }
-h1 { font-size: 2.25rem; margin-bottom: 0.5em; }
-h2 { font-size: 1.5rem; margin-top: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
-p { margin-bottom: 1.25em; }
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; background: light-dark(#eae6db, #1e252e); padding: 0.2em 0.4em; border-radius: 3px; }
-pre code { display: block; padding: 1em; overflow-x: auto; line-height: 1.4; border-radius: 6px; }
-.nav { margin-bottom: 40px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.9em; }
-.nav a { margin-right: 15px; }
-svg.diagram { display: block; margin: 2em auto; max-width: 100%; border: 1px solid var(--line); background: light-dark(#ffffff, #0d1115); border-radius: 6px; }
-.diagram-caption { text-align: center; font-size: 0.85em; color: var(--muted); margin-top: -1em; margin-bottom: 2em; }
-.hero-meta { color: var(--muted); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.85rem; margin-bottom: 2em; }
+a { color: var(--accent); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2.5px solid var(--signal); outline-offset: 2px; }
+.skip {
+  position: fixed;
+  top: -4rem;
+  left: 1rem;
+  z-index: 100;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 0.6rem 0.9rem;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+}
+.skip:focus { top: 0.75rem; }
+
+/* Topbar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.topbar-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  height: 52px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 22px 0 28px;
+  border-right: 1px solid var(--rule);
+  font: 700 13px var(--mono);
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--ink);
+}
+.brand-mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+}
+.brand-tag {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 14px;
+  margin-left: 4px;
+}
+.top-actions {
+  display: flex;
+  align-items: stretch;
+}
+.top-actions > * {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-left: 1px solid var(--rule);
+}
+.top-link {
+  font: 500 13px var(--mono);
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  white-space: nowrap;
+  min-block-size: 24px;
+}
+.top-link:hover { color: var(--accent); }
+.top-link[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.theme-btn {
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: transparent;
+  font: 600 13px var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 20px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-btn:hover { background: var(--ink); color: var(--bg); }
+.theme-btn .label-light { display: none; }
+.theme-btn .label-dark { display: inline; }
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-dark { display: none; }
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .label-light { display: inline; }
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-dark { display: none; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .label-light { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-dark { display: inline; }
+:root:has(> head > meta[name="color-scheme"][content="light"]) .theme-btn .label-light { display: none; }
+
+/* Shell & Rail */
+.shell {
+  max-width: 1440px;
+  margin: 0 auto;
+  border-inline: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+}
+.rail {
+  position: sticky;
+  top: 52px;
+  height: calc(100vh - 52px);
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+.rail-title {
+  margin: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail a {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: baseline;
+  padding: 7px 8px;
+  font: 500 13px var(--mono);
+  color: var(--muted);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+.rail a span { font-size: 11.5px; opacity: 0.72; }
+.rail a:hover { color: var(--ink); background: var(--surface); }
+.rail a[aria-current="location"] {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+}
+.rail-meta {
+  margin-top: auto;
+  padding: 16px 20px 22px;
+  border-top: 1px solid var(--line);
+  font: 12.5px/1.6 var(--mono);
+  color: var(--muted);
+}
+.rail-meta strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+/* Article bands */
+.doc { min-width: 0; }
+.hero {
+  padding: 52px 56px 44px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 14px;
+}
+.kicker::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+h1 {
+  margin: 0 0 16px;
+  font-size: clamp(32px, 4vw, 48px);
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  line-height: 1.06;
+  max-width: 22ch;
+}
+.lede {
+  margin: 0 0 24px;
+  font-size: 18.5px;
+  line-height: 1.56;
+  color: var(--muted);
+  max-width: 66ch;
+}
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font: 500 13px var(--mono);
+  color: var(--muted);
+}
+.byline strong { color: var(--ink); font-weight: 600; }
+
+/* Headline KPI strip */
+.kpi-strip {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--bg);
+}
+.kpi {
+  padding: 16px 18px;
+  border-right: 1px solid var(--line);
+}
+.kpi:last-child { border-right: 0; }
+.kpi strong {
+  display: block;
+  font: 700 26px/1.1 var(--mono);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+.kpi.accent strong { color: var(--accent); }
+.kpi span {
+  display: block;
+  font: 500 12.5px/1.45 var(--mono);
+  color: var(--muted);
+}
+
+.section {
+  padding: 46px 56px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 52px;
+}
+.section.alt { background: var(--paper); }
+.section-label {
+  font: 600 12px var(--mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 8px;
+}
+h2 {
+  margin: 0 0 18px;
+  font-size: clamp(23px, 2.4vw, 30px);
+  font-weight: 740;
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+  max-width: 34ch;
+}
+h3 {
+  margin: 28px 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.prose { max-width: 72ch; }
+.prose p { margin: 0 0 16px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul, .prose ol { margin: 0 0 18px; padding-left: 22px; }
+.prose li { margin: 8px 0; }
+code {
+  font: 500 0.88em var(--mono);
+  background: var(--surface);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+}
+pre {
+  margin: 18px 0 22px;
+  padding: 18px 20px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  overflow-x: auto;
+  font: 13.5px/1.55 var(--mono);
+  color: var(--ink);
+}
+pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+}
+
+.callout {
+  margin: 22px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  max-width: 72ch;
+}
+.callout.signal {
+  border-left-color: var(--signal);
+  background: var(--signal-soft);
+}
+.callout strong { color: var(--ink); }
+
+/* Figures & SVGs */
+.diagram {
+  margin: 28px 0;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.diagram-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.diagram-body {
+  padding: 20px 18px;
+  overflow-x: auto;
+}
+.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diagram figcaption {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  font: 13px/1.55 var(--mono);
+  color: var(--muted);
+  background: var(--bg);
+}
+
+/* Responsive accessible data tables (Modern Web Guidance) */
+.table-wrapper {
+  margin: 22px 0 26px;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  container-type: inline-size;
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14.5px;
+}
+caption {
+  caption-side: top;
+  text-align: left;
+  padding: 11px 16px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  text-align: left;
+  padding: 11px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+  font: 600 12px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+tbody th, tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+tbody th {
+  font-weight: 650;
+  color: var(--ink);
+  background: var(--paper);
+}
+td.num {
+  font: 600 14px var(--mono);
+  white-space: nowrap;
+}
+td.win {
+  color: var(--accent);
+  font-weight: 700;
+}
+td.loss {
+  color: var(--signal);
+}
+@container (width < 580px) {
+  table, thead, tbody, tr, th, td { display: block; }
+  thead { display: none; }
+  tbody tr {
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 0;
+  }
+  tbody th {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 8px 14px;
+  }
+  tbody td {
+    border-bottom: 0;
+    padding: 6px 14px;
+  }
+  tbody td::before {
+    content: attr(data-label) ": ";
+    font: 600 12px var(--mono);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+}
+
+/* Three walls grid */
+.walls {
+  margin: 22px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.wall-card {
+  padding: 20px;
+  border-right: 1px solid var(--line);
+}
+.wall-card:last-child { border-right: 0; }
+.wall-num {
+  font: 700 12px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.wall-card h3 {
+  margin: 0 0 10px;
+  font-size: 16.5px;
+}
+.wall-card p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--muted);
+  line-height: 1.58;
+}
+
+/* Live Try-It panel */
+.live-cta {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+}
+.live-cta-main {
+  padding: 26px 28px;
+  border-right: 1px solid var(--line);
+}
+.live-cta-side {
+  padding: 26px 28px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 9px 16px;
+  font: 600 13px var(--mono);
+  text-decoration: none;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: light-dark(#ffffff, #081217);
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary:hover { filter: brightness(1.08); color: light-dark(#ffffff, #081217); }
+.live-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font: 500 13.5px var(--mono);
+}
+.live-links li {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.live-links li:last-child { border-bottom: 0; padding-bottom: 0; }
+.live-links small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.site-footer {
+  padding: 28px 56px;
+  font: 13px/1.6 var(--mono);
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1180px) { .brand-tag { display: none; } }
+@media (max-width: 980px) {
+  .shell { border-inline: 0; grid-template-columns: 1fr; }
+  .rail { display: none; }
+  .hero, .section, .site-footer { padding-inline: 22px; }
+  .kpi-strip { grid-template-columns: 1fr 1fr; }
+  .kpi:nth-child(2) { border-right: 0; }
+  .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .walls, .live-cta { grid-template-columns: 1fr; }
+  .wall-card, .live-cta-main { border-right: 0; border-bottom: 1px solid var(--line); }
+  .wall-card:last-child { border-bottom: 0; }
+}
+@media (max-width: 700px) {
+  .topbar-inner { height: auto; flex-wrap: wrap; }
+  .brand { flex: 1 1 100%; min-height: 44px; border-right: 0; padding: 0 16px; }
+  .top-actions { flex: 1 1 100%; border-top: 1px solid var(--rule); min-height: 40px; overflow-x: auto; }
+  .top-actions > :first-child { border-left: 0; }
+  .top-actions > * { padding: 0 12px; }
+  .theme-btn { margin-left: auto; }
+  .kpi-strip { grid-template-columns: 1fr; }
+  .kpi { border-right: 0; border-bottom: 1px solid var(--line); }
+  .kpi:last-child { border-bottom: 0; }
+}
+</style>
+
+<style>
+.article-nav {
+  margin-top: 40px;
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 20px;
+}
+.article-nav > div { flex: 1; min-width: 250px; }
+.nav-label { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px; }
+.article-nav a { font-weight: 600; text-decoration: none; }
+.nav-next { text-align: right; }
+.nav-all { flex-basis: 100%; text-align: center; margin-top: 20px; border-top: 1px dashed var(--line); padding-top: 20px; }
 </style>
 </head>
 <body>
-  <div class="nav">
-    <a href="../../">← Back to Index</a>
-    <a href="../hard-harness/">Article 01</a>
-    <a href="../whiteboard-theater/">Article 02</a>
-    <span>Article 03</span>
-    <a href="../../prior-art/">Prior Art</a>
+<a class="skip" href="#article-title">Skip to article</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="../../">
+      <span class="brand-mark" aria-hidden="true"></span>
+      MTC / ARTICLES
+      <span class="brand-tag">No. 03 · Formal Verification</span>
+    </a>
+    <nav class="top-actions" aria-label="Primary">
+      <a class="top-link" href="../../">Architecture Guide</a>
+      <a class="top-link" href="../">Articles</a>
+      <a class="top-link" href="../../changelog/">Changelog</a>
+      <a class="top-link" href="https://railway.com/deploy/mtc-starter" target="_blank" rel="noopener">Deploy Starter ↗</a>
+      <a class="top-link" href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">GitHub ↗</a>
+      <button type="button" class="theme-btn" id="theme-toggle" aria-label="Toggle color scheme">
+        <span class="label-dark">◐ Dark</span>
+        <span class="label-light">◑ Light</span>
+      </button>
+    </nav>
   </div>
+</header>
+<div class="shell">
+  <aside class="rail" aria-label="Article sections">
+    <p class="rail-title">Article 03 / Contents</p>
+    <nav aria-label="Jump to section">
+      <ol>
+        <li><a href="#why-specs-lie-without-mechanical-anchors"><span>01</span> Why Specs Lie Without Mechanical Anchors</a></li>
+        <li><a href="#pure-go-ast-spec-to-code-transcription-locks-specs-tla-transcription-lock"><span>02</span> Pure-Go AST Spec-to-Code Transcription Locks (specs/tla/transcription.lock)</a></li>
+        <li><a href="#the-real-bug-seed-12415809975600700580-caught-mtc-sim-vopr"><span>03</span> The Real Bug Seed 12415809975600700580 Caught (mtc-sim VOPR)</a></li>
+        <li><a href="#missing-waits-amp-real-code-bfs"><span>04</span> Missing Waits &amp; Real-Code BFS</a></li>
+        <li><a href="#who-tests-the-checker-5-5-planted-bug-verification-o-n-dos-bounds"><span>05</span> Who Tests the Checker? (5/5 Planted-Bug Verification + $O(N)$ DoS Bounds)</a></li>
+        <li><a href="#empirical-harness-receipts-amp-standing-on-shoulders-of-giants"><span>06</span> Empirical Harness Receipts &amp; Standing on Shoulders of Giants</a></li>
+      </ol>
+    </nav>
+    <div class="rail-meta">
+      <strong>Verified Baseline</strong>
+      Release: <code>mtc@v0.20.0</code><br>
+      Linux CI: green (PG 17)<br>
+      <a href="https://github.com/everything-dies/mechanization-takes-command" target="_blank" rel="noopener">mtc GitHub ↗</a>
+    </div>
+  </aside>
 
-  <h1>Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation</h1>
-  <div class="hero-meta">By Fernando Camargo · January 2027 · mtc v0.20.0</div>
+  <main class="doc">
+    <article>
+      <header class="hero">
+        <div class="kicker">Article 03 · Formal Verification</div>
 
-  <h2>1. Why Specs Lie Without Mechanical Anchors</h2>
+
+  
+        <h1 id="article-title">Formal Assurance in Plain Go: TLA+, AST Transcription Locks, and Deterministic Simulation</h1>
+        <p class="lede">The drift gap between hand-written TLA+ models and evolving production code is where formal methods usually go to die.</p>
+        <div class="byline">
+          <span><strong>Author:</strong> Fernando Camargo</span>
+          <span><strong>Baseline:</strong> <code>mtc@v0.20.0</code> · Go 1.27.5</span>
+          <span><strong>Reading time:</strong> 9 min</span>
+        </div>
+        <div class="kpi-strip" aria-label="Key empirical findings">
+          <div class="kpi accent">
+            <strong>TLC Deadlock Free</strong>
+            <span>Continuous simulated verification</span>
+          </div>
+        </div>
+      </header>
+      <div class="prose">
+
+
+  <h2 id="why-specs-lie-without-mechanical-anchors">1. Why Specs Lie Without Mechanical Anchors</h2>
   <p>The drift gap between hand-written TLA+ models and evolving production code is where formal methods usually go to die in product engineering. You write a beautiful spec that proves your distributed outbox is correct, but six months later, someone sneaks an early <code>return</code> into the Go implementation. The TLA+ model is still green, but production is broken.</p>
   <p><code>mtc</code> keeps declarative specs tiny and human-owned, but it refuses to let them drift. Specs do not exist in a vacuum; they must be mechanically anchored to the code they describe.</p>
 
-  <h2>2. Pure-Go AST Spec-to-Code Transcription Locks (<code>specs/tla/transcription.lock</code>)</h2>
+  <h2 id="pure-go-ast-spec-to-code-transcription-locks-specs-tla-transcription-lock">2. Pure-Go AST Spec-to-Code Transcription Locks (<code>specs/tla/transcription.lock</code>)</h2>
   <p>We built a pure-Go AST Spec-to-Code Transcription Lock. Using <code>go/parser</code> and <code>go/printer</code>, the framework hashes comment/line-shift-invariant ASTs of <code>DurableFlow.tla</code> (tied to <code>factory/flow_state.go</code>) and <code>OutboxRelay.tla</code> (tied to <code>factory/relay.go</code>) plus transitive intra-package callees. This cross-checks TLA+ <code>States</code> and <code>Triggers</code> directly against Go constants with zero external tools.</p>
   <p>If you change the state machine in Go, the AST hash changes, the lock breaks, and the build fails until you prove the TLA+ model still reflects the code.</p>
 
@@ -87,11 +743,11 @@ svg.diagram { display: block; margin: 2em auto; max-width: 100%; border: 1px sol
   </svg>
   <div class="diagram-caption">Figure 1: Spec-to-Code Transcription Lock &amp; TLA+ ↔ Go ↔ mtc-sim verification loop</div>
 
-  <h2>3. The Real Bug Seed <code>12415809975600700580</code> Caught (<code>mtc-sim</code> VOPR)</h2>
+  <h2 id="the-real-bug-seed-12415809975600700580-caught-mtc-sim-vopr">3. The Real Bug Seed <code>12415809975600700580</code> Caught (<code>mtc-sim</code> VOPR)</h2>
   <p>Theoretical correctness is nice, but deterministic simulation finds the bugs that actually take down production. During our TigerBeetle-style VOPR (Viewstamped Operation Replication simulator) run — 4,886+ simulated hours, 6,972 faults, and 85,307 invariant checks in 1.07s — a specific seed, <code>12415809975600700580</code>, exposed a pre-send/post-send transient DB exhaustion in <code>factory/relay.go</code>.</p>
   <p>The fix? We introduced <code>platform.ErrDeferJob</code> (backed by <code>river.JobSnooze</code>) and locked it down with zero-pending invariants. No flakes, no logs-spelunking, just an exact seed to replay the exact failure.</p>
 
-  <h2>4. Missing Waits &amp; Real-Code BFS</h2>
+  <h2 id="missing-waits-amp-real-code-bfs">4. Missing Waits &amp; Real-Code BFS</h2>
   <p>How do slow request bodies interact with mid-operation expiry windows? We use <code>recheckAuthFreshness</code> across <code>Endpoint</code>, <code>FlowEndpoint</code>, and <code>AskEndpoint</code>. By hooking mid-I/O yield points (<code>SetBeforeTxHook</code>, <code>SetAfterCommitHook</code>, <code>SetMidSendHook</code>), our real-code BFS (<code>sim.Explore</code>) uncovers state-space interleavings directly over live Go code.</p>
   <p>When a slow upload crosses a <code>MaxAuthAge</code> boundary, the post-body-read check ensures a fail-closed <code>403 step_up_required</code> before processing the payload.</p>
 
@@ -122,10 +778,71 @@ svg.diagram { display: block; margin: 2em auto; max-width: 100%; border: 1px sol
   </svg>
   <div class="diagram-caption">Figure 2: Mid-Body-Read MaxAuthAge wait-boundary timeline showing pre-check vs. slow upload vs. fail-closed 403 step_up_required re-check</div>
 
-  <h2>5. Who Tests the Checker? (5/5 Planted-Bug Verification + $O(N)$ DoS Bounds)</h2>
+  <h2 id="who-tests-the-checker-5-5-planted-bug-verification-o-n-dos-bounds">5. Who Tests the Checker? (5/5 Planted-Bug Verification + $O(N)$ DoS Bounds)</h2>
   <p>We intentionally inject 5 deliberate mutant bugs in <code>mtc-sim/suites/mutation_test.go</code> to prove the checker can find them. We also enforce algorithmic linear-time bounds. For example, <code>mtc-rag</code> handles a 64 KiB adversarial WordPiece string in 25.1 ms, and <code>platform/repro</code> uses <code>strings.NewReplacer</code> to scrub 500 overlapping PII values in $O(N)$ time.</p>
 
-  <h2>6. Empirical Harness Receipts &amp; Standing on Shoulders of Giants</h2>
+  <h2 id="empirical-harness-receipts-amp-standing-on-shoulders-of-giants">6. Empirical Harness Receipts &amp; Standing on Shoulders of Giants</h2>
   <p>A rigorous 126-run benchmark proves the value: strict harness constraints improved success rates from 16.7% to 95.8% (p = 0.00001). We stand on the shoulders of giants. We credit Lamport, TigerBeetle, Groce, Lemire, Mamano, Miren, Read, MinishLab, and Letta in our <a href="../../PRIOR_ART.md">Prior Art &amp; Credits</a> ledger.</p>
+      </div>
+      <div class="article-nav">
+        <div class="nav-prev">
+          <span class="nav-label">Previous Essay</span>
+          <a href="../whiteboard-theater/">← 02 Whiteboard Theater vs. Real Backends</a>
+        </div>
+        <div class="nav-next"></div>
+        <div class="nav-all"><a href="../">Browse all articles</a></div>
+      </div>
+    </article>
+<footer class="site-footer">
+      <span>Mechanization Takes Command (<code>mtc@v0.18.0</code>) · Apache-2.0</span>
+      <span><a href="../../">Architecture Guide</a> · <a href="../">Articles</a> · <a href="../../changelog/">Changelog</a> · <a href="../../llms.txt"><code>llms.txt</code></a></span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(() => {
+  const key = 'mtc-guide-scheme';
+  const meta = document.querySelector('meta[name="color-scheme"]');
+  const btn = document.getElementById('theme-toggle');
+  if (!meta || !btn) return;
+  const systemScheme = () => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const apply = (val) => {
+    meta.content = (val === 'light' || val === 'dark') ? val : 'light dark';
+  };
+  btn.addEventListener('click', () => {
+    let stored = null;
+    try { stored = localStorage.getItem(key); } catch {}
+    const rendered = (stored === 'light' || stored === 'dark') ? stored : systemScheme();
+    const target = rendered === 'dark' ? 'light' : 'dark';
+    if (target === systemScheme()) {
+      try { localStorage.removeItem(key); } catch {}
+      apply(null);
+    } else {
+      try { localStorage.setItem(key, target); } catch {}
+      apply(target);
+    }
+  });
+  window.addEventListener('storage', (e) => {
+    if (e.key === key) apply(e.newValue);
+  });
+
+  // Update active rail link on scroll
+  const links = [...document.querySelectorAll('.rail a[href^="#"]')];
+  const sections = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if ('IntersectionObserver' in window && sections.length) {
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          for (const a of links) a.removeAttribute('aria-current');
+          const active = links.find(a => a.getAttribute('href') === '#' + entry.target.id);
+          if (active) active.setAttribute('aria-current', 'location');
+        }
+      }
+    }, { rootMargin: '-18% 0px -68% 0px' });
+    sections.forEach(s => io.observe(s));
+  }
+})();
+</script>
 </body>
 </html>

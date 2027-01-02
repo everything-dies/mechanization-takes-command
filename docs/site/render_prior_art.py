@@ -664,9 +664,7 @@ h1 {{
     </a>
     <nav class="top-actions" aria-label="Primary">
       <a class="top-link" href="../">Architecture Guide</a>
-      <a class="top-link" href="../articles/hard-harness/">Article 01</a>
-      <a class="top-link" href="../articles/whiteboard-theater/">Article 02</a>
-      <a class="top-link" href="../articles/formal-assurance/">Article 03</a>
+      <a class="top-link" href="../articles/">Articles</a>
       <a class="top-link" href="./" aria-current="page">Prior Art</a>
       <a class="top-link" href="../changelog/">Changelog</a>
       <a class="top-link" href="{REPO_URL}" target="_blank" rel="noopener">mtc Repo ↗</a>

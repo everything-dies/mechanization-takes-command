@@ -31,6 +31,7 @@ jobs:
           cp docs/PRIOR_ART.md _site/PRIOR_ART.md
           cp REFERENCE.md _site/REFERENCE.md
           cp skills/mtc/SKILL.md _site/skills/mtc/SKILL.md
+          python3 docs/site/render_articles.py docs/site/articles.json _site/articles/index.html
           python3 docs/site/render_changelog.py CHANGELOG.md _site/changelog/index.html
           python3 docs/site/render_prior_art.py docs/PRIOR_ART.md _site/prior-art/index.html
           touch _site/.nojekyll
@@ -55,9 +56,7 @@ jobs:
             <p>Contract-first Go + PostgreSQL 17 backend framework. Zero runtime reflection, compile-time AST guardrails, forced RLS, transactional River outbox.</p>
             <ul>
               <li><a href="../">Architecture guide</a> — the mental model, sheet by sheet</li>
-              <li><a href="../articles/hard-harness/">Article 01: Hard Harness Beats Prompt Engineering</a> — 126-run benchmark &amp; QLoRA vs. retrieval card receipts</li>
-              <li><a href="../articles/whiteboard-theater/">Article 02: Whiteboard Theater</a></li>
-              <li><a href="../articles/formal-assurance/">Article 03: Formal Assurance in Plain Go</a></li>
+              <li><a href="../articles/">Articles</a> — Hard Harness, Whiteboard Theater, Formal Assurance</li>
               <li><a href="../prior-art/">Prior Art &amp; Credits</a> (<a href="../PRIOR_ART.md"><code>PRIOR_ART.md</code></a>) — living attribution ledger</li>
               <li><a href="../changelog/">Changelog</a> (<a href="../CHANGELOG.md"><code>CHANGELOG.md</code></a>) — full release history</li>
               <li><a href="https://railway.com/deploy/mtc-starter">1-Click Railway Starter (<code>mtc-starter</code>) ↗</a> (<a href="https://github.com/everything-dies/mtc-starter">GitHub Template ↗</a>)</li>

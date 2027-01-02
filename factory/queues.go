@@ -22,7 +22,6 @@ type deliveryWork = func(context.Context, platform.Tx, platform.Message) error
 // Consumer says how the build consumes one topic with Identify or Stamp, Handle and Poison.
 type Consumer struct {
 	name         string
-	push         bool
 	Topic        string
 	Attempts     int // deliveries before a message goes to the dead letter queue
 	Concurrency  int
@@ -33,10 +32,11 @@ type Consumer struct {
 	Shared       []string
 	Handle       func(ctx context.Context, tx platform.Tx, message platform.Message) error
 	prepare      func(context.Context, platform.Message) (deliveryWork, error)
-	file         bool
 	prepareFlow  func(*Consumer)
 	completeFlow func(context.Context, string) error
 	Poison       func(err error) bool
+	push         bool
+	file         bool
 }
 
 // ErrNoTenant marks a message that goes to the dead letter queue at once because it lacks a city tenant.

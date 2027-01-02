@@ -73,10 +73,20 @@ func collectTrustedBase(root, featuresDir string, items []auditedFeature) ([]Tru
 		if ast.IsGenerated(file) {
 			return nil
 		}
+		suppressions := map[int]string{}
 		for _, group := range file.Comments {
 			for _, c := range group.List {
-				if strings.HasPrefix(strings.ToLower(c.Text), "//nolint") {
-					entries = append(entries, TrustedBaseEntry{Category: "nolint_directive", Severity: "HIGH", File: rel, Line: fset.Position(c.Pos()).Line, Detail: strings.TrimSpace(c.Text)})
+				text := strings.TrimSpace(c.Text)
+				if strings.HasPrefix(strings.ToLower(text), "//nolint") {
+					entries = append(entries, TrustedBaseEntry{Category: "nolint_directive", Severity: "HIGH", File: rel, Line: fset.Position(c.Pos()).Line, Detail: text})
+				}
+				if strings.HasPrefix(text, "// mtc:allow unscoped_env ") {
+					reason := strings.TrimSpace(strings.TrimPrefix(text, "// mtc:allow unscoped_env "))
+					if reason != "" {
+						line := fset.Position(c.Pos()).Line
+						suppressions[line] = reason
+						suppressions[line+1] = reason
+					}
 				}
 			}
 		}
@@ -98,6 +108,39 @@ func collectTrustedBase(root, featuresDir string, items []auditedFeature) ([]Tru
 				alias = spec.Name.Name
 			}
 			imports[alias] = imp
+		}
+		if strings.HasPrefix(rel, "features/") {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+						if id, ok := sel.X.(*ast.Ident); ok {
+							pkg := imports[id.Name]
+							if (pkg == "os" && (sel.Sel.Name == "Getenv" || sel.Sel.Name == "LookupEnv" || sel.Sel.Name == "Environ")) ||
+								(pkg == "syscall" && sel.Sel.Name == "Getenv") {
+								pos := fset.Position(call.Pos())
+								if reason, allowed := suppressions[pos.Line]; allowed {
+									entries = append(entries, TrustedBaseEntry{
+										Category: "unscoped_env_suppressed",
+										Severity: "INFO",
+										File:     rel,
+										Line:     pos.Line,
+										Detail:   fmt.Sprintf("suppressed %s.%s (%s)", pkg, sel.Sel.Name, reason),
+									})
+								} else {
+									entries = append(entries, TrustedBaseEntry{
+										Category: "UNSCOPED_ENV_ACCESS",
+										Severity: "ERROR",
+										File:     rel,
+										Line:     pos.Line,
+										Detail:   fmt.Sprintf("direct call to %s.%s inside features/", pkg, sel.Sel.Name),
+									})
+								}
+							}
+						}
+					}
+				}
+				return true
+			})
 		}
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)

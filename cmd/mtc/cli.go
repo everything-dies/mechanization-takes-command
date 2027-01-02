@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const cliVersion = "v0.20.0"
+const cliVersion = "v0.21.0"
 
 type satelliteSpec struct {
 	Name    string
@@ -151,7 +151,7 @@ results, err := ragStore.SearchTx(ctx, tx, mtcrag.SearchParams{Query: q, QueryEm
 }
 
 var topLevelCommands = []string{
-	"gen", "init", "check", "audit", "lint", "anatomy", "export", "journey", "repro", "add", "mcp", "version", "help",
+	"gen", "init", "check", "audit", "lint", "anatomy", "export", "journey", "repro", "add", "mcp", "dev", "version", "help",
 }
 
 func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -194,6 +194,8 @@ func runCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runAddCommand(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCPCommand(args[1:], stdin, stdout, stderr)
+	case "dev":
+		return runDevCommand(args[1:], stdout, stderr)
 	default:
 		// Preserve legacy positional usage such as `go tool mtc features service`.
 		if info, err := os.Stat(filepath.Clean(first)); err == nil && info.IsDir() {
@@ -218,6 +220,7 @@ Build & Scaffold:
   gen        Generate typed wiring, schema, and tables (default when run with no args)
   init       Scaffold a new service ('mtc init <module>') or agent harness ('mtc init agent')
   add        List or install official Circle 2 satellites ('mtc add guard')
+  dev        Single-command local dev loop
 
 Verify & Audit:
   check      Run all static gates in one command (imports, audit, migrations, journeys)

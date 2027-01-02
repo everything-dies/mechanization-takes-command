@@ -23,13 +23,13 @@ const regionalTenant = platform.RegionalTenant
 
 type featureScope struct {
 	name        string
+	shared      []string
+	isolation   platform.Isolation
+	scan        int
+	retries     int
 	regional    bool
 	everyTenant bool
-	shared      []string
 	readOnly    bool
-	scan        int
-	isolation   platform.Isolation
-	retries     int
 }
 
 type featureScopeKey struct{}

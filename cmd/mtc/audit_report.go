@@ -122,6 +122,11 @@ func buildAuditReport(root, featuresDir string) (AuditReport, []auditedFeature, 
 		PublishedTopics:  []string{},
 		ASTGuardrails:    "PASS",
 	}
+	for _, entry := range trustedBase {
+		if entry.Category == "UNSCOPED_ENV_ACCESS" {
+			report.ASTGuardrails = "FAIL"
+		}
+	}
 	guardedSet := map[string]struct{}{}
 	serviceSet := map[string]struct{}{}
 	topicSet := map[string]struct{}{}

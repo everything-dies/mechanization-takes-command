@@ -3,6 +3,14 @@
 All notable releases of **Mechanization Takes Command (`mtc`)** are documented here.
 See [COMPATIBILITY.md](COMPATIBILITY.md) for the `v0.x` versioning policy and `v1.0` graduation criteria.
 
+## v0.21.0
+*2027-01-02*
+
+- Added single-command zero-dependency local dev loop `go tool mtc dev` (`cmd/mtc/dev.go`, `--dir`, `--interval`, `--once`, `--no-serve`, `--dry-run`) running deterministic `go generate ./...` → `mtc check --fail-on ERROR` → optional `cmd/migrate` → supervised `cmd/host` restart without external file-watcher dependencies.
+- Added static AST secret-hygiene gate `UNSCOPED_ENV_ACCESS` (`ERROR` severity, tracked in the Trusted-Base Ledger and suppressible with a mandatory reason via `// mtc:allow unscoped_env <reason>`) banning direct `os.Getenv`, `os.LookupEnv`, `os.Environ`, and `syscall.Getenv` calls inside `features/**` packages (including import aliases).
+- Packed unexported hot-path `factory` structs (`featureScope`, `featureMount`, `Consumer`, `trackedInput`) to eliminate interior boolean padding holes (`factory/layout_test.go`), paired with cache-line false-sharing elimination in `mtc-coalesce@v0.3.0` and `mtc-guard@v0.2.0` and flat-slab 4-way ILP `Model2VecEmbedder` + `CosineSimilarity` in `mtc-rag@v0.3.0`.
+- Updated [`docs/PRIOR_ART.md`](docs/PRIOR_ART.md) to 30 credited sources across 7 domains.
+
 ## v0.20.0
 *2027-01-02*
 

@@ -12,16 +12,16 @@ import (
 
 type featureMount struct {
 	name             string
-	environments     []platform.Environment
-	regionSwitch     bool
 	topic            string
+	environments     []platform.Environment
+	mount            func(*Service) error
+	skip             func()
+	regionSwitch     bool
 	hasFlags         bool
 	partnerAuth      bool
 	pushIngress      bool
 	fileConsumer     bool
 	skipMissingQueue bool
-	mount            func(*Service) error
-	skip             func()
 }
 
 func (service *Service) declare(feature featureMount, routes ...string) error {

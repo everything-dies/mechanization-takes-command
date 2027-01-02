@@ -21,11 +21,11 @@ type trackedUpload struct {
 }
 
 type trackedInput struct {
-	Fanout   bool            `json:"fanout,omitempty"`
-	Upload   *StoredFile     `json:"upload,omitempty"`
-	Filename string          `json:"filename,omitempty"`
-	Version  int             `json:"version"`
 	Input    json.RawMessage `json:"input"`
+	Filename string          `json:"filename,omitempty"`
+	Upload   *StoredFile     `json:"upload,omitempty"`
+	Version  int             `json:"version"`
+	Fanout   bool            `json:"fanout,omitempty"`
 }
 
 func trackedPrincipal(identity platform.Identity) string {

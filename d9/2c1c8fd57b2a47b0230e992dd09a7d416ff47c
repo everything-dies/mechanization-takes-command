@@ -1,0 +1,24 @@
+cmd/mtc/cli.go
+  h_c82b19fdcb9818 16
+cmd/mtc/lint_migrations.go
+  h_c82b19fdcb9818 139-207,209-221,238-312,318-330,333-336,341-367,376-401,404,447-455,458,472,479,483,488-521,528-538,563,569-582,586-596,607,613,619-620,625-631
+cmd/mtc/lint_migrations_test.go
+  h_c82b19fdcb9818 38-56,83
+factory/relay.go
+  h_c82b19fdcb9818 40-45,58-60,74-76,108-111
+factory/relay_defer_test.go
+  h_c82b19fdcb9818 1-131
+platform/postgres/outbox.go
+  h_c82b19fdcb9818 215-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d92c1c8fd57b2a47b0230e992dd09a7d416ff47c",
+  "prompts": {},
+  "humans": {
+    "h_c82b19fdcb9818": {
+      "author": "Fernando Camargo <camargodelbuono@gmail.com>"
+    }
+  }
+}
